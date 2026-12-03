@@ -51,6 +51,7 @@ import {
   WORLD_VIEW_ZOOM,
 } from './lib/mapConfig';
 import { copyTextToClipboard } from './lib/clipboard';
+import { AppView, buildViewUrl, getPathForView, getViewFromPath } from './lib/viewRouting';
 
 const metaEnv = (import.meta as unknown as { env?: Record<string, string> })?.env;
 const API_KEY =
@@ -74,13 +75,10 @@ interface AppShellProps {
   refreshNotes: () => void;
 }
 
-function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellProps) {
-  const [view, setView] = useState<'map' | 'ar' | 'anchor' | 'qr'>(() => {
+export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellProps) {
+  const [view, setViewState] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
-      const path = window.location.pathname;
-      if (path === '/anchor') return 'anchor';
-      if (path === '/ar') return 'ar';
-      if (path === '/qr') return 'qr';
+      return getViewFromPath(window.location.pathname);
     }
     return 'map';
   });
@@ -149,6 +147,39 @@ function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellP
 
   const { userLocation, heading, isPermissionDenied, isLocationUnavailable } = useLocation(isTrackingLocation, handlePermissionDenied);
 
+  const updateView = useCallback((nextView: AppView) => {
+    setViewState(nextView);
+    if (typeof window !== 'undefined') {
+      const nextPath = getPathForView(nextView);
+      if (window.location.pathname !== nextPath) {
+        window.history.pushState({ view: nextView }, '', nextPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initialView = getViewFromPath(window.location.pathname);
+    const canonicalPath = getPathForView(initialView);
+    if (window.location.pathname !== canonicalPath) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        buildViewUrl(initialView, {
+          preserveSearch: window.location.search,
+          preserveHash: window.location.hash,
+        })
+      );
+    }
+
+    const handlePopState = () => {
+      setViewState(getViewFromPath(window.location.pathname));
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   const handleStartCreate = useCallback(() => {
     setIsCreating(true);
     setEditingNote(null);
@@ -166,9 +197,9 @@ function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellP
     const initLoc = userLocation || { lat: 37.42, lng: -122.08 };
     setOriginalLocation(initLoc);
     setCandidateLocation(initLoc);
-    setView('map');
+    updateView('map');
     logAnalyticsEvent('note_create_start');
-  }, [userLocation]);
+  }, [userLocation, updateView]);
 
   const handleEditNote = useCallback((note: Note | null) => {
     setEditingNote(note);
@@ -191,7 +222,7 @@ function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellP
       const loc = note.location || { lat: 37.42, lng: -122.08 };
       setOriginalLocation(loc);
       setCandidateLocation(loc);
-      setView('map');
+      updateView('map');
       logAnalyticsEvent('note_edit_start', { note_id: note.id });
     } else {
       setDraftHasExpiration(false);
@@ -200,7 +231,7 @@ function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellP
       setOriginalLocation(null);
       setCandidateLocation(null);
     }
-  }, []);
+  }, [updateView]);
 
   const handleProceedToPlacement = useCallback(() => {
     const visibleLength = countVisibleCharacters(
@@ -218,9 +249,9 @@ function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellP
     const groupValidation = validateGroupName(draftGroup);
     if (!groupValidation.valid) return;
     setPlacementStep('placing_location');
-    setView('map');
+    updateView('map');
     logAnalyticsEvent('note_placement_start', { privacy: draftPrivacy });
-  }, [draftContent, draftContentFormat, draftPrivacy, draftHasExpiration, draftExpirationDate, draftGroup]);
+  }, [draftContent, draftContentFormat, draftPrivacy, draftHasExpiration, draftExpirationDate, draftGroup, updateView]);
 
   const handleReturnToEditor = useCallback(() => {
     setPlacementStep('editing_content');
@@ -348,18 +379,18 @@ function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellP
     }
   }, []);
 
-  const handleSetView = useCallback((nextView: 'map' | 'ar' | 'anchor' | 'qr') => {
-    setView(nextView);
+  const handleSetView = useCallback((nextView: AppView) => {
+    updateView(nextView);
     refreshNotes();
-  }, [refreshNotes]);
+  }, [updateView, refreshNotes]);
 
   const handleFocusNote = useCallback((note: Note) => {
-    setView('map');
+    updateView('map');
     setSelectedNote(note);
     setFocusNonce((prev) => prev + 1);
     setIsTrackingLocation(false);
     logAnalyticsEvent('note_view', { note_id: note.id, privacy: note.privacy, mode: 'anchor_list' });
-  }, []);
+  }, [updateView]);
 
   useEffect(() => {
     logAnalyticsEvent('screen_view', { firebase_screen: view, screen_name: view });

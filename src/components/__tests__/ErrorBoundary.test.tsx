@@ -1,0 +1,76 @@
+import '@testing-library/jest-dom/vitest';
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { ErrorBoundary } from '../ErrorBoundary';
+import { logger } from '../../services/logger';
+
+vi.mock('../../services/logger', () => ({
+  logger: {
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    critical: vi.fn(),
+  },
+}));
+
+describe('ErrorBoundary', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('ignores browser extension ErrorEvents without crashing the app UI', () => {
+    render(
+      <ErrorBoundary>
+        <div data-testid="app-content">App OK</div>
+      </ErrorBoundary>
+    );
+
+    const extError = new Error('Failed to connect to MetaMask');
+    extError.stack =
+      'i: Failed to connect to MetaMask\n    at Object.connect (chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/scripts/inpage.js:9:5361)';
+
+    const event = new ErrorEvent('error', {
+      message: 'Uncaught i: Failed to connect to MetaMask',
+      filename: 'chrome-extension://nkbihfbeogaeaoehlefnkodbefgpgknn/scripts/inpage.js',
+      error: extError,
+      cancelable: true,
+    });
+
+    window.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(screen.getByTestId('app-content')).toBeInTheDocument();
+    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+    expect(logger.critical).not.toHaveBeenCalled();
+  });
+
+  it('renders error UI and logs critical error for application ErrorEvents', async () => {
+    render(
+      <ErrorBoundary>
+        <div data-testid="app-content">App OK</div>
+      </ErrorBoundary>
+    );
+
+    const appError = new Error('Unexpected app failure');
+    appError.stack = 'Error: Unexpected app failure\n    at App (https://spotheon.app/src/App.tsx:12:5)';
+
+    const event = new ErrorEvent('error', {
+      message: 'Unexpected app failure',
+      filename: 'https://spotheon.app/src/App.tsx',
+      error: appError,
+      cancelable: true,
+    });
+
+    window.dispatchEvent(event);
+
+    await waitFor(() => {
+      expect(screen.getByText('Something went wrong')).toBeInTheDocument();
+    });
+    expect(logger.critical).toHaveBeenCalledTimes(1);
+  });
+});
