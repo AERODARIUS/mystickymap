@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Timestamp } from 'firebase/firestore';
 import { MAX_GROUP_LENGTH, type Note } from '../../types';
@@ -204,12 +202,5 @@ describe('groups domain utilities', () => {
       includeUngrouped: false,
       groupLabels: { events: 'Events' },
     });
-  });
-
-  it('enforces group field schema and update allowlist in firestore.rules', () => {
-    const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
-    expect(rules).toContain('data.keys().size() <= 16');
-    expect(rules).toContain("'group'");
-    expect(rules).toContain('data.group is string && data.group.size() >= 1 && data.group.size() <= 60');
   });
 });

@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Editor } from '@tiptap/core';
 import {
@@ -587,16 +585,5 @@ describe('CSV Importer rich-text parsing, validation, and payload generation', (
     expect(parsedExport.headers[13]).toBe('group');
     expect(parsedExport.rows[0][13]).toBe('Events');
     expect(parsedExport.rows[1][13]).toBe('');
-  });
-
-  it('enforces Firestore security rule constraints for notes, contentFormat, expiresAt, and group', () => {
-    const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
-    expect(rules).toContain("isValidId(noteId)");
-    expect(rules).toContain("data.contentFormat in ['plain', 'markdown']");
-    expect(rules).toContain("data.keys().size() <= 16");
-    expect(rules).toContain("data.content.size() <= 4000");
-    expect(rules).toContain(
-      "affectedKeys().hasOnly(['content', 'contentFormat', 'audioUrl', 'location', 'updatedAt', 'color', 'emoji', 'language', 'group', 'authorName', 'privacy', 'expiresAt'])"
-    );
   });
 });

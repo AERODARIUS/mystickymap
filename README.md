@@ -110,6 +110,38 @@ firebase deploy
 
 ---
 
+## Tests
+
+Use Node.js 24. The integration suite also requires Java 21 on your PATH.
+
+```sh
+npm ci --legacy-peer-deps
+npm ci --prefix functions
+npm test
+npm run test:integration
+```
+
+`npm test` runs the offline Vitest unit and component tests. `npm run test:integration`
+starts Auth, Firestore, and Functions for the local `demo-spotheon` project, runs
+the integration tests, and stops the emulators. The Firebase CLI downloads
+Firestore on first use. Leave loopback ports 4400, 5001, 8080, 9099, and 9150
+free. GitHub Actions runs both suites through `npm run test:all` on pull
+requests and pushes to `main`.
+
+The test harness loads the checked-in rules for both Firestore databases and
+resets Auth and Firestore data between cases. Staged Functions builds and
+emulator transcripts are under `.firebase-test/`.
+
+The emulator reproduces a `permission-denied` response when a guest runs the
+current public notes query, even though the same guest can fetch an eligible
+public note by ID. The app writes reports to its named database, while
+`onReportCreated` listens on `(default)`. The trigger test covers that default
+database. The Functions emulator uses the host's Node 24 when Node 20 is
+unavailable. The Firestore emulator does not verify production composite index
+requirements.
+
+---
+
 ## 📁 Key Project Files
 - `/vite.config.ts`: Main PWA manifest and caching strategy definition.
 - `src/hooks/useInstallPrompt.ts`: Logic for detecting and triggering the browser install prompt.

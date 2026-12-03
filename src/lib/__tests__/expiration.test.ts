@@ -1,8 +1,5 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Timestamp, collection, getFirestore } from 'firebase/firestore';
-import { initializeApp, getApps } from 'firebase/app';
+import { Timestamp } from 'firebase/firestore';
 import {
   DEFAULT_EXPIRATION_TIMEZONE,
   calendarDateToUtcEndOfDay,
@@ -14,8 +11,6 @@ import {
   validateExpirationDateInput,
 } from '../expiration';
 import {
-  buildOwnerNotesQuery,
-  buildPublicActiveNotesQuery,
   canUserAccessNote,
   isNotePubliclyDiscoverable,
   partitionNotesForViewer,
@@ -124,25 +119,6 @@ describe('Public query filtering, access control, and owner partitioning', () =>
   const futureTs = Timestamp.fromMillis(now + 86_400_000);
   const pastTs = Timestamp.fromMillis(now - 86_400_000);
   const exactBoundaryTs = Timestamp.fromMillis(now);
-
-  it('builds real Firestore queries enforcing public expiration filtering and separate owner access', () => {
-    const app = getApps()[0] || initializeApp({ projectId: 'demo-spotheon' });
-    const db = getFirestore(app);
-    expect(collection(db, 'notes').path).toBe('notes');
-
-    const publicQuery = buildPublicActiveNotesQuery(db, now);
-    const ownerQuery = buildOwnerNotesQuery(db, 'owner-1');
-
-    // Verify query objects target notes collection and embed composite filter + ordering
-    expect(publicQuery.type).toBe('query');
-    expect(ownerQuery.type).toBe('query');
-    const serializedPublic = JSON.stringify(publicQuery);
-    expect(serializedPublic).toContain('expiresAt');
-    expect(serializedPublic).toContain('privacy');
-    const serializedOwner = JSON.stringify(ownerQuery);
-    expect(serializedOwner).toContain('authorId');
-    expect(serializedOwner).not.toContain('expiresAt');
-  });
 
   it('excludes expired notes from public discovery while preserving NULL, future, and legacy notes', () => {
     const nullNote = makeNote({ id: 'n-null', expiresAt: null });
@@ -253,15 +229,5 @@ describe('Public query filtering, access control, and owner partitioning', () =>
     expect(result.rows[1].errors[0]).toContain('debe ser una fecha futura');
     expect(result.rows[2].status).toBe('valid');
     expect(result.rows[2].payload?.expiresAt).toBeNull();
-  });
-
-  it('verifies Firestore security rules enforce server-side expiration checks on read, create, update, and comments', () => {
-    const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
-    expect(rules).toContain('function isNotExpired(data)');
-    expect(rules).toContain("!('expiresAt' in data) || data.expiresAt == null || data.expiresAt > request.time");
-    expect(rules).toContain("!('expiresAt' in incoming()) || incoming().expiresAt == null || incoming().expiresAt > request.time");
-    expect(rules).toContain('isNotExpired(existing())');
-    expect(rules).toContain('isNotExpired(resource.data)');
-    expect(rules).toContain('isNotExpired(note)');
   });
 });

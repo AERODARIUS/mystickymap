@@ -10,5 +10,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
+    setupFiles: ['tests/network-guard.mjs'],
+    env: { SPOTHEON_TEST_NETWORK: 'offline' },
   },
 });

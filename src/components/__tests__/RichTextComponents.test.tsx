@@ -2,8 +2,6 @@ import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import fs from 'node:fs';
-import path from 'node:path';
 import { RichTextViewer } from '../RichTextViewer';
 import { RichTextEditor, type RichTextEditorHandle } from '../RichTextEditor';
 import { SpeechButton } from '../SpeechButton';
@@ -468,21 +466,5 @@ describe('NoteCreator draft workflow and CommentsView', () => {
     const sendBtn = screen.getByRole('button', { name: 'comments.send' });
     expect(sendBtn).toBeDisabled();
     expect(textbox).toBeInTheDocument();
-  });
-});
-
-describe('Firestore security rules verification (static invariants)', () => {
-  it('enforces contentFormat validation, updated storage limits, and strict field allowlists', () => {
-    const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
-    const rules = fs.readFileSync(rulesPath, 'utf8');
-
-    expect(rules).toContain("data.contentFormat in ['plain', 'markdown']");
-    expect(rules).toContain('data.content.size() <= 4000');
-    expect(rules).toContain('data.content.size() >= 1 && data.content.size() <= 1500');
-    expect(rules).toContain("'contentFormat'");
-    expect(rules).toContain(
-      "affectedKeys().hasOnly(['content', 'contentFormat', 'audioUrl', 'location', 'updatedAt', 'color', 'emoji', 'language', 'group', 'authorName', 'privacy', 'expiresAt'])"
-    );
-    expect(rules).toContain("data.keys().hasOnly(['content', 'contentFormat', 'authorId', 'authorName', 'createdAt', 'noteId'])");
   });
 });

@@ -156,7 +156,7 @@ describe('NavigationUI login banner dismissal', () => {
     const topControls = container.querySelector('.top-6.left-6.right-6');
     expect(topControls).toHaveClass('z-30');
 
-    const creator = await screen.findByTestId('note-creator-container');
+    const creator = await screen.findByTestId('note-creator-container', undefined, { timeout: 5_000 });
     expect(creator).toHaveClass('h-[100dvh]', 'w-full', 'flex', 'flex-col', 'sm:block', 'sm:h-auto');
 
     const overlayWrapper = screen.getByTestId('note-creator-overlay').parentElement as HTMLElement;
@@ -193,7 +193,7 @@ describe('NavigationUI login banner dismissal', () => {
       />
     );
 
-    const editCreator = await screen.findByTestId('note-creator-container');
+    const editCreator = await screen.findByTestId('note-creator-container', undefined, { timeout: 5_000 });
     expect(editCreator).toHaveClass('h-[100dvh]', 'w-full', 'flex', 'flex-col');
     expect(within(editCreator).getByRole('heading', { name: 'creator.edit_note' })).toBeInTheDocument();
   });

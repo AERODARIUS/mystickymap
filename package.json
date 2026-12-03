@@ -11,6 +11,8 @@
     "clean": "rm -rf dist",
     "lint": "eslint . && tsc --noEmit",
     "test": "vitest run",
+    "test:integration": "node tests/run-emulators.mjs",
+    "test:all": "npm test && npm run test:integration",
     "migrate:expires-at": "tsx scripts/migrations/001_add_notes_expires_at.ts"
   },
   "dependencies": {
@@ -47,6 +49,8 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@firebase/rules-unit-testing": "5.0.2",
+    "@testing-library/dom": "10.4.1",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.2.14",
@@ -57,6 +61,7 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1-canary-f4e0d4ed-20260429",
     "eslint-plugin-react-refresh": "^0.5.2",
+    "firebase-tools": "15.38.0",
     "globals": "^17.6.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
