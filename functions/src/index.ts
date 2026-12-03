@@ -3,12 +3,19 @@ import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import * as logger from "firebase-functions/logger";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { contactEmailConfig, deliverContactMessage } from "./contact";
 
 const DATABASE_ID =
   process.env.FIRESTORE_DATABASE_ID || "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6";
 
 const app = initializeApp();
 const db = getFirestore(app, DATABASE_ID);
+
+export const sendContactMessage = onCall({
+  secrets: [contactEmailConfig],
+  maxInstances: 3,
+  timeoutSeconds: 30,
+}, request => deliverContactMessage(db, request.data, request.rawRequest.ip || 'unknown'));
 
 interface ErrorPayload {
   message: string;

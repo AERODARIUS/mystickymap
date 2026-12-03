@@ -114,6 +114,21 @@ in the app bundle. Returning users see them once per browser or installed app
 after opening the new version. A redeploy with the same release number keeps
 the notice dismissed.
 
+### Contact email
+
+The contact form uses the `sendContactMessage` Firebase function. Set its private
+configuration with `firebase functions:secrets:set CONTACT_EMAIL_CONFIG` and enter
+a one-line JSON value with the following fields.
+
+```json
+{"apiKey":"YOUR_RESEND_API_KEY","from":"Spotheon <contact@your-verified-domain.example>","to":"your-inbox@example.com"}
+```
+
+Use a Resend sending key and a sender on a verified domain. For an initial test,
+`onboarding@resend.dev` can send to the address on your Resend account. Build the
+frontend and deploy the function and Hosting site with
+`npm run build` and `firebase deploy --only functions:sendContactMessage,hosting`.
+
 ---
 
 ## Tests

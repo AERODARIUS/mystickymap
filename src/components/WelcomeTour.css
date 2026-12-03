@@ -1,0 +1,102 @@
+.welcome-tour {
+  --tour-edge: 1rem;
+  --tour-gap: 1.125rem;
+  --tour-card-width: min(22rem, calc(100vw - 2 * var(--tour-edge)));
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.welcome-tour:not([data-side]) {
+  background: rgb(8 30 43 / 62%);
+}
+
+.welcome-tour-highlight {
+  position: absolute;
+  left: calc(var(--tour-target-left) - 4px);
+  top: calc(var(--tour-target-top) - 4px);
+  width: calc(var(--tour-target-width) + 8px);
+  height: calc(var(--tour-target-height) + 8px);
+  border: 2px solid #5eead4;
+  border-radius: 1.125rem;
+  box-shadow: 0 0 0 150vmax rgb(8 30 43 / 62%);
+}
+
+.welcome-tour-card {
+  --tour-max-height: calc(100dvh - 2 * var(--tour-edge));
+  position: absolute;
+  width: var(--tour-card-width);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 1.5rem;
+  box-shadow: 0 16px 44px rgb(8 30 43 / 26%);
+}
+
+.welcome-tour-content {
+  position: relative;
+  max-height: var(--tour-max-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.welcome-tour[data-side] .welcome-tour-card {
+  --tour-card-left: clamp(var(--tour-edge), var(--tour-x) - var(--tour-card-width) / 2, 100vw - var(--tour-edge) - var(--tour-card-width));
+  left: var(--tour-card-left);
+  transform: none;
+}
+
+.welcome-tour[data-side="below"] .welcome-tour-card {
+  --tour-max-height: calc(100dvh - var(--tour-target-bottom) - var(--tour-gap) - var(--tour-edge));
+  top: calc(var(--tour-target-bottom) + var(--tour-gap));
+}
+
+.welcome-tour[data-side="above"] .welcome-tour-card {
+  --tour-max-height: calc(var(--tour-target-top) - var(--tour-gap) - var(--tour-edge));
+  top: auto;
+  bottom: calc(100% - var(--tour-target-top) + var(--tour-gap));
+}
+
+@supports (top: anchor(bottom)) {
+  .welcome-tour-highlight {
+    anchor-name: --welcome-tour-target;
+  }
+
+  .welcome-tour[data-side] .welcome-tour-card {
+    position-anchor: --welcome-tour-target;
+  }
+
+  .welcome-tour[data-side="below"] .welcome-tour-card {
+    top: calc(anchor(bottom) + var(--tour-gap) - 4px);
+  }
+
+  .welcome-tour[data-side="above"] .welcome-tour-card {
+    bottom: calc(anchor(top) + var(--tour-gap) - 4px);
+  }
+}
+
+.welcome-tour[data-side] .welcome-tour-card::after {
+  content: "";
+  position: absolute;
+  left: clamp(1.125rem, var(--tour-x) - var(--tour-card-left), 100% - 1.125rem);
+  width: 0.75rem;
+  height: 0.75rem;
+  background: white;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.welcome-tour[data-side="below"] .welcome-tour-card::after {
+  top: -0.3rem;
+}
+
+.welcome-tour[data-side="above"] .welcome-tour-card::after {
+  bottom: -0.3rem;
+}

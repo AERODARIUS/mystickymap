@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppShell } from '../../App';
 import { GroupFilterProvider } from '../../context/GroupFilterContext';
+import { CONSENT_STORAGE_KEY } from '../../lib/consent';
+import type { User } from 'firebase/auth';
 
 vi.mock('../../firebase', () => ({
   auth: {
@@ -72,10 +74,6 @@ vi.mock('../../components/AdminDashboard', () => ({
   AdminDashboard: () => null,
 }));
 
-vi.mock('../../components/ConsentBanner', () => ({
-  ConsentBanner: () => null,
-}));
-
 vi.mock('../../hooks/useFeatureFlags', () => ({
   useFeatureFlags: () => ({
     flags: {
@@ -108,7 +106,7 @@ vi.mock('../../hooks/useLocation', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, fallback?: string) => {
+    t: (key: string, fallback?: string | { current: number; total: number }) => {
       const dict: Record<string, string> = {
         'nav.map_view': 'Map View',
         'nav.ar_view': 'AR View',
@@ -121,20 +119,23 @@ vi.mock('react-i18next', () => ({
         'nav.hide_login_prompt': 'Hide login prompt',
         'nav.drop_note': 'Drop Note',
       };
-      return dict[key] || fallback || key;
+      if (key === 'tour.progress' && typeof fallback === 'object') {
+        return `${fallback.current} of ${fallback.total}`;
+      }
+      return dict[key] || (typeof fallback === 'string' ? fallback : key);
     },
     i18n: { language: 'en-US' },
   }),
 }));
 
-function renderAppShell(initialPath: string) {
+function renderAppShell(initialPath: string, user: User | null = null) {
   window.history.replaceState(null, '', initialPath);
   const refreshNotes = vi.fn();
 
   const utils = render(
     <GroupFilterProvider notes={[]} myNotes={[]}>
       <AppShell
-        user={null}
+        user={user}
         isAuthReady={true}
         notes={[]}
         myNotes={[]}
@@ -225,5 +226,62 @@ describe('AppShell view URL routing', () => {
     await waitFor(() => {
       expect(screen.getByTestId('ar-view-screen')).toBeInTheDocument();
     });
+  });
+});
+
+describe('AppShell welcome tour', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  it('starts after a cookie preference is saved and remembers a skipped tour', async () => {
+    const { unmount } = renderAppShell('/map');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Decline Non-Essential' }));
+    expect(screen.getByRole('dialog', { name: 'tour.welcome.title' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'tour.next' }));
+    expect(screen.getByRole('heading', { name: 'tour.views.title' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'tour.skip' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTitle('Change View')).toHaveFocus());
+    unmount();
+    renderAppShell('/map');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { user: null, finalStep: 'signIn' },
+    { user: { uid: 'tour-user' } as User, finalStep: 'create' },
+  ])('covers the map controls through the $finalStep step and remembers completion', ({ user, finalStep }) => {
+    window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ analytics: false, marketing: false }));
+    const { unmount } = renderAppShell('/map', user);
+
+    for (const step of ['views', 'location', 'groups', finalStep]) {
+      fireEvent.click(screen.getByRole('button', { name: 'tour.next' }));
+      expect(screen.getByRole('dialog', { name: `tour.${step}.title` })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'tour.done' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    unmount();
+    renderAppShell('/map', user);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('leaves shared note links and direct visits to other views accessible', () => {
+    window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ analytics: false, marketing: false }));
+    const { unmount } = renderAppShell('/map?noteId=note-42');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    unmount();
+    renderAppShell('/list');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

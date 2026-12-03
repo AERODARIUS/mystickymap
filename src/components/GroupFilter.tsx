@@ -370,6 +370,7 @@ export const GroupFilter: React.FC<GroupFilterProps> = ({
           aria-label={t('groups.filter_title', 'Filter by group')}
           title={t('groups.filter_title', 'Filter by group')}
           data-testid="map-group-filter-button"
+          data-tour-target="groups"
           className={`relative p-3 rounded-2xl shadow-lg border transition-all font-bold flex items-center gap-1.5 ${
             isFilterActive
               ? 'bg-[#081e2b] text-white border-[#0d9488]/60 hover:bg-[#0e2a38]'

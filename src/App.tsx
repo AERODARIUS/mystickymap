@@ -25,6 +25,8 @@ import { CommentsView } from './components/CommentsView';
 import { ReportModal } from './components/ReportModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { ConsentBanner } from './components/ConsentBanner';
+import { ContactArea } from './components/ContactArea';
+import { WelcomeTour } from './components/WelcomeTour';
 import { GroupFilterProvider, useGroupFilter } from './context/GroupFilterContext';
 
 // Hooks & Utils
@@ -52,6 +54,7 @@ import {
 } from './lib/mapConfig';
 import { copyTextToClipboard } from './lib/clipboard';
 import { AppView, buildViewUrl, getPathForView, getViewFromPath } from './lib/viewRouting';
+import { getStoredConsent } from './lib/consent';
 
 const metaEnv = (import.meta as unknown as { env?: Record<string, string> })?.env;
 const API_KEY =
@@ -66,6 +69,7 @@ const MAP_ID = resolveMapId(
     metaEnv?.GOOGLE_MAPS_MAP_ID
 );
 const hasValidKey = Boolean(API_KEY) && API_KEY !== 'YOUR_API_KEY' && API_KEY !== 'undefined' && API_KEY !== '';
+const WELCOME_TOUR_STORAGE_KEY = 'spotheon_welcome_tour_dismissed';
 
 interface AppShellProps {
   user: User | null;
@@ -113,8 +117,31 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
   const [reportingComment, setReportingComment] = useState<Comment | null>(null);
   const [showAdminHub, setShowAdminHub] = useState(false);
   const [isCookieConsentOpen, setIsCookieConsentOpen] = useState(false);
+  const [hasDecidedConsent, setHasDecidedConsent] = useState(() => getStoredConsent() !== null);
+  const [isTourDismissed, setIsTourDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem(WELCOME_TOUR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [loginError, setLoginError] = useState<string | null>(null);
   const hasHandledUrlNote = useRef(false);
+  const appContentRef = useRef<HTMLDivElement>(null);
+
+  const showWelcomeTour = isAuthReady && hasDecidedConsent && !isTourDismissed && view === 'map' && typeof window !== 'undefined' &&
+    !new URLSearchParams(window.location.search).get('noteId') && !isCookieConsentOpen &&
+    !isCreating && !editingNote && !qrCodeNoteId && !commentNote &&
+    !reportingNote && !reportingComment && !showAdminHub;
+
+  const handleDismissTour = () => {
+    setIsTourDismissed(true);
+    try {
+      window.localStorage.setItem(WELCOME_TOUR_STORAGE_KEY, 'true');
+    } catch {
+      // Keep the tour dismissed in this session when storage is unavailable.
+    }
+  };
 
   // Hooks
   const { flags } = useFeatureFlags();
@@ -489,7 +516,7 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
 
   return (
     <>
-      <div className="relative w-full h-[100dvh] bg-stone-50 font-sans overflow-hidden">
+      <div ref={appContentRef} inert={showWelcomeTour} className="relative w-full h-[100dvh] bg-stone-50 font-sans overflow-hidden">
         {/* Main View */}
         <div className="absolute inset-0">
           {view === 'map' ? (
@@ -637,6 +664,7 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
           }}
           onOpenCookieConsent={() => setIsCookieConsentOpen(true)}
         />
+        {!isCreating && !editingNote && <ContactArea />}
 
         {/* Login Error Toast */}
         {loginError && (
@@ -690,11 +718,21 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
           }}
         />
       )}
-      <InstallPrompt />
+      <div hidden={showWelcomeTour}>
+        <InstallPrompt />
+      </div>
       <ConsentBanner 
         isOpenManually={isCookieConsentOpen} 
         onCloseManual={() => setIsCookieConsentOpen(false)} 
+        onDecision={() => setHasDecidedConsent(true)}
       />
+      {showWelcomeTour && (
+        <WelcomeTour
+          appContentRef={appContentRef}
+          isSignedIn={Boolean(user)}
+          onDismiss={handleDismissTour}
+        />
+      )}
     </>
   );
 }

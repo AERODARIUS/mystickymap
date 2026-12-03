@@ -203,6 +203,7 @@ export const NavigationUI = ({
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className="pl-2 pr-4 py-2 bg-white text-stone-600 rounded-2xl shadow-lg border border-stone-100 hover:bg-stone-50 transition-all font-bold flex items-center gap-2"
               title={t('nav.change_view')}
+              data-tour-target="views"
             >
               <Logo variant="icon" className="w-8 h-8" />
               <span className="text-xs font-black uppercase tracking-tight hidden sm:inline">
@@ -252,6 +253,10 @@ export const NavigationUI = ({
           </div>
 
           <button 
+            type="button"
+            data-tour-target="location"
+            aria-label={t('tour.location.title')}
+            aria-pressed={isTrackingLocation}
             onClick={() => {
               if (!isTrackingLocation && isPermissionDenied) {
                 setShowLocationDeniedPrompt(true);
@@ -298,6 +303,7 @@ export const NavigationUI = ({
               type="button"
               onClick={handleLogin}
               data-testid="top-right-login-button"
+              data-tour-target="signIn"
               className="px-3.5 py-3 bg-white text-stone-700 rounded-2xl shadow-lg border border-stone-100 hover:bg-stone-50 transition-all font-bold flex items-center gap-2"
               title={t('nav.login')}
               aria-label={t('nav.login')}
@@ -359,6 +365,7 @@ export const NavigationUI = ({
                 <button 
                   type="button"
                   onClick={handleLogin}
+                  data-tour-target="signIn"
                   className="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-amber-700 transition-colors"
                 >
                   {t('nav.login')}
@@ -417,6 +424,7 @@ export const NavigationUI = ({
               <button 
                 type="button"
                 onClick={onStartCreate}
+                data-tour-target="create"
                 className="group flex items-center gap-3 px-8 py-4 bg-[#081e2b] hover:bg-[#0e2a38] text-white rounded-full shadow-2xl transition-all hover:scale-105 active:scale-95 border border-[#0d9488]/30"
               >
                 <Plus className="w-6 h-6 text-[#00a88f] group-hover:rotate-90 transition-transform" />

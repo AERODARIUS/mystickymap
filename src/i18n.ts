@@ -6,6 +6,31 @@ const resources = {
   en: {
     translation: {
       release: { title: "What’s new in Spotheon", done: "Got it" },
+      contact: {
+        title: "Contact",
+        close: "Close contact form",
+        name: "Name (optional)",
+        email: "Your email",
+        message: "Message",
+        send: "Send message",
+        sending: "Sending…",
+        sent: "Your message was sent.",
+        invalid: "Enter a valid email address and a message.",
+        rate_limited: "Too many messages. Please try again later.",
+        error: "Your message couldn’t be sent. Please try again."
+      },
+      tour: {
+        progress: "{{current}} of {{total}}",
+        skip: "Skip tour",
+        next: "Next",
+        done: "Done",
+        welcome: { title: "Welcome to Spotheon", description: "Explore notes tied to real places and leave your own. Here’s a quick tour of the map." },
+        views: { title: "Explore the map", description: "Tap a pin to read its note. Open this menu to switch between the map and Nearby Notes." },
+        location: { title: "Find your location", description: "Use this button to center the map on your location. Your browser may ask for permission." },
+        groups: { title: "Filter by group", description: "Use this filter to choose which groups of notes appear on the map." },
+        signIn: { title: "Sign in to drop a note", description: "Sign in with Google to unlock Drop a Note. Write your note, pick a spot on the map, and confirm the location." },
+        create: { title: "Drop your first note", description: "Tap Drop a Note, write your note, then pick a spot on the map and confirm the location." }
+      },
       nav: {
         map_view: "Map View",
         ar_view: "AR View",
@@ -177,6 +202,31 @@ const resources = {
   es: {
     translation: {
       release: { title: "Novedades de Spotheon", done: "Entendido" },
+      contact: {
+        title: "Contacto",
+        close: "Cerrar formulario de contacto",
+        name: "Nombre (opcional)",
+        email: "Tu correo electrónico",
+        message: "Mensaje",
+        send: "Enviar mensaje",
+        sending: "Enviando…",
+        sent: "Tu mensaje se envió.",
+        invalid: "Ingresa un correo electrónico válido y un mensaje.",
+        rate_limited: "Se enviaron demasiados mensajes. Intenta de nuevo más tarde.",
+        error: "No se pudo enviar tu mensaje. Intenta de nuevo."
+      },
+      tour: {
+        progress: "{{current}} de {{total}}",
+        skip: "Omitir recorrido",
+        next: "Siguiente",
+        done: "Listo",
+        welcome: { title: "Te damos la bienvenida a Spotheon", description: "Explora notas vinculadas a lugares reales y deja las tuyas. Conoce el mapa en este breve recorrido." },
+        views: { title: "Explora el mapa", description: "Toca un marcador para leer su nota. Abre este menú para alternar entre el mapa y las notas cercanas." },
+        location: { title: "Encuentra tu ubicación", description: "Usa este botón para centrar el mapa en tu ubicación. El navegador puede pedirte permiso." },
+        groups: { title: "Filtra por grupo", description: "Usa este filtro para elegir qué grupos de notas aparecen en el mapa." },
+        signIn: { title: "Inicia sesión para dejar una nota", description: "Inicia sesión con Google para poder dejar notas. Escribe tu nota, elige un punto en el mapa y confirma la ubicación." },
+        create: { title: "Deja tu primera nota", description: "Toca el botón para dejar una nota, escribe el contenido y luego elige y confirma un punto en el mapa." }
+      },
       nav: {
         map_view: "Vista de Mapa",
         ar_view: "Vista AR",
@@ -348,6 +398,31 @@ const resources = {
   pt: {
     translation: {
       release: { title: "Novidades do Spotheon", done: "Entendi" },
+      contact: {
+        title: "Contato",
+        close: "Fechar formulário de contato",
+        name: "Nome (opcional)",
+        email: "Seu e-mail",
+        message: "Mensagem",
+        send: "Enviar mensagem",
+        sending: "Enviando…",
+        sent: "Sua mensagem foi enviada.",
+        invalid: "Informe um e-mail válido e escreva uma mensagem.",
+        rate_limited: "Foram enviadas muitas mensagens. Tente novamente mais tarde.",
+        error: "Não foi possível enviar sua mensagem. Tente novamente."
+      },
+      tour: {
+        progress: "{{current}} de {{total}}",
+        skip: "Pular tutorial",
+        next: "Avançar",
+        done: "Concluir",
+        welcome: { title: "Boas-vindas ao Spotheon", description: "Explore notas ligadas a lugares reais e deixe as suas. Conheça o mapa neste breve tutorial." },
+        views: { title: "Explore o mapa", description: "Toque em um marcador para ler a nota. Abra este menu para alternar entre o mapa e as notas próximas." },
+        location: { title: "Encontre sua localização", description: "Use este botão para centralizar o mapa na sua localização. O navegador pode pedir permissão." },
+        groups: { title: "Filtre por grupo", description: "Use este filtro para escolher quais grupos de notas aparecem no mapa." },
+        signIn: { title: "Entre para deixar uma nota", description: "Entre com o Google para poder deixar notas. Escreva sua nota, escolha um ponto no mapa e confirme a localização." },
+        create: { title: "Deixe sua primeira nota", description: "Toque no botão para deixar uma nota, escreva o conteúdo e então escolha e confirme um ponto no mapa." }
+      },
       nav: {
         map_view: "Vista de Mapa",
         ar_view: "Vista AR",
@@ -506,6 +581,31 @@ const resources = {
   fr: {
     translation: {
       release: { title: "Les nouveautés de Spotheon", done: "Compris" },
+      contact: {
+        title: "Contact",
+        close: "Fermer le formulaire de contact",
+        name: "Nom (facultatif)",
+        email: "Votre adresse e-mail",
+        message: "Message",
+        send: "Envoyer le message",
+        sending: "Envoi en cours…",
+        sent: "Votre message a été envoyé.",
+        invalid: "Saisissez une adresse e-mail valide et un message.",
+        rate_limited: "Trop de messages ont été envoyés. Réessayez plus tard.",
+        error: "L’envoi de votre message a échoué. Réessayez."
+      },
+      tour: {
+        progress: "{{current}} sur {{total}}",
+        skip: "Passer la visite",
+        next: "Suivant",
+        done: "Terminer",
+        welcome: { title: "Bienvenue sur Spotheon", description: "Explorez les notes liées à des lieux réels et laissez les vôtres. Découvrez la carte en quelques étapes." },
+        views: { title: "Explorez la carte", description: "Touchez un repère pour lire sa note. Ouvrez ce menu pour passer de la carte aux notes à proximité." },
+        location: { title: "Trouvez votre position", description: "Utilisez ce bouton pour centrer la carte sur votre position. Votre navigateur peut vous demander l’autorisation." },
+        groups: { title: "Filtrez par groupe", description: "Utilisez ce filtre pour choisir les groupes de notes qui s’affichent sur la carte." },
+        signIn: { title: "Connectez-vous pour laisser une note", description: "Connectez-vous avec Google pour pouvoir laisser des notes. Rédigez votre note, choisissez un point sur la carte et confirmez l’emplacement." },
+        create: { title: "Laissez votre première note", description: "Touchez le bouton pour laisser une note, rédigez-la, puis choisissez et confirmez un point sur la carte." }
+      },
       nav: {
         map_view: "Vue Carte",
         ar_view: "Vue RA",

@@ -7,11 +7,13 @@ import { getStoredConsent, updateGoogleConsent } from '../lib/consent';
 interface ConsentBannerProps {
   isOpenManually?: boolean;
   onCloseManual?: () => void;
+  onDecision?: () => void;
 }
 
 export const ConsentBanner: React.FC<ConsentBannerProps> = ({
   isOpenManually = false,
-  onCloseManual
+  onCloseManual,
+  onDecision
 }) => {
   const { t } = useTranslation();
   const [hasDecided, setHasDecided] = useState<boolean>(() => {
@@ -51,6 +53,7 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
     setMarketingConsent(true);
     setHasDecided(true);
     handleCloseModal();
+    onDecision?.();
   };
 
   const handleDeclineAll = () => {
@@ -59,6 +62,7 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
     setMarketingConsent(false);
     setHasDecided(true);
     handleCloseModal();
+    onDecision?.();
   };
 
   const handleSaveCustom = () => {
@@ -68,6 +72,7 @@ export const ConsentBanner: React.FC<ConsentBannerProps> = ({
     });
     setHasDecided(true);
     handleCloseModal();
+    onDecision?.();
   };
 
   const isVisible = (!hasDecided && !isOpenManually) || isOpenManually;
