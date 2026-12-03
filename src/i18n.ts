@@ -5,6 +5,7 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 const resources = {
   en: {
     translation: {
+      release: { title: "What’s new in Spotheon", done: "Got it" },
       nav: {
         map_view: "Map View",
         ar_view: "AR View",
@@ -175,6 +176,7 @@ const resources = {
   },
   es: {
     translation: {
+      release: { title: "Novedades de Spotheon", done: "Entendido" },
       nav: {
         map_view: "Vista de Mapa",
         ar_view: "Vista AR",
@@ -345,6 +347,7 @@ const resources = {
   },
   pt: {
     translation: {
+      release: { title: "Novidades do Spotheon", done: "Entendi" },
       nav: {
         map_view: "Vista de Mapa",
         ar_view: "Vista AR",
@@ -502,6 +505,7 @@ const resources = {
   },
   fr: {
     translation: {
+      release: { title: "Les nouveautés de Spotheon", done: "Compris" },
       nav: {
         map_view: "Vue Carte",
         ar_view: "Vue RA",

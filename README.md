@@ -108,6 +108,12 @@ npm run build
 firebase deploy
 ```
 
+Before publishing a new version, increment `version` and replace the localized
+`changes` in [`src/release.ts`](src/release.ts). The build includes those notes
+in the app bundle. Returning users see them once per browser or installed app
+after opening the new version. A redeploy with the same release number keeps
+the notice dismissed.
+
 ---
 
 ## Tests
