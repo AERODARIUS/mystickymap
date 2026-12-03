@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Shield, Cookie } from 'lucide-react';
+import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Settings, Cookie } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { useTranslation } from 'react-i18next';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
@@ -275,9 +275,10 @@ export const NavigationUI = ({
             <button 
               onClick={onOpenAdmin}
               className="p-3 bg-stone-900 text-white rounded-2xl shadow-lg border border-stone-800 hover:bg-stone-800 transition-all"
+              aria-label="Admin Panel"
               title="Admin Panel"
             >
-              <Shield className="w-5 h-5" />
+              <Settings className="w-5 h-5" aria-hidden="true" />
             </button>
           )}
           {user ? (

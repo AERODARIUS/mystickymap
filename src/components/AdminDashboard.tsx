@@ -13,7 +13,7 @@ import { User } from 'firebase/auth';
 import { db, logAnalyticsEvent } from '../firebase';
 import { NoteReport, Note, ModerationState, Comment } from '../types';
 import {
-  Shield,
+  Settings,
   Trash2,
   CheckCircle,
   Clock,
@@ -131,7 +131,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
       <header className="bg-white border-b border-stone-200 px-6 py-3.5 flex items-center justify-between gap-6 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <div className="p-2 bg-[#081e2b] text-white rounded-lg shrink-0">
-            <Shield className="w-4 h-4 text-[#00a88f]" />
+            <Settings className="w-4 h-4 text-[#00a88f]" aria-hidden="true" />
           </div>
           <div className="min-w-0">
             <h2 className="text-base font-bold text-stone-900 leading-tight whitespace-nowrap">
