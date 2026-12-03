@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:integration": "node tests/run-emulators.mjs",
     "test:all": "npm test && npm run test:integration",
-    "migrate:expires-at": "tsx scripts/migrations/001_add_notes_expires_at.ts"
+    "migrate:expires-at": "tsx scripts/migrations/001_add_notes_expires_at.ts",
+    "migrate:moderation-state": "tsx scripts/migrations/002_add_notes_moderation_state.ts"
   },
   "dependencies": {
     "@google/genai": "^1.29.0",

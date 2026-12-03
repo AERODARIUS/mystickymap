@@ -132,13 +132,11 @@ The test harness loads the checked-in rules for both Firestore databases and
 resets Auth and Firestore data between cases. Staged Functions builds and
 emulator transcripts are under `.firebase-test/`.
 
-The emulator reproduces a `permission-denied` response when a guest runs the
-current public notes query, even though the same guest can fetch an eligible
-public note by ID. The app writes reports to its named database, while
-`onReportCreated` listens on `(default)`. The trigger test covers that default
+Both the public notes query (`moderationState == 'visible'`) and the Cloud Functions
+(`logError` and `onReportCreated`) target the app's configured named Firestore
 database. The Functions emulator uses the host's Node 24 when Node 20 is
-unavailable. The Firestore emulator does not verify production composite index
-requirements.
+unavailable, and the Firestore emulator does not verify production composite
+index requirements.
 
 ---
 

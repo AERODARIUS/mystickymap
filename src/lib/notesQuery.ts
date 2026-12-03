@@ -13,22 +13,30 @@ import {
 import { Note } from '../types';
 import { isNoteExpired } from './expiration';
 
+export const DEFAULT_PUBLIC_QUERY_SKEW_BUFFER_MS = 30_000;
+
 /**
- * Shared public query abstraction excluding expired notes at the Firestore data-access layer.
+ * Shared public query abstraction excluding expired and non-visible notes at the Firestore data-access layer.
  * Conceptually equivalent to:
- *   WHERE privacy = 'public' AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
+ *   WHERE privacy = 'public' AND moderation_state = 'visible' AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
  */
 export function buildPublicActiveNotesQuery(
   firestore: Firestore,
-  now: number | Date = Date.now()
+  now?: number | Date
 ): Query<DocumentData> {
-  const nowMs = now instanceof Date ? now.getTime() : now;
+  const nowMs =
+    now === undefined
+      ? Date.now() + DEFAULT_PUBLIC_QUERY_SKEW_BUFFER_MS
+      : now instanceof Date
+        ? now.getTime()
+        : now;
   const nowTs = Timestamp.fromMillis(nowMs);
 
   return query(
     collection(firestore, 'notes'),
     and(
       where('privacy', '==', 'public'),
+      where('moderationState', '==', 'visible'),
       or(where('expiresAt', '==', null), where('expiresAt', '>', nowTs))
     ),
     orderBy('createdAt', 'desc')

@@ -4,8 +4,11 @@ import * as logger from "firebase-functions/logger";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 
-initializeApp();
-const db = getFirestore();
+const DATABASE_ID =
+  process.env.FIRESTORE_DATABASE_ID || "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6";
+
+const app = initializeApp();
+const db = getFirestore(app, DATABASE_ID);
 
 interface ErrorPayload {
   message: string;
@@ -89,7 +92,12 @@ export const logError = onCall<ErrorPayload>({
  * Triggered when a new moderation report is created.
  * Logs the event to Cloud Logging to allow for Admin Email Alerts via GCP.
  */
-export const onReportCreated = onDocumentCreated("reports/{reportId}", (event) => {
+export const onReportCreated = onDocumentCreated(
+  {
+    document: "reports/{reportId}",
+    database: DATABASE_ID,
+  },
+  (event) => {
   const snapshot = event.data;
   if (!snapshot) {
     logger.warn("No snapshot found in onReportCreated event.");

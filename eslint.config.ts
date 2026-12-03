@@ -27,6 +27,12 @@ export default tseslint.config(
     },
   },
   {
+    files: ['tests/**/*.{ts,tsx}'],
+    rules: {
+      'react-hooks/rules-of-hooks': 'off',
+    },
+  },
+  {
     files: ['firestore.rules'],
     languageOptions: {
       parser: firebaseRulesPlugin.parser,

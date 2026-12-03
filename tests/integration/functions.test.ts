@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { expect, it, vi } from 'vitest';
-import { defaultDatabase, useEmulators } from './emulators';
+import { appDatabase, useEmulators } from './emulators';
 
 const { adminDb, client } = useEmulators();
 
@@ -11,7 +11,7 @@ it('validates logError and persists redacted logs with the signed-in UID', { tim
   const user = { uid: 'log-owner', verified: true };
   const { functions } = await client(user);
   const call = httpsCallable(functions, 'logError');
-  const logs = adminDb(defaultDatabase).collection('errorLogs');
+  const logs = adminDb(appDatabase).collection('errorLogs');
 
   await expect(call({ message: 'Missing severity' })).rejects.toMatchObject({
     code: 'functions/invalid-argument',
@@ -35,8 +35,8 @@ it('validates logError and persists redacted logs with the signed-in UID', { tim
   expect(snapshot.docs[0].data().createdAt.toMillis()).toBeGreaterThan(0);
 });
 
-it('logs onReportCreated for a report created in the default database', { timeout: 65_000 }, async () => {
-  const { db } = await client(undefined, defaultDatabase);
+it('logs onReportCreated for a report created in the app database', { timeout: 65_000 }, async () => {
+  const { db } = await client(undefined, appDatabase);
   const reportId = `report-${randomUUID()}`;
   await setDoc(doc(db, 'reports', reportId), {
     noteId: 'note-1', reporterId: 'anonymous', reason: 'spam',

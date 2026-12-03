@@ -33,13 +33,15 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.logError = void 0;
+exports.onReportCreated = exports.logError = void 0;
 const https_1 = require("firebase-functions/v2/https");
+const firestore_1 = require("firebase-functions/v2/firestore");
 const logger = __importStar(require("firebase-functions/logger"));
 const app_1 = require("firebase-admin/app");
-const firestore_1 = require("firebase-admin/firestore");
-(0, app_1.initializeApp)();
-const db = (0, firestore_1.getFirestore)();
+const firestore_2 = require("firebase-admin/firestore");
+const DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6";
+const app = (0, app_1.initializeApp)();
+const db = (0, firestore_2.getFirestore)(app, DATABASE_ID);
 /**
  * Sanitizes sensitive data from the payload
  */
@@ -92,12 +94,37 @@ exports.logError = (0, https_1.onCall)({
         await db.collection("errorLogs").add({
             ...sanitized,
             userId,
-            createdAt: firestore_1.FieldValue.serverTimestamp(),
+            createdAt: firestore_2.FieldValue.serverTimestamp(),
         });
     }
     catch (err) {
         logger.error("Failed to persist error to Firestore", err);
     }
     return { success: true };
+});
+/**
+ * Triggered when a new moderation report is created.
+ * Logs the event to Cloud Logging to allow for Admin Email Alerts via GCP.
+ */
+exports.onReportCreated = (0, firestore_1.onDocumentCreated)({
+    document: "reports/{reportId}",
+    database: DATABASE_ID,
+}, (event) => {
+    const snapshot = event.data;
+    if (!snapshot) {
+        logger.warn("No snapshot found in onReportCreated event.");
+        return;
+    }
+    const data = snapshot.data();
+    const reportId = event.params.reportId;
+    logger.info("New Moderation Report Received", {
+        reportId,
+        noteId: data.noteId,
+        commentId: data.commentId || null,
+        reason: data.reason,
+        reporterId: data.reporterId,
+        // Using a specific severity (NOTICE) to allow filtered alerting in GCP
+        severity: "NOTICE"
+    });
 });
 //# sourceMappingURL=index.js.map

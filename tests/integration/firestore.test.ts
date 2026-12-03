@@ -128,12 +128,24 @@ it('enforces visibility on direct reads and executes the existing owner query', 
   await expect(getDocsFromServer(buildOwnerNotesQuery(owner.db, otherUser.uid))).rejects.toMatchObject(denied);
 });
 
-it('documents the existing public query permission denial for unauthenticated clients', async () => {
+it('allows guests to run the public active notes query while excluding moderated, private, unlisted, and expired notes', async () => {
   const guest = await client();
   const now = Date.now();
-  await adminDb().doc('notes/public').set({ ...note, expiresAt: null, createdAt: new Date(now) });
-  expect((await getDocFromServer(doc(guest.db, 'notes', 'public'))).exists()).toBe(true);
-  await expect(getDocsFromServer(buildPublicActiveNotesQuery(guest.db, now))).rejects.toMatchObject(denied);
+  const fixtures = {
+    public: { privacy: 'public', moderationState: 'visible', expiresAt: null },
+    future: { privacy: 'public', moderationState: 'visible', expiresAt: new Date(now + day) },
+    expired: { privacy: 'public', moderationState: 'visible', expiresAt: new Date(now - day) },
+    removed: { privacy: 'public', moderationState: 'removed', expiresAt: null },
+    pending: { privacy: 'public', moderationState: 'pending_review', expiresAt: null },
+    unlisted: { privacy: 'unlisted', moderationState: 'visible', expiresAt: null },
+    private: { privacy: 'private', moderationState: 'visible', expiresAt: null },
+  };
+  await Promise.all(Object.entries(fixtures).map(([id, fields], index) =>
+    adminDb().doc(`notes/${id}`).set({ ...note, ...fields, createdAt: new Date(now + index) })));
+
+  const snapshot = await getDocsFromServer(buildPublicActiveNotesQuery(guest.db));
+  expect(snapshot.docs.map(({ id }) => id)).toEqual(['future', 'public']);
+  await expect(getDocsFromServer(buildPublicActiveNotesQuery(guest.db, now - 60_000))).rejects.toMatchObject(denied);
 });
 
 it('enforces parent visibility and schema when reading and writing comments', async () => {
