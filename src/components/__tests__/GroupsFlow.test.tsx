@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Timestamp, deleteField } from 'firebase/firestore';
 import { GroupCombobox } from '../GroupCombobox';
 import { GroupFilter } from '../GroupFilter';
@@ -560,5 +560,89 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByTestId('cluster-note-group-c1')).toHaveTextContent('Restaurants');
     expect(within(dialog).getByTestId('cluster-note-group-c2')).toHaveTextContent('Events');
+  });
+
+  it('renders GroupFilter as a full-screen portaled modal on small screens (< 640px) and switches back to popover on resize', () => {
+    const originalMatchMedia = window.matchMedia;
+    let isSmall = true;
+    const changeListeners = new Set<(event: MediaQueryListEvent) => void>();
+
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === '(max-width: 639px)' ? isSmall : false,
+        media: query,
+        onchange: null,
+        addEventListener: (_event: string, listener: (e: MediaQueryListEvent) => void) => {
+          changeListeners.add(listener);
+        },
+        removeEventListener: (_event: string, listener: (e: MediaQueryListEvent) => void) => {
+          changeListeners.delete(listener);
+        },
+        addListener: (listener: (e: MediaQueryListEvent) => void) => {
+          changeListeners.add(listener);
+        },
+        removeListener: (listener: (e: MediaQueryListEvent) => void) => {
+          changeListeners.delete(listener);
+        },
+        dispatchEvent: () => true,
+      })),
+    });
+
+    try {
+      const notes = [
+        makeNote('m1', { group: 'Baños Públicos' }),
+        makeNote('m2', { group: 'Empleos' }),
+      ];
+
+      const { container } = render(
+        <GroupFilterProvider notes={notes} myNotes={[]}>
+          <GroupFilter variant="map" />
+        </GroupFilterProvider>
+      );
+
+      fireEvent.click(screen.getByTestId('map-group-filter-button'));
+
+      const dialog = screen.getByTestId('group-filter-popover');
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(dialog).toHaveClass('fixed', 'inset-0', 'z-[90]', 'h-[100dvh]', 'w-full');
+      expect(dialog.parentElement).toBe(document.body);
+      expect(container.contains(dialog)).toBe(false);
+
+      // Clicking inside the portaled modal (mousedown + click) keeps it open and toggles filter
+      const empleosOption = within(dialog).getByLabelText(/Empleos/);
+      fireEvent.mouseDown(empleosOption);
+      fireEvent.click(empleosOption);
+      expect(screen.getByTestId('group-filter-popover')).toBeInTheDocument();
+
+      // Close button has 44x44 touch target and closes modal
+      const closeBtn = within(dialog).getByRole('button', { name: 'Close' });
+      expect(closeBtn).toHaveClass('min-w-[44px]', 'min-h-[44px]');
+      fireEvent.click(closeBtn);
+      expect(screen.queryByTestId('group-filter-popover')).not.toBeInTheDocument();
+
+      // Reopen and resize to desktop (>= 640px) -> switches to inline popover inside container
+      fireEvent.click(screen.getByTestId('map-group-filter-button'));
+      expect(screen.getByTestId('group-filter-popover')).toHaveClass('fixed', 'inset-0');
+
+      isSmall = false;
+      act(() => {
+        for (const listener of changeListeners) {
+          listener({ matches: false } as MediaQueryListEvent);
+        }
+      });
+
+      const desktopPopover = screen.getByTestId('group-filter-popover');
+      expect(desktopPopover).toHaveClass('absolute', 'left-0', 'w-72');
+      expect(desktopPopover).not.toHaveAttribute('aria-modal', 'true');
+      expect(container.contains(desktopPopover)).toBe(true);
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: originalMatchMedia,
+      });
+    }
   });
 });
