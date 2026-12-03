@@ -690,4 +690,263 @@ describe('MapMarkers clustering, coincident coordinates, and InfoWindow preserva
     expect(markersInEdit).toHaveLength(1);
     expect(markersInEdit[0]).toHaveAttribute('data-draggable', 'true');
   });
+
+  it('isolates InfoWindow touch, pointer, and wheel scroll events from Google Maps ancestors and resets scroll on note change', () => {
+    const noteA = buildNote('scroll-a', -34.9011, -56.1645, {
+      content: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8',
+    });
+    const noteB = buildNote('scroll-b', -34.9021, -56.1655, {
+      content: 'Second note content',
+    });
+
+    const ancestorTouchStart = vi.fn();
+    const ancestorTouchMove = vi.fn();
+    const ancestorPointerDown = vi.fn();
+    const ancestorPointerMove = vi.fn();
+    const ancestorWheel = vi.fn();
+    const ancestorClick = vi.fn();
+    const onShowComments = vi.fn();
+
+    const { rerender } = render(
+      <div
+        className="gm-style"
+        onTouchStart={ancestorTouchStart}
+        onTouchMove={ancestorTouchMove}
+        onPointerDown={ancestorPointerDown}
+        onPointerMove={ancestorPointerMove}
+        onWheel={ancestorWheel}
+        onClick={ancestorClick}
+      >
+        <MapMarkers
+          user={{ uid: 'user-1', displayName: 'Tester' } as never}
+          notes={[noteA, noteB]}
+          userLocation={null}
+          isCreating={false}
+          editingNote={null}
+          draftLocation={null}
+          draftColor="#0d9488"
+          draftEmoji="📝"
+          selectedNote={noteA}
+          copyStatus={null}
+          setDraftLocation={vi.fn()}
+          setSelectedNote={vi.fn()}
+          setEditingNote={vi.fn()}
+          copyToClipboard={vi.fn()}
+          onGenerateQRCode={vi.fn()}
+          onShowComments={onShowComments}
+          onReportNote={vi.fn()}
+        />
+      </div>
+    );
+
+    const scrollContainer = screen.getByTestId('info-window-scroll-container');
+    expect(scrollContainer).toHaveClass('overflow-y-auto', 'overscroll-contain', 'touch-pan-y');
+
+    const gmStyleParent = scrollContainer.closest('.gm-style') as HTMLElement;
+    const nativeTouchMove = vi.fn();
+    gmStyleParent.addEventListener('touchmove', nativeTouchMove);
+
+    const noteText = within(scrollContainer).getByText(/Line 1/);
+    const touchStartEvt = new Event('touchstart', { bubbles: true, cancelable: true });
+    const touchMoveEvt = new Event('touchmove', { bubbles: true, cancelable: true });
+    const pointerDownEvt = new Event('pointerdown', { bubbles: true, cancelable: true });
+    const pointerMoveEvt = new Event('pointermove', { bubbles: true, cancelable: true });
+    const wheelEvt = new Event('wheel', { bubbles: true, cancelable: true });
+
+    noteText.dispatchEvent(touchStartEvt);
+    noteText.dispatchEvent(touchMoveEvt);
+    noteText.dispatchEvent(pointerDownEvt);
+    noteText.dispatchEvent(pointerMoveEvt);
+    noteText.dispatchEvent(wheelEvt);
+
+    // Native browser scroll must NOT be prevented
+    expect(touchStartEvt.defaultPrevented).toBe(false);
+    expect(touchMoveEvt.defaultPrevented).toBe(false);
+    expect(pointerMoveEvt.defaultPrevented).toBe(false);
+
+    // Events must NOT bubble out to Google Maps ancestor listeners
+    expect(nativeTouchMove).not.toHaveBeenCalled();
+    expect(ancestorTouchStart).not.toHaveBeenCalled();
+    expect(ancestorTouchMove).not.toHaveBeenCalled();
+    expect(ancestorPointerDown).not.toHaveBeenCalled();
+    expect(ancestorPointerMove).not.toHaveBeenCalled();
+    expect(ancestorWheel).not.toHaveBeenCalled();
+
+    // Button clicks inside the InfoWindow still work normally
+    fireEvent.click(within(scrollContainer).getByTitle('Responder'));
+    expect(onShowComments).toHaveBeenCalledWith(noteA);
+
+    // Switching to another note resets scroll position to top
+    scrollContainer.scrollTop = 120;
+    rerender(
+      <div
+        className="gm-style"
+        onTouchStart={ancestorTouchStart}
+        onTouchMove={ancestorTouchMove}
+        onPointerDown={ancestorPointerDown}
+        onPointerMove={ancestorPointerMove}
+        onWheel={ancestorWheel}
+        onClick={ancestorClick}
+      >
+        <MapMarkers
+          user={{ uid: 'user-1', displayName: 'Tester' } as never}
+          notes={[noteA, noteB]}
+          userLocation={null}
+          isCreating={false}
+          editingNote={null}
+          draftLocation={null}
+          draftColor="#0d9488"
+          draftEmoji="📝"
+          selectedNote={noteB}
+          copyStatus={null}
+          setDraftLocation={vi.fn()}
+          setSelectedNote={vi.fn()}
+          setEditingNote={vi.fn()}
+          copyToClipboard={vi.fn()}
+          onGenerateQRCode={vi.fn()}
+          onShowComments={onShowComments}
+          onReportNote={vi.fn()}
+        />
+      </div>
+    );
+
+    expect(screen.getByTestId('info-window-scroll-container').scrollTop).toBe(0);
+    gmStyleParent.removeEventListener('touchmove', nativeTouchMove);
+  });
+
+  it('renders a full-screen note view instead of InfoWindow on small resolutions (< 640px) with all note actions and dynamic resize switching', () => {
+    const originalMatchMedia = window.matchMedia;
+    let isSmall = true;
+    const changeListeners = new Set<(event: MediaQueryListEvent) => void>();
+
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === '(max-width: 639px)' ? isSmall : false,
+        media: query,
+        onchange: null,
+        addEventListener: (_event: string, listener: (e: MediaQueryListEvent) => void) => {
+          changeListeners.add(listener);
+        },
+        removeEventListener: (_event: string, listener: (e: MediaQueryListEvent) => void) => {
+          changeListeners.delete(listener);
+        },
+        addListener: (listener: (e: MediaQueryListEvent) => void) => {
+          changeListeners.add(listener);
+        },
+        removeListener: (listener: (e: MediaQueryListEvent) => void) => {
+          changeListeners.delete(listener);
+        },
+        dispatchEvent: () => true,
+      })),
+    });
+
+    try {
+      const ownedNote = buildNote('mobile-1', -34.9011, -56.1645, {
+        authorId: 'user-1',
+        authorName: 'Tester',
+        content: '## Nota Móvil\n\nContenido **completo**',
+        contentFormat: 'markdown',
+        group: 'Eventos',
+      });
+      const onShowComments = vi.fn();
+      const onGenerateQRCode = vi.fn();
+      const copyToClipboard = vi.fn();
+      const onReportNote = vi.fn();
+      const setEditingNote = vi.fn();
+      const setSelectedNote = vi.fn();
+
+      const { container } = render(
+        <div className="gm-style" data-testid="gm-style-wrapper">
+          <MapMarkers
+            user={{ uid: 'user-1', displayName: 'Tester' } as never}
+            notes={[ownedNote]}
+            userLocation={null}
+            isCreating={false}
+            editingNote={null}
+            draftLocation={null}
+            draftColor="#0d9488"
+            draftEmoji="📝"
+            selectedNote={ownedNote}
+            copyStatus={null}
+            setDraftLocation={vi.fn()}
+            setSelectedNote={setSelectedNote}
+            setEditingNote={setEditingNote}
+            copyToClipboard={copyToClipboard}
+            onGenerateQRCode={onGenerateQRCode}
+            onShowComments={onShowComments}
+            onReportNote={onReportNote}
+          />
+        </div>
+      );
+
+      // Small screen renders full-screen dialog portaled directly onto document.body (escaping .gm-style)
+      expect(screen.queryByTestId('info-window')).not.toBeInTheDocument();
+      const fullScreenView = screen.getByTestId('fullscreen-note-view');
+      expect(fullScreenView).toHaveClass('fixed', 'inset-0', 'z-[90]', 'h-[100dvh]');
+      expect(fullScreenView.parentElement).toBe(document.body);
+      expect(container.contains(fullScreenView)).toBe(false);
+
+      const scrollBody = screen.getByTestId('fullscreen-note-scroll-container');
+      expect(scrollBody).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto', 'overscroll-contain', 'touch-pan-y');
+      // Single-note view does not repeat the author title in the top bar
+      expect(within(fullScreenView).getAllByText('Tú')).toHaveLength(1);
+      expect(within(fullScreenView).getByTestId('info-window-group-badge')).toHaveTextContent('Eventos');
+      expect(within(fullScreenView).getByRole('heading', { name: 'Nota Móvil' })).toBeInTheDocument();
+
+      // All actions remain accessible
+      fireEvent.click(within(fullScreenView).getByTitle('Responder'));
+      expect(onShowComments).toHaveBeenCalledWith(ownedNote);
+
+      fireEvent.click(within(fullScreenView).getByTitle('Generar Código QR'));
+      expect(onGenerateQRCode).toHaveBeenCalledWith('mobile-1');
+
+      fireEvent.click(within(fullScreenView).getByTitle('Compartir Enlace'));
+      expect(copyToClipboard).toHaveBeenCalledWith('mobile-1');
+
+      fireEvent.click(within(fullScreenView).getByTitle('Report Note'));
+      expect(onReportNote).toHaveBeenCalledWith(ownedNote);
+
+      fireEvent.click(within(fullScreenView).getByTitle('Editar Nota'));
+      expect(setEditingNote).toHaveBeenCalledWith(ownedNote);
+      expect(setSelectedNote).toHaveBeenCalledWith(null);
+
+      // DeleteConfirmModal also portals directly onto document.body at z-[9999] above fullscreen-note-view
+      fireEvent.click(within(fullScreenView).getByTitle('Borrar Nota'));
+      const deletePrompt = screen.getByText('¿Estás seguro de que deseas borrar esta nota?');
+      const deleteModalRoot = deletePrompt.closest('.z-\\[9999\\]') as HTMLElement;
+      expect(deleteModalRoot).not.toBeNull();
+      expect(deleteModalRoot.parentElement).toBe(document.body);
+      fireEvent.click(within(deleteModalRoot).getByRole('button', { name: /Cancel/i }));
+
+      // Escape key closes full-screen note view
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(setSelectedNote).toHaveBeenCalledWith(null);
+
+      // Close button closes full-screen note view
+      vi.clearAllMocks();
+      fireEvent.click(within(fullScreenView).getByRole('button', { name: 'Close' }));
+      expect(setSelectedNote).toHaveBeenCalledWith(null);
+
+      // Resizing to >= 640px switches back to InfoWindow inside .gm-style
+      isSmall = false;
+      act(() => {
+        for (const listener of changeListeners) {
+          listener({ matches: false } as MediaQueryListEvent);
+        }
+      });
+
+      expect(screen.queryByTestId('fullscreen-note-view')).not.toBeInTheDocument();
+      const desktopInfoWindow = screen.getByTestId('info-window');
+      expect(desktopInfoWindow).toBeInTheDocument();
+      expect(container.contains(desktopInfoWindow)).toBe(true);
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: originalMatchMedia,
+      });
+    }
+  });
 });

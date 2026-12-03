@@ -174,6 +174,7 @@ function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellP
     setEditingNote(note);
     setIsCreating(false);
     if (note) {
+      setSelectedNote(null);
       setCommentNote(null);
       setPlacementStep('editing_content');
       setDraftContent(note.content || '');

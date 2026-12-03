@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AdvancedMarker, InfoWindow, useMap } from '@vis.gl/react-google-maps';
 import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
@@ -18,11 +19,13 @@ import {
   Layers,
   ArrowLeft,
   Folder,
+  X,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { Note, SUPPORTED_LANGUAGES } from '../types';
 import { normalizeGroupName } from '../lib/groups';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
+import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
 import { useMapViewport } from '../hooks/useMapViewport';
 import { getPlainTextExcerpt } from '../lib/richText';
 import {
@@ -93,6 +96,7 @@ export const MapMarkers = ({
 }: MapMarkersProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
+  const isSmallScreen = useIsSmallScreen();
   const map = useMap();
   const viewport = useMapViewport(15);
 
@@ -100,6 +104,14 @@ export const MapMarkers = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [activeGroup, setActiveGroup] = useState<GroupContext | null>(null);
   const [lastGroupContext, setLastGroupContext] = useState<GroupContext | null>(null);
+  const infoWindowScrollRef = useRef<HTMLDivElement | null>(null);
+  const [infoWindowMountNonce, setInfoWindowMountNonce] = useState(0);
+
+  const handleInfoWindowScrollRef = useCallback((node: HTMLDivElement | null) => {
+    if (infoWindowScrollRef.current === node) return;
+    infoWindowScrollRef.current = node;
+    setInfoWindowMountNonce((n) => n + 1);
+  }, []);
 
   const visibleNotes = useMemo(
     () => notes.filter((n) => n.id !== editingNote?.id),
@@ -168,6 +180,65 @@ export const MapMarkers = ({
     () => (resolvedSelectedNote ? normalizeGroupName(resolvedSelectedNote.group) : undefined),
     [resolvedSelectedNote]
   );
+
+  // Isolate InfoWindow touch/pointer/wheel scrolling from Google Maps gesture handlers
+  useEffect(() => {
+    const el = infoWindowScrollRef.current;
+    if (!el) return;
+
+    el.scrollTop = 0;
+
+    const events = ['touchstart', 'touchmove', 'pointerdown', 'pointermove', 'wheel'] as const;
+    const stopPropagation = (event: Event) => {
+      event.stopPropagation();
+    };
+
+    const attachedTargets = new Set<HTMLElement>();
+    const attach = (target: HTMLElement | null) => {
+      if (!target || attachedTargets.has(target)) return;
+      for (const evt of events) {
+        target.addEventListener(evt, stopPropagation, { passive: true });
+      }
+      attachedTargets.add(target);
+    };
+
+    attach(el);
+    attach(el.closest('.gm-style-iw-c'));
+
+    let rafId: number | null = null;
+    if (!el.closest('.gm-style-iw-c') && typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(() => {
+        attach(el.closest('.gm-style-iw-c'));
+      });
+    }
+
+    return () => {
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+      for (const target of attachedTargets) {
+        for (const evt of events) {
+          target.removeEventListener(evt, stopPropagation);
+        }
+      }
+      attachedTargets.clear();
+    };
+  }, [infoWindowMountNonce, resolvedSelectedNote?.id]);
+
+  // Escape key dismissal for full-screen note view on small screens
+  useEffect(() => {
+    if (!isSmallScreen || !resolvedSelectedNote || deleteId) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSelectedNote(null);
+        setLastGroupContext(null);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isSmallScreen, resolvedSelectedNote, deleteId, setSelectedNote]);
 
   const handleDelete = async () => {
     if (!deleteId) return;
@@ -273,6 +344,230 @@ export const MapMarkers = ({
     setActiveGroup(null);
   }, []);
 
+  const hasGroupBackButton = Boolean(lastGroupContext && lastGroupNotes.length > 1);
+
+  const fullScreenNoteDialog =
+    resolvedSelectedNote && !isCreating && !editingNote && isSmallScreen ? (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fullscreen-note-author"
+        data-testid="fullscreen-note-view"
+        className="fixed inset-0 z-[90] bg-white flex flex-col h-[100dvh] w-full"
+      >
+        {/* Top Bar */}
+        <div
+          className={`shrink-0 flex items-center gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] bg-white ${
+            hasGroupBackButton
+              ? 'justify-between pb-3 border-b border-stone-100'
+              : 'justify-end pb-1'
+          }`}
+        >
+          {hasGroupBackButton && lastGroupContext && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedNote(null);
+                setActiveGroup(lastGroupContext);
+              }}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-teal-50 hover:bg-teal-100 text-[#0d9488] text-xs font-bold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0d9488]"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                {t('cluster.back_to_list', {
+                  count: lastGroupNotes.length,
+                  defaultValue: `Back to ${lastGroupNotes.length} notes`,
+                })}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedNote(null);
+              setLastGroupContext(null);
+            }}
+            aria-label="Close"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0d9488]"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Scrollable Note Content */}
+        <div
+          ref={handleInfoWindowScrollRef}
+          data-testid="fullscreen-note-scroll-container"
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-5 pb-5 ${
+            hasGroupBackButton ? 'pt-5' : 'pt-2'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-stone-100">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="w-11 h-11 rounded-full flex items-center justify-center shrink-0 border-2 border-white shadow-md"
+                style={{ backgroundColor: resolvedSelectedNote.color || '#10b981' }}
+                aria-hidden="true"
+              >
+                {resolvedSelectedNote.emoji ? (
+                  <span className="text-xl leading-none">{resolvedSelectedNote.emoji}</span>
+                ) : (
+                  <FileText className="w-5 h-5 text-white" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] text-stone-400 uppercase tracking-wider font-semibold">
+                  {t('anchor.created_by')}
+                </p>
+                <p id="fullscreen-note-author" className="text-sm font-bold text-stone-900 truncate">
+                  {user && resolvedSelectedNote.authorId === user.uid
+                    ? t('qr.view.you')
+                    : resolvedSelectedNote.authorName || 'Explorer'}
+                </p>
+              </div>
+            </div>
+
+            {resolvedSelectedNote.privacy === 'private' ? (
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-50 text-rose-600 rounded-md text-[10px] font-bold whitespace-nowrap shrink-0">
+                <Lock className="w-3 h-3" />
+                {t('creator.private')}
+              </div>
+            ) : resolvedSelectedNote.privacy === 'unlisted' ? (
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-50 text-amber-600 rounded-md text-[10px] font-bold whitespace-nowrap shrink-0">
+                <Link className="w-3 h-3" />
+                UNLISTED
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 text-emerald-600 rounded-md text-[10px] font-bold whitespace-nowrap shrink-0">
+                <Globe className="w-3 h-3" />
+                {t('creator.public')}
+              </div>
+            )}
+          </div>
+
+          {(selectedNoteGroup || resolvedSelectedNote.language || Boolean(resolvedSelectedNote.createdAt)) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 text-xs text-stone-500">
+              <span>
+                {resolvedSelectedNote.createdAt?.toDate
+                  ? resolvedSelectedNote.createdAt.toDate().toLocaleDateString()
+                  : '—'}
+              </span>
+              {resolvedSelectedNote.language && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 font-semibold text-stone-600 uppercase text-[11px]">
+                    <Languages className="w-3.5 h-3.5" aria-hidden="true" />
+                    {SUPPORTED_LANGUAGES.find((l) => l.code === resolvedSelectedNote.language)?.label ||
+                      resolvedSelectedNote.language}
+                  </span>
+                </>
+              )}
+              {selectedNoteGroup && (
+                <span
+                  data-testid="info-window-group-badge"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 text-[#0d9488] border border-teal-100 text-[11px] font-bold max-w-full truncate"
+                >
+                  <Folder className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{selectedNoteGroup}</span>
+                </span>
+              )}
+            </div>
+          )}
+
+          <div className="mt-5 text-base text-stone-800 font-medium leading-relaxed">
+            <RichTextViewer
+              content={resolvedSelectedNote.content || ''}
+              contentFormat={resolvedSelectedNote.contentFormat}
+              variant="note"
+              tone="light"
+              stopLinkPropagation
+            />
+          </div>
+        </div>
+
+        {/* Bottom Sticky Action Bar */}
+        <div className="shrink-0 border-t border-stone-100 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="flex flex-wrap items-center justify-start gap-2.5">
+            <SpeechButton
+              text={resolvedSelectedNote.content || ''}
+              language={resolvedSelectedNote.language}
+              contentFormat={resolvedSelectedNote.contentFormat}
+              className="bg-emerald-50 text-emerald-600 hover:bg-emerald-100 min-w-[44px] min-h-[44px] flex items-center justify-center"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                logAnalyticsEvent('comments_open', { note_id: resolvedSelectedNote.id });
+                onShowComments(resolvedSelectedNote);
+              }}
+              className="min-w-[44px] min-h-[44px] p-2.5 bg-sky-50 hover:bg-sky-100 text-sky-600 rounded-full transition-colors flex items-center justify-center"
+              title={t('comments.reply')}
+            >
+              <MessageSquare className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onGenerateQRCode(resolvedSelectedNote.id)}
+              className="min-w-[44px] min-h-[44px] p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"
+              title={t('anchor.generate_qr')}
+            >
+              <QrCode className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => copyToClipboard(resolvedSelectedNote.id)}
+              className="min-w-[44px] min-h-[44px] p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"
+              title={t('anchor.share_link')}
+            >
+              {copyStatus === resolvedSelectedNote.id ? (
+                <Check className="w-4 h-4 text-emerald-600" />
+              ) : (
+                <Share2 className="w-4 h-4" />
+              )}
+            </button>
+            {user && (
+              <>
+                {resolvedSelectedNote.authorId === user.uid && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingNote(resolvedSelectedNote);
+                      setSelectedNote(null);
+                    }}
+                    className="min-w-[44px] min-h-[44px] p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"
+                    title={t('anchor.edit_note')}
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                )}
+                {resolvedSelectedNote.authorId === user.uid && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteId(resolvedSelectedNote.id)}
+                    className="min-w-[44px] min-h-[44px] p-2.5 bg-red-50 hover:bg-red-100 text-red-500 rounded-full transition-colors flex items-center justify-center"
+                    title={t('anchor.delete_note')}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+                {flags.enableModeration && (
+                  <button
+                    type="button"
+                    onClick={() => onReportNote(resolvedSelectedNote)}
+                    className="min-w-[44px] min-h-[44px] p-2.5 bg-amber-50 hover:bg-amber-100 text-amber-600 rounded-full transition-colors flex items-center justify-center"
+                    title="Report Note"
+                  >
+                    <AlertTriangle className="w-4 h-4" />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    ) : null;
+
   return (
     <>
       <DeleteConfirmModal
@@ -281,6 +576,11 @@ export const MapMarkers = ({
         onConfirm={handleDelete}
         isLoading={isDeleting}
       />
+
+      {fullScreenNoteDialog &&
+        (typeof document !== 'undefined'
+          ? createPortal(fullScreenNoteDialog, document.body)
+          : fullScreenNoteDialog)}
 
       {userLocation && (
         <AdvancedMarker position={userLocation}>
@@ -460,7 +760,7 @@ export const MapMarkers = ({
         returnFocusElement={activeGroup?.triggerElement ?? null}
       />
 
-      {resolvedSelectedNote && (
+      {resolvedSelectedNote && !isCreating && !editingNote && !isSmallScreen && (
         <InfoWindow
           position={resolvedSelectedNote.location}
           onCloseClick={() => {
@@ -468,7 +768,11 @@ export const MapMarkers = ({
             setLastGroupContext(null);
           }}
         >
-          <div className="p-3 max-w-[280px] max-h-[320px] overflow-y-auto scrollbar-thin">
+          <div
+            ref={handleInfoWindowScrollRef}
+            data-testid="info-window-scroll-container"
+            className="p-3 max-w-[min(280px,calc(100vw-64px))] max-h-[min(320px,55dvh)] overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin"
+          >
             {lastGroupContext && lastGroupNotes.length > 1 && (
               <button
                 type="button"

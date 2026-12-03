@@ -148,7 +148,7 @@ export const ARView = ({
                           {note.privacy === 'public' && <Globe className="w-2.5 h-2.5" />}
                         </div>
                       </div>
-                      <div className="text-[13px] leading-snug font-medium max-h-48 overflow-y-auto scrollbar-thin">
+                      <div className="text-[13px] leading-snug font-medium max-h-48 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin">
                         <RichTextViewer
                           content={note.content || ''}
                           contentFormat={note.contentFormat}

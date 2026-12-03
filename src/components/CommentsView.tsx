@@ -99,26 +99,27 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
           />
 
           <motion.div
+            data-testid="comments-view-panel"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            className="relative w-full max-w-lg bg-white rounded-t-[32px] sm:rounded-3xl shadow-2xl pointer-events-auto flex flex-col max-h-[85dvh] sm:max-h-[75dvh]"
+            className="relative w-full h-[100dvh] max-h-none rounded-none sm:h-auto sm:max-w-lg sm:rounded-3xl bg-white shadow-2xl pointer-events-auto flex flex-col sm:max-h-[75dvh]"
           >
             {/* Header */}
-            <div className="flex items-center justify-between p-5 sm:p-6 border-b border-stone-100 shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full flex items-center justify-center" style={{ backgroundColor: note.color || '#10b981' }}>
+            <div className="flex items-center justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))] sm:p-6 border-b border-stone-100 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: note.color || '#10b981' }}>
                   <MessageSquare className="w-5 h-5 text-white" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h3 className="font-black text-stone-900 text-lg leading-tight">{t('comments.title')}</h3>
-                  <p className="text-[10px] text-stone-400 font-bold uppercase tracking-widest">{t('anchor.created_by')} {note.authorName}</p>
+                  <p className="text-[10px] text-stone-400 font-bold uppercase tracking-widest truncate">{t('anchor.created_by')} {note.authorName}</p>
                 </div>
               </div>
               <button
                 onClick={onClose}
-                className="p-2 hover:bg-stone-100 rounded-full transition-colors"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 hover:bg-stone-100 rounded-full transition-colors shrink-0"
                 aria-label="Close"
               >
                 <X className="w-6 h-6 text-stone-400" />
@@ -147,7 +148,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
                 </div>
               )}
               <div className="flex items-center justify-between gap-4">
-                <div className="text-sm text-stone-600 flex-1 max-h-36 overflow-y-auto scrollbar-thin min-w-0">
+                <div className="text-sm text-stone-600 flex-1 max-h-36 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin min-w-0">
                   <RichTextViewer
                     content={note.content || ''}
                     contentFormat={note.contentFormat}
@@ -170,7 +171,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
             {/* Comments List */}
             <div
               ref={scrollRef}
-              className="flex-1 overflow-y-auto px-6 py-5 space-y-5"
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-6 py-5 space-y-5"
             >
               {loading ? (
                 <div className="flex flex-col items-center justify-center py-10 space-y-3">
@@ -235,7 +236,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
             </div>
 
             {/* Input Area */}
-            <div className="p-4 sm:p-6 pt-3 border-t border-stone-100 bg-white rounded-b-3xl shrink-0">
+            <div className="p-4 sm:p-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-6 border-t border-stone-100 bg-white rounded-none sm:rounded-b-3xl shrink-0">
               {user ? (
                 <form onSubmit={handleSubmit} className="space-y-2.5">
                   <Suspense

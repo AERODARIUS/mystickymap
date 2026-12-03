@@ -1,9 +1,11 @@
 import React, { Suspense, lazy, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Shield, Cookie } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { useTranslation } from 'react-i18next';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
+import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
 import { ContentFormat, Note, NotePrivacy } from '../types';
 import { Logo } from './Logo';
 import { GroupFilter } from './GroupFilter';
@@ -93,6 +95,7 @@ export const NavigationUI = ({
 }: NavigationUIProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
+  const isSmallScreen = useIsSmallScreen();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showLocationDeniedPrompt, setShowLocationDeniedPrompt] = useState(false);
   const [isLoginPromptHidden, setIsLoginPromptHidden] = useState(() => {
@@ -130,10 +133,68 @@ export const NavigationUI = ({
     return options;
   }, [t, flags.enableARView, flags.enableQRScanner]);
 
+  const isEditingNoteContent = Boolean((isCreating || editingNote) && placementStep === 'editing_content');
+
+  const noteCreatorContent = (
+    <motion.div
+      key="note-creator"
+      data-testid="note-creator-overlay"
+      initial={{ y: '100%', opacity: 0 }}
+      animate={{ y: 0, opacity: 1 }}
+      exit={{ y: '100%', opacity: 0 }}
+      className="pointer-events-auto h-full sm:h-auto"
+    >
+      <div className="hidden sm:flex justify-end mb-4">
+        <button
+          type="button"
+          onClick={onCancelNoteFlow}
+          className="p-3 bg-white text-stone-900 rounded-full shadow-xl border border-stone-100 hover:bg-stone-50 transition-colors"
+          title="Cancel"
+        >
+          <X className="w-6 h-6" />
+        </button>
+      </div>
+      <Suspense
+        fallback={
+          <div className="bg-white h-full sm:h-auto p-6 sm:rounded-t-3xl sm:shadow-2xl sm:border-t sm:border-stone-100 flex items-center justify-center text-xs text-stone-400">
+            Loading editor...
+          </div>
+        }
+      >
+        <NoteCreator
+          key={editingNote ? editingNote.id : 'new-note'}
+          draftLocation={draftLocation}
+          color={draftColor}
+          setColor={setDraftColor}
+          emoji={draftEmoji}
+          setEmoji={setDraftEmoji}
+          editingNote={editingNote}
+          content={draftContent}
+          setContent={setDraftContent}
+          contentFormat={draftContentFormat}
+          setContentFormat={setDraftContentFormat}
+          language={draftLanguage}
+          setLanguage={setDraftLanguage}
+          privacy={draftPrivacy}
+          setPrivacy={setDraftPrivacy}
+          hasExpiration={draftHasExpiration}
+          setHasExpiration={setDraftHasExpiration}
+          expirationDate={draftExpirationDate}
+          setExpirationDate={setDraftExpirationDate}
+          group={draftGroup}
+          setGroup={setDraftGroup}
+          availableGroups={availableGroups}
+          onProceedToPlacement={onProceedToPlacement}
+          onCancel={onCancelNoteFlow}
+        />
+      </Suspense>
+    </motion.div>
+  );
+
   return (
     <>
       {/* Top Buttons */}
-      <div className="absolute top-6 left-6 right-6 flex justify-between items-start pointer-events-none">
+      <div className="absolute top-6 left-6 right-6 z-30 flex justify-between items-start pointer-events-none">
         <div className="flex gap-2 pointer-events-auto">
           {/* View Selector Menu */}
           <div className="relative">
@@ -279,7 +340,7 @@ export const NavigationUI = ({
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="absolute top-24 left-6 right-6 flex justify-center pointer-events-none"
+            className="absolute top-24 left-6 right-6 z-20 flex justify-center pointer-events-none"
           >
             <div
               data-testid="login-prompt-banner"
@@ -315,61 +376,33 @@ export const NavigationUI = ({
         )}
       </AnimatePresence>
 
+      {/* Mobile Full-Screen Portaled Note Creator */}
+      {isSmallScreen && isEditingNoteContent && (
+        typeof document !== 'undefined'
+          ? createPortal(
+              <div data-testid="note-creator-mobile-portal" className="fixed inset-0 z-[90] pointer-events-none">
+                <AnimatePresence mode="wait">{noteCreatorContent}</AnimatePresence>
+              </div>,
+              document.body
+            )
+          : (
+            <div data-testid="note-creator-mobile-portal" className="fixed inset-0 z-[90] pointer-events-none">
+              <AnimatePresence mode="wait">{noteCreatorContent}</AnimatePresence>
+            </div>
+          )
+      )}
+
       {/* Bottom Controls / Note Creator */}
-      <div className="absolute bottom-10 left-1/2 -translate-x-1/2 w-full max-w-md px-6 pointer-events-none z-40">
+      <div
+        className={
+          isEditingNoteContent
+            ? 'fixed inset-0 z-[90] sm:absolute sm:inset-auto sm:bottom-10 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-md sm:px-6 sm:z-40 pointer-events-none'
+            : 'absolute bottom-10 left-1/2 -translate-x-1/2 w-full max-w-md px-6 pointer-events-none z-40'
+        }
+      >
         <AnimatePresence mode="wait">
-          {(isCreating || editingNote) && placementStep === 'editing_content' ? (
-            <motion.div 
-              key="note-creator"
-              initial={{ y: '100%', opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: '100%', opacity: 0 }}
-              className="pointer-events-auto"
-            >
-              <div className="flex justify-end mb-4">
-                <button 
-                  type="button"
-                  onClick={onCancelNoteFlow}
-                  className="p-3 bg-white text-stone-900 rounded-full shadow-xl border border-stone-100 hover:bg-stone-50 transition-colors"
-                  title="Cancel"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              <Suspense
-                fallback={
-                  <div className="bg-white p-6 rounded-t-3xl shadow-2xl border-t border-stone-100 text-center text-xs text-stone-400">
-                    Loading editor...
-                  </div>
-                }
-              >
-                <NoteCreator 
-                  key={editingNote ? editingNote.id : 'new-note'}
-                  draftLocation={draftLocation} 
-                  color={draftColor}
-                  setColor={setDraftColor}
-                  emoji={draftEmoji}
-                  setEmoji={setDraftEmoji}
-                  editingNote={editingNote}
-                  content={draftContent}
-                  setContent={setDraftContent}
-                  contentFormat={draftContentFormat}
-                  setContentFormat={setDraftContentFormat}
-                  language={draftLanguage}
-                  setLanguage={setDraftLanguage}
-                  privacy={draftPrivacy}
-                  setPrivacy={setDraftPrivacy}
-                  hasExpiration={draftHasExpiration}
-                  setHasExpiration={setDraftHasExpiration}
-                  expirationDate={draftExpirationDate}
-                  setExpirationDate={setDraftExpirationDate}
-                  group={draftGroup}
-                  setGroup={setDraftGroup}
-                  availableGroups={availableGroups}
-                  onProceedToPlacement={onProceedToPlacement}
-                />
-              </Suspense>
-            </motion.div>
+          {!isSmallScreen && isEditingNoteContent ? (
+            noteCreatorContent
           ) : (!isCreating && !editingNote && user && view !== 'qr') ? (
             <motion.div 
               key="drop-note-btn"

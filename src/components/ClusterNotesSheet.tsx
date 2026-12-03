@@ -238,7 +238,7 @@ export const ClusterNotesSheet: React.FC<ClusterNotesSheetProps> = ({
         )}
 
         {/* Notes List */}
-        <div className="flex-1 overflow-y-auto px-3 py-3 space-y-1.5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-3 py-3 space-y-1.5">
           {visibleItems.length > 0 ? (
             <ul
               ref={listContainerRef}

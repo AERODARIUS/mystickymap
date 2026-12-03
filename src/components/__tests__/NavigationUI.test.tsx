@@ -1,9 +1,26 @@
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { User } from 'firebase/auth';
+import { Timestamp } from 'firebase/firestore';
 import { NavigationUI } from '../NavigationUI';
+import { Note } from '../../types';
+
+vi.mock('../../firebase', () => ({
+  db: { _mock: true },
+  auth: {
+    currentUser: {
+      uid: 'user-123',
+      displayName: 'Tester',
+      emailVerified: true,
+    },
+  },
+  handleFirestoreError: vi.fn(),
+  OperationType: { CREATE: 'create', UPDATE: 'update', DELETE: 'delete', LIST: 'list', GET: 'get', WRITE: 'write' },
+  serverTimestamp: () => ({ _type: 'serverTimestamp' }),
+  logAnalyticsEvent: vi.fn(),
+}));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -124,5 +141,102 @@ describe('NavigationUI login banner dismissal', () => {
     expect(screen.queryByTestId('login-prompt-banner')).not.toBeInTheDocument();
     expect(screen.queryByTestId('top-right-login-button')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Cerrar Sesión')).toBeInTheDocument();
+  });
+
+  it('renders NoteCreator in a full-screen mobile overlay with header close button when adding or editing a note', async () => {
+    const onCancelNoteFlow = vi.fn();
+    const { container, rerender, props } = renderNavigationUI({
+      user: { uid: 'user-123' } as User,
+      isCreating: true,
+      placementStep: 'editing_content',
+      draftContent: 'New mobile note',
+      onCancelNoteFlow,
+    });
+
+    const topControls = container.querySelector('.top-6.left-6.right-6');
+    expect(topControls).toHaveClass('z-30');
+
+    const creator = await screen.findByTestId('note-creator-container');
+    expect(creator).toHaveClass('h-[100dvh]', 'w-full', 'flex', 'flex-col', 'sm:block', 'sm:h-auto');
+
+    const overlayWrapper = screen.getByTestId('note-creator-overlay').parentElement as HTMLElement;
+    expect(overlayWrapper).toHaveClass('fixed', 'inset-0', 'z-[90]', 'sm:z-40');
+
+    const mobileCloseBtn = within(creator).getByRole('button', { name: 'Close' });
+    expect(mobileCloseBtn).toHaveClass('sm:hidden', 'min-w-[44px]', 'min-h-[44px]');
+    fireEvent.click(mobileCloseBtn);
+    expect(onCancelNoteFlow).toHaveBeenCalledTimes(1);
+
+    expect(within(creator).getByRole('button', { name: /Place Note/i })).toBeInTheDocument();
+
+    // Switching to editing an existing note preserves the full-screen editor layout
+    const existingNote: Note = {
+      id: 'edit-mobile-1',
+      type: 'text',
+      content: 'Existing mobile note',
+      contentFormat: 'plain',
+      location: { lat: -34.9, lng: -56.16 },
+      authorId: 'user-123',
+      authorName: 'Tester',
+      privacy: 'public',
+      createdAt: Timestamp.fromMillis(1_700_000_000_000),
+    };
+
+    rerender(
+      <NavigationUI
+        {...props}
+        isCreating={false}
+        editingNote={existingNote}
+        placementStep="editing_content"
+        draftContent={existingNote.content || ''}
+        draftContentFormat="plain"
+      />
+    );
+
+    const editCreator = await screen.findByTestId('note-creator-container');
+    expect(editCreator).toHaveClass('h-[100dvh]', 'w-full', 'flex', 'flex-col');
+    expect(within(editCreator).getByRole('heading', { name: 'creator.edit_note' })).toBeInTheDocument();
+  });
+
+  it('portals NoteCreator to document.body above top control buttons only on mobile (< 640px)', async () => {
+    const originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn((query: string) => ({
+        matches: query === '(max-width: 639px)',
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: () => true,
+      })),
+    });
+
+    try {
+      const { container } = renderNavigationUI({
+        user: { uid: 'user-123' } as User,
+        isCreating: true,
+        placementStep: 'editing_content',
+        draftContent: 'Portaled mobile note',
+      });
+
+      const portalWrapper = await screen.findByTestId('note-creator-mobile-portal');
+      expect(portalWrapper.parentElement).toBe(document.body);
+      expect(portalWrapper).toHaveClass('fixed', 'inset-0', 'z-[90]');
+      expect(container.contains(portalWrapper)).toBe(false);
+
+      const topControls = container.querySelector('.top-6.left-6.right-6');
+      expect(topControls).toHaveClass('z-30');
+      expect(within(portalWrapper).getByTestId('note-creator-container')).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: originalMatchMedia,
+      });
+    }
   });
 });

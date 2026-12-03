@@ -129,7 +129,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
           'aria-label': ariaLabel || (isNote ? 'Note editor' : 'Comment editor'),
           class: `tiptap-editor-content outline-none text-sm text-stone-800 leading-relaxed break-words [overflow-wrap:anywhere] ${
             compact ? 'min-h-[56px] max-h-[140px]' : 'min-h-[112px] max-h-[200px]'
-          } overflow-y-auto px-3.5 py-2.5 ${editorClassName}`,
+          } overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-3.5 py-2.5 ${editorClassName}`,
         },
         handleKeyDown: (_view, event) => {
           if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && onSubmitShortcutRef.current) {

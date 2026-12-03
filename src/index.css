@@ -6,13 +6,29 @@
   --font-handwriting: "Indie Flower", cursive;
 }
 
-/* Fix for horizontal scrollbar in Google Maps InfoWindow */
+/* Fix for horizontal scrollbar and mobile touch scrolling in Google Maps InfoWindow */
+.gm-style-iw-a,
+.gm-style-iw,
+.gm-style-iw-c {
+  touch-action: pan-y !important;
+  overscroll-behavior: contain;
+}
+
 .gm-style-iw-d {
   overflow-x: hidden !important;
+  overflow-y: auto !important;
+  touch-action: pan-y !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .gm-style-iw {
   padding: 0 !important;
+}
+
+.scrollbar-thin {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
 }
 
 /* Tiptap rich-text editor typography */

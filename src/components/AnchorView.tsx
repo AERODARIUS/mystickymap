@@ -111,7 +111,7 @@ export const AnchorView = ({
   }, [effectiveTab, myNotes, notes, filterNotes, userLocation, radius, searchTerm]);
 
   return (
-    <div className="h-full bg-stone-50 overflow-y-auto px-6 pt-24 pb-32">
+    <div className="h-full bg-stone-50 overflow-y-auto overscroll-y-contain touch-pan-y scrollbar-thin px-6 pt-24 pb-32">
       <DeleteConfirmModal
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
@@ -285,7 +285,7 @@ export const AnchorView = ({
                           )}
                         </div>
                         {note.type === 'text' ? (
-                          <div className="max-h-60 overflow-y-auto scrollbar-thin">
+                          <div className="max-h-60 overflow-y-auto touch-pan-y scrollbar-thin">
                             <RichTextViewer
                               content={note.content || ''}
                               contentFormat={note.contentFormat}

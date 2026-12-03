@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Html5Qrcode } from 'html5-qrcode';
 import { User as UserIcon, EyeOff, Share2, Check, X, QrCode, Link, Flashlight, AlertCircle, Globe, MessageSquare, AlertTriangle } from 'lucide-react';
@@ -10,6 +11,7 @@ import { RichTextViewer } from './RichTextViewer';
 import { doc, getDoc } from 'firebase/firestore';
 import { db, logAnalyticsEvent } from '../firebase';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
+import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
 import { canUserAccessNote } from '../lib/notesQuery';
 import { isNoteExpired } from '../lib/expiration';
 
@@ -34,6 +36,7 @@ export const QRNotesView = ({
 }: QRNotesViewProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
+  const isSmallScreen = useIsSmallScreen();
   const [scannedNote, setScannedNote] = useState<Note | null>(null);
   const [isScanning, setIsScanning] = useState(true);
   const [torchSupported, setTorchSupported] = useState(false);
@@ -189,7 +192,7 @@ export const QRNotesView = ({
     };
   }, [user?.uid]);
 
-  const resumeScanning = () => {
+  const resumeScanning = useCallback(() => {
     setScannedNote(null);
     setScanError(false);
     setIsScanning(true);
@@ -204,7 +207,20 @@ export const QRNotesView = ({
         console.warn("Could not resume QR scanner:", err);
       }
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!isSmallScreen || !scannedNote) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        resumeScanning();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isSmallScreen, scannedNote, resumeScanning]);
 
   const toggleTorch = async () => {
     if (!qrRef.current || !torchSupported) return;
@@ -219,6 +235,114 @@ export const QRNotesView = ({
       console.error("Error toggling torch:", err);
     }
   };
+
+  const mobileScannedNoteModal = (
+    <AnimatePresence>
+      {scannedNote && isSmallScreen && (
+        <motion.div
+          data-testid="qr-scanned-note-view"
+          role="dialog"
+          aria-modal="true"
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, scale: 1, y: 0, rotate: 0 }}
+          exit={{ opacity: 0, y: 24 }}
+          className="fixed inset-0 z-[90] h-[100dvh] w-full flex flex-col text-white pointer-events-auto"
+          style={{
+            backgroundColor: scannedNote.color || '#10b981',
+          }}
+        >
+          <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-white/20">
+            <div className="flex items-center gap-2 min-w-0 opacity-95">
+              <UserIcon className="w-4 h-4 shrink-0" />
+              <span className="text-sm font-bold truncate">
+                {scannedNote.authorId === user?.uid ? t('qr.view.you') : (scannedNote.authorName || 'Explorer')}
+              </span>
+              {scannedNote.privacy === 'private' && <EyeOff className="w-4 h-4 text-white/85 shrink-0" />}
+              {scannedNote.privacy === 'unlisted' && <Link className="w-4 h-4 text-white/85 shrink-0" />}
+              {scannedNote.privacy === 'public' && <Globe className="w-4 h-4 text-white/85 shrink-0" />}
+            </div>
+            <button
+              type="button"
+              onClick={resumeScanning}
+              aria-label="Close"
+              className="min-w-[44px] min-h-[44px] rounded-full bg-black/20 hover:bg-black/35 text-white flex items-center justify-center transition-colors shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-5 py-6">
+            <div className="text-lg font-handwriting leading-relaxed">
+              <RichTextViewer
+                content={scannedNote.content || ''}
+                contentFormat={scannedNote.contentFormat}
+                variant="note"
+                tone="dark"
+                stopLinkPropagation
+              />
+            </div>
+          </div>
+
+          <div className="shrink-0 border-t border-white/20 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-3">
+            <div className="flex items-center justify-start gap-2.5 flex-wrap">
+              <SpeechButton
+                text={scannedNote.content || ''}
+                language={scannedNote.language}
+                contentFormat={scannedNote.contentFormat}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center"
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onShowComments(scannedNote);
+                }}
+                className="min-w-[44px] min-h-[44px] p-2 rounded-full bg-white/20 text-white hover:bg-white/30 transition-all flex items-center justify-center"
+                title={t('comments.reply')}
+              >
+                <MessageSquare className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  copyToClipboard(scannedNote.id);
+                }}
+                className="min-w-[44px] min-h-[44px] p-2 rounded-full bg-white/20 text-white hover:bg-white/30 transition-all flex items-center justify-center"
+                title={t('qr.view.share_link')}
+              >
+                {copyStatus === scannedNote.id ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+              </button>
+              {flags.enableModeration && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onReportNote(scannedNote);
+                  }}
+                  className="min-w-[44px] min-h-[44px] p-2 rounded-full bg-white/20 text-white hover:bg-white/30 transition-all flex items-center justify-center"
+                  title="Report Note"
+                >
+                  <AlertTriangle className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex justify-between items-center gap-2 text-[10px] opacity-85 font-bold uppercase tracking-wider">
+              <span>
+                {isNoteExpired(scannedNote)
+                  ? t('expiration.expired_badge', 'Vencida')
+                  : scannedNote.createdAt?.toDate
+                  ? new Date(scannedNote.createdAt.toDate()).toLocaleDateString()
+                  : 'Recent'}
+              </span>
+              <span>{t('qr.view.captured_via')}</span>
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-black">
@@ -254,8 +378,9 @@ export const QRNotesView = ({
             </motion.div>
           )}
 
-          {scannedNote && (
+          {scannedNote && !isSmallScreen && (
             <motion.div
+              data-testid="qr-scanned-note-view"
               initial={{ opacity: 0, scale: 0.8, y: 50, rotate: -3 }}
               animate={{ opacity: 1, scale: 1, y: 0, rotate: 2 }}
               exit={{ opacity: 0, scale: 0.8, y: 50 }}
@@ -286,7 +411,7 @@ export const QRNotesView = ({
                       { scannedNote.privacy === 'unlisted' && <Link className="w-4 h-4 text-white/80" /> }
                       { scannedNote.privacy === 'public' && <Globe className="w-4 h-4 text-white/80" /> }
                     </div>
-                    <div className="text-base font-handwriting leading-relaxed max-h-[50vh] overflow-y-auto scrollbar-thin">
+                    <div className="text-base font-handwriting leading-relaxed max-h-[50dvh] overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin">
                       <RichTextViewer
                         content={scannedNote.content || ''}
                         contentFormat={scannedNote.contentFormat}
@@ -348,6 +473,10 @@ export const QRNotesView = ({
           )}
         </AnimatePresence>
       </div>
+
+      {typeof document !== 'undefined'
+        ? createPortal(mobileScannedNoteModal, document.body)
+        : mobileScannedNoteModal}
 
       <div className="absolute top-24 left-1/2 -translate-x-1/2 flex items-center gap-4">
         <div className="flex items-center gap-2 px-4 py-2 bg-black/40 backdrop-blur-md rounded-full text-white text-xs border border-white/10">

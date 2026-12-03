@@ -401,6 +401,8 @@ describe('NoteCreator draft workflow and CommentsView', () => {
       />
     );
 
+    const panel = screen.getByTestId('comments-view-panel');
+    expect(panel).toHaveClass('h-[100dvh]', 'rounded-none', 'sm:h-auto', 'sm:rounded-3xl');
     expect(screen.getByText('Legacy *plain* comment')).toBeInTheDocument();
     const replyLink = screen.getByRole('link', { name: 'reply' });
     expect(replyLink).toHaveAttribute('href', 'https://spotheon.app');

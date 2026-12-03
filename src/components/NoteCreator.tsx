@@ -55,7 +55,8 @@ export const NoteCreator = ({
   group: propGroup,
   setGroup: propSetGroup,
   availableGroups: propAvailableGroups,
-  onProceedToPlacement
+  onProceedToPlacement,
+  onCancel
 }: {
   draftLocation: { lat: number, lng: number } | null,
   onNoteCreated?: () => void,
@@ -79,7 +80,8 @@ export const NoteCreator = ({
   group?: string,
   setGroup?: (group: string) => void,
   availableGroups?: string[],
-  onProceedToPlacement?: () => void
+  onProceedToPlacement?: () => void,
+  onCancel?: () => void
 }) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
@@ -399,60 +401,76 @@ export const NoteCreator = ({
   };
 
   return (
-    <div className="bg-white p-5 sm:p-6 pb-8 sm:pb-10 rounded-t-3xl shadow-2xl border-t border-stone-100 max-h-[82dvh] overflow-y-auto scrollbar-thin">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-          <h3 className="font-bold text-stone-900 whitespace-nowrap">
-            {editingNote ? t('creator.edit_note') : t('creator.new_note')}
-          </h3>
-          <div className="flex gap-1.5 flex-wrap">
+    <div
+      data-testid="note-creator-container"
+      className="bg-white h-[100dvh] w-full flex flex-col sm:block sm:h-auto sm:p-6 sm:pb-10 sm:rounded-t-3xl sm:shadow-2xl sm:border-t sm:border-stone-100 sm:max-h-[82dvh] sm:overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin"
+    >
+      <div className="shrink-0 grid grid-cols-[1fr_auto] sm:flex sm:items-center sm:justify-between gap-y-2.5 gap-x-3 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-stone-100 bg-white sm:p-0 sm:border-b-0 sm:mb-4">
+        <h3 className="font-bold text-base sm:text-sm text-stone-900 whitespace-nowrap self-center">
+          {editingNote ? t('creator.edit_note') : t('creator.new_note')}
+        </h3>
+
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label="Close"
+            className="sm:hidden min-w-[44px] min-h-[44px] rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center justify-self-end transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
+
+        <div className="col-span-2 flex items-center justify-between gap-3 sm:flex-1 sm:justify-between">
+          <div className="flex gap-2 sm:gap-1.5 flex-wrap items-center">
             {['#0d9488', '#00a88f', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6'].map(c => (
               <button
                 key={c}
                 type="button"
                 onClick={() => setColor(c)}
-                className={`w-5 h-5 rounded-full border-2 transition-transform hover:scale-110 ${color === c ? 'border-stone-900 scale-110' : 'border-stone-100'}`}
+                className={`w-6 h-6 sm:w-5 sm:h-5 rounded-full border-2 transition-transform hover:scale-110 ${color === c ? 'border-stone-900 scale-110' : 'border-stone-100'}`}
                 style={{ backgroundColor: c }}
                 aria-label={`Color ${c}`}
               />
             ))}
           </div>
+
+          {flags.enableEmojiPins && (
+            <div className="relative" ref={emojiPopoverRef}>
+              <button
+                type="button"
+                onClick={() => setIsEmojiPopoverOpen(!isEmojiPopoverOpen)}
+                className="p-2 bg-stone-100 hover:bg-stone-200 rounded-xl transition-colors flex items-center gap-2"
+                aria-label="Choose emoji"
+              >
+                <span className="text-xl leading-none">{emoji}</span>
+                <Smile className="w-4 h-4 text-stone-500" />
+              </button>
+
+              {isEmojiPopoverOpen && (
+                <div className="absolute right-0 top-full mt-2 sm:top-auto sm:bottom-full sm:mt-0 sm:mb-2 bg-white p-3 rounded-2xl shadow-xl border border-stone-100 z-50 grid grid-cols-6 gap-1 animate-in fade-in zoom-in-95 duration-100 w-max max-w-[min(300px,calc(100vw-2rem))] max-h-64 overflow-y-auto scrollbar-thin">
+                  {allEmojis.map((e, index) => (
+                    <button
+                      key={`${e}-${index}`}
+                      type="button"
+                      onClick={() => {
+                        setEmoji(e);
+                        setIsEmojiPopoverOpen(false);
+                      }}
+                      className={`text-xl p-2 rounded-xl transition-all hover:bg-stone-100 flex items-center justify-center ${emoji === e ? 'bg-stone-100 scale-110' : ''}`}
+                    >
+                      {e}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
-
-        {flags.enableEmojiPins && (
-          <div className="relative" ref={emojiPopoverRef}>
-            <button
-              type="button"
-              onClick={() => setIsEmojiPopoverOpen(!isEmojiPopoverOpen)}
-              className="p-2 bg-stone-100 hover:bg-stone-200 rounded-xl transition-colors flex items-center gap-2"
-              aria-label="Choose emoji"
-            >
-              <span className="text-xl leading-none">{emoji}</span>
-              <Smile className="w-4 h-4 text-stone-500" />
-            </button>
-
-            {isEmojiPopoverOpen && (
-              <div className="absolute right-0 bottom-full mb-2 bg-white p-3 rounded-2xl shadow-xl border border-stone-100 z-50 grid grid-cols-6 gap-1 animate-in fade-in zoom-in-95 duration-100 w-max max-w-[300px] max-h-64 overflow-y-auto scrollbar-thin">
-                {allEmojis.map((e, index) => (
-                  <button
-                    key={`${e}-${index}`}
-                    type="button"
-                    onClick={() => {
-                      setEmoji(e);
-                      setIsEmojiPopoverOpen(false);
-                    }}
-                    className={`text-xl p-2 rounded-xl transition-all hover:bg-stone-100 flex items-center justify-center ${emoji === e ? 'bg-stone-100 scale-110' : ''}`}
-                  >
-                    {e}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col sm:block sm:space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-4 py-4 space-y-4 sm:p-0 sm:overflow-visible">
         <div className="relative group">
           <Suspense
             fallback={
@@ -713,15 +731,18 @@ export const NoteCreator = ({
             )}
           </div>
         </div>
+        </div>
 
-        <button
-          type="submit"
-          disabled={isSubmitting || !validation.valid || !groupValidation.valid || (hasExpiration && expirationDate.trim() !== '' && !expirationValidation.valid)}
-          className="w-fit px-10 py-3.5 bg-[#081e2b] text-white rounded-2xl font-black flex items-center justify-center gap-2 hover:bg-[#0e2a38] disabled:opacity-50 disabled:cursor-not-allowed transition-all mx-auto shadow-lg active:scale-95 border border-[#0d9488]/40"
-        >
-          {isSubmitting ? <div className="w-5 h-5 border-2 border-white/30 border-t-[#00a88f] rounded-full animate-spin" /> : <Send className="w-5 h-5 text-[#00a88f]" />}
-          Place Note
-        </button>
+        <div className="shrink-0 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-stone-100 bg-white sm:p-0 sm:border-t-0 sm:bg-transparent sm:pt-4">
+          <button
+            type="submit"
+            disabled={isSubmitting || !validation.valid || !groupValidation.valid || (hasExpiration && expirationDate.trim() !== '' && !expirationValidation.valid)}
+            className="w-full sm:w-fit px-10 py-3.5 bg-[#081e2b] text-white rounded-2xl font-black flex items-center justify-center gap-2 hover:bg-[#0e2a38] disabled:opacity-50 disabled:cursor-not-allowed transition-all mx-auto shadow-lg active:scale-95 border border-[#0d9488]/40"
+          >
+            {isSubmitting ? <div className="w-5 h-5 border-2 border-white/30 border-t-[#00a88f] rounded-full animate-spin" /> : <Send className="w-5 h-5 text-[#00a88f]" />}
+            Place Note
+          </button>
+        </div>
       </form>
     </div>
   );
