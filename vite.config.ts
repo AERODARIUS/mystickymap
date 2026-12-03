@@ -45,7 +45,7 @@ export default defineConfig(({mode}) => {
             {
               name: 'AR View',
               short_name: 'AR',
-              url: '/?view=ar',
+              url: '/ar',
               description: 'Open map in Augmented Reality view'
             },
             {

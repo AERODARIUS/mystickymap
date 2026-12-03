@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
 import { ContentFormat, Note, NotePrivacy } from '../types';
+import { AppView } from '../lib/viewRouting';
 import { Logo } from './Logo';
 import { GroupFilter } from './GroupFilter';
 
@@ -14,7 +15,7 @@ const NoteCreator = lazy(() => import('./NoteCreator').then((m) => ({ default: m
 
 interface NavigationUIProps {
   user: User | null;
-  view: 'map' | 'ar' | 'anchor' | 'qr';
+  view: AppView;
   isTrackingLocation: boolean;
   isPermissionDenied: boolean;
   isCreating: boolean;
@@ -31,7 +32,7 @@ interface NavigationUIProps {
   draftExpirationDate?: string;
   draftGroup?: string;
   availableGroups?: string[];
-  setView: (view: 'map' | 'ar' | 'anchor' | 'qr') => void;
+  setView: (view: AppView) => void;
   setIsTrackingLocation: (tracking: boolean) => void;
   onStartCreate: () => void;
   onCancelNoteFlow: () => void;
@@ -116,7 +117,7 @@ export const NavigationUI = ({
   };
 
   const viewOptions = useMemo(() => {
-    const options: Array<{ id: 'map' | 'ar' | 'anchor' | 'qr'; label: string; icon: React.ElementType }> = [
+    const options: Array<{ id: AppView; label: string; icon: React.ElementType }> = [
       { id: 'map', label: t('nav.map_view'), icon: Map },
     ];
 
@@ -225,6 +226,7 @@ export const NavigationUI = ({
                         setView(opt.id);
                         setIsMenuOpen(false);
                       }}
+                      aria-current={view === opt.id ? 'page' : undefined}
                       className={`w-full px-4 py-3 flex items-center gap-3 hover:bg-[#f0fdfa] transition-colors ${
                         view === opt.id ? 'text-[#0d9488] bg-[#f0fdfa] font-black' : 'text-stone-600'
                       }`}

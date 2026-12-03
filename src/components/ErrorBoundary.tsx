@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { logger } from '../services/logger';
+import { isExternalExtensionError } from '../lib/externalErrors';
 
 export const ErrorBoundary = ({ children }: { children: React.ReactNode }) => {
   const [hasError, setHasError] = useState(false);
@@ -7,6 +8,11 @@ export const ErrorBoundary = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     const handleError = (event: ErrorEvent) => {
+      if (isExternalExtensionError(event.error ?? event.message, event.filename)) {
+        event.preventDefault();
+        return;
+      }
+
       setHasError(true);
       setErrorInfo(event.message);
       

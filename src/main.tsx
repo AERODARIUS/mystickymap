@@ -6,6 +6,7 @@ import './i18n';
 import { registerSW } from 'virtual:pwa-register';
 import { logger } from './services/logger';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { isExternalExtensionError } from './lib/externalErrors';
 
 // Clean up any stale or poisoned Google Maps caches created by previous Service Worker configurations
 if (typeof window !== 'undefined' && 'caches' in window) {
@@ -28,6 +29,10 @@ registerSW({
 
 // Handle unhandled promise rejections
 window.addEventListener('unhandledrejection', (event) => {
+  if (isExternalExtensionError(event.reason)) {
+    event.preventDefault();
+    return;
+  }
   logger.error('Unhandled Promise Rejection', event.reason);
 });
 

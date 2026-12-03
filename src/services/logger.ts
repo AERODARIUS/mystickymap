@@ -1,5 +1,6 @@
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { auth } from '../firebase';
+import { isExternalExtensionError } from '../lib/externalErrors';
 
 export enum LogSeverity {
   INFO = 'info',
@@ -61,6 +62,8 @@ class Logger {
     error?: unknown,
     metadata?: LogMetadata
   ) {
+    if (isExternalExtensionError(error)) return;
+
     // Avoid recursive logging loops
     if (this.isLogging) return;
     this.isLogging = true;

@@ -9,6 +9,7 @@ import { SpeechButton } from './SpeechButton';
 import { RichTextViewer } from './RichTextViewer';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { logAnalyticsEvent } from '../firebase';
+import { AppView } from '../lib/viewRouting';
 
 export const ARView = ({ 
   notes, 
@@ -26,7 +27,7 @@ export const ARView = ({
   userLocation: { lat: number, lng: number } | null, 
   heading: number | null,
   user: User | null,
-  setView: (view: 'map' | 'ar' | 'anchor') => void,
+  setView: (view: AppView) => void,
   setEditingNote: (note: Note | null) => void,
   copyToClipboard: (id: string) => void,
   copyStatus: string | null,
