@@ -1,0 +1,225 @@
+import '@testing-library/jest-dom/vitest';
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Timestamp } from 'firebase/firestore';
+import { User } from 'firebase/auth';
+import { AnchorView } from '../AnchorView';
+import { GroupFilterProvider } from '../../context/GroupFilterContext';
+import { Note } from '../../types';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, fallbackOrOpts?: string | Record<string, unknown>) => {
+      if (typeof fallbackOrOpts === 'string') return fallbackOrOpts;
+      if (fallbackOrOpts && typeof fallbackOrOpts.defaultValue === 'string') {
+        let out = fallbackOrOpts.defaultValue;
+        for (const [k, v] of Object.entries(fallbackOrOpts)) {
+          if (k !== 'defaultValue') {
+            out = out.replace(`{{${k}}}`, String(v));
+          }
+        }
+        return out;
+      }
+      const dict: Record<string, string> = {
+        'anchor.title': 'Nearby Notes',
+        'anchor.tab_nearby': 'Nearby',
+        'anchor.tab_my_notes': 'My Notes',
+        'anchor.search_placeholder': 'Search notes or authors...',
+        'anchor.radius_label': 'Search Radius',
+        'anchor.away': 'away',
+        'anchor.no_notes': 'No notes found in this area...',
+        'anchor.no_my_notes': "You haven't created any notes yet.",
+        'anchor.audio_message': 'Audio Message',
+        'creator.public': 'PUBLIC',
+        'creator.private': 'PRIVATE',
+      };
+      return dict[key] || key;
+    },
+    i18n: { language: 'en-US' },
+  }),
+}));
+
+vi.mock('../../hooks/useFeatureFlags', () => ({
+  useFeatureFlags: () => ({
+    flags: {
+      enableARView: true,
+      enableAudioNotes: true,
+      enableEmojiPins: true,
+      enableQRScanner: true,
+      enableComments: true,
+      enableModeration: false,
+      maxNoteLength: 1000,
+    },
+    loading: false,
+  }),
+}));
+
+vi.mock('../../firebase', () => ({
+  db: { _mock: true },
+  handleFirestoreError: vi.fn(),
+  OperationType: { DELETE: 'delete' },
+  logAnalyticsEvent: vi.fn(),
+}));
+
+const NOW = Date.now();
+
+function makeNote(id: string, overrides: Partial<Note> = {}): Note {
+  return {
+    id,
+    type: 'text',
+    content: `Content ${id}`,
+    contentFormat: 'plain',
+    location: { lat: -34.9011, lng: -56.1645 },
+    authorId: 'author-1',
+    authorName: 'Alice',
+    privacy: 'public',
+    createdAt: Timestamp.fromMillis(NOW - 60 * 60 * 1000),
+    color: '#0d9488',
+    emoji: '📍',
+    language: 'en-US',
+    ...overrides,
+  };
+}
+
+function renderAnchor(notes: Note[], myNotes: Note[] = [], user: User | null = null) {
+  return render(
+    <GroupFilterProvider notes={notes} myNotes={myNotes}>
+      <AnchorView
+        notes={notes}
+        myNotes={myNotes}
+        userLocation={{ lat: -34.9011, lng: -56.1645 }}
+        user={user}
+        setEditingNote={vi.fn()}
+        onFocusNote={vi.fn()}
+        copyToClipboard={vi.fn()}
+        copyStatus={null}
+        onGenerateQRCode={vi.fn()}
+        onShowComments={vi.fn()}
+        onReportNote={vi.fn()}
+      />
+    </GroupFilterProvider>
+  );
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.clearAllMocks();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('AnchorView progressive multi-field filters and sorting', () => {
+  it('opens Filters sheet, filters across author, language, color, emoji, type, and dismisses via active filter chips', () => {
+    const notes: Note[] = [
+      makeNote('n1', {
+        content: 'Coffee meetup',
+        authorId: 'u1',
+        authorName: 'Alice',
+        language: 'es-ES',
+        color: '#3b82f6',
+        emoji: '☕',
+        type: 'text',
+        contentFormat: 'markdown',
+        location: { lat: -34.9011, lng: -56.1645 },
+      }),
+      makeNote('n2', {
+        content: 'Street music',
+        authorId: 'u2',
+        authorName: 'Bob',
+        language: 'en-US',
+        color: '#ef4444',
+        emoji: '🎵',
+        type: 'audio',
+        contentFormat: 'plain',
+        location: { lat: -34.902, lng: -56.1645 },
+      }),
+    ];
+
+    renderAnchor(notes);
+
+    expect(screen.getByTestId('nearby-results-count')).toHaveTextContent('2 notes');
+    expect(screen.getByText('Coffee meetup')).toBeInTheDocument();
+    expect(screen.getByText('Audio Message')).toBeInTheDocument();
+
+    // Open Filters dialog
+    fireEvent.click(screen.getByTestId('nearby-more-filters-button'));
+    const dialog = screen.getByTestId('nearby-filters-dialog');
+
+    // Filter by language Español, color Blue, emoji ☕, type Text
+    fireEvent.click(within(dialog).getByRole('button', { name: /Español/i }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Blue/i }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '☕' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Text' }));
+
+    const applyBtn = within(dialog).getByTestId('nearby-filters-apply-button');
+    expect(applyBtn).toHaveTextContent('Show 1 note');
+    fireEvent.click(applyBtn);
+
+    expect(screen.queryByTestId('nearby-filters-dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('nearby-extra-filters-badge')).toHaveTextContent('4');
+    expect(screen.getByTestId('nearby-results-count')).toHaveTextContent('1 note');
+    expect(screen.getByText('Coffee meetup')).toBeInTheDocument();
+    expect(screen.queryByText('Audio Message')).not.toBeInTheDocument();
+
+    // Dismissing active filter chips restores all notes
+    const strip = screen.getByTestId('nearby-active-filters-strip');
+    fireEvent.click(within(strip).getByRole('button', { name: /Language: Español/i }));
+    fireEvent.click(within(strip).getByRole('button', { name: /Pin color: Blue/i }));
+    fireEvent.click(within(strip).getByRole('button', { name: /Pin emoji: ☕/i }));
+    fireEvent.click(within(strip).getByRole('button', { name: /Note type: Text/i }));
+
+    expect(screen.getByTestId('nearby-results-count')).toHaveTextContent('2 notes');
+    expect(screen.getByText('Audio Message')).toBeInTheDocument();
+  });
+
+  it('supports sorting and My Notes visibility/expiration filtering with clean empty-filter reset', () => {
+    const user = { uid: 'me-1', displayName: 'Me' } as User;
+    const myActivePrivate = makeNote('mine-1', {
+      content: 'Private active',
+      authorId: 'me-1',
+      authorName: 'Me',
+      privacy: 'private',
+      createdAt: Timestamp.fromMillis(NOW - 10_000),
+      expiresAt: null,
+    });
+    const myExpiredPublic = makeNote('mine-2', {
+      content: 'Public expired',
+      authorId: 'me-1',
+      authorName: 'Me',
+      privacy: 'public',
+      createdAt: Timestamp.fromMillis(NOW - 100_000),
+      expiresAt: Timestamp.fromMillis(NOW - 5000),
+    });
+
+    renderAnchor([myActivePrivate], [myActivePrivate, myExpiredPublic], user);
+
+    // Switch to My Notes tab
+    fireEvent.click(screen.getByRole('tab', { name: /My Notes/i }));
+    expect(screen.getByText('Private active')).toBeInTheDocument();
+    expect(screen.getByText('Public expired')).toBeInTheDocument();
+
+    // Open Filters -> select Expired + Private (impossible combination)
+    fireEvent.click(screen.getByTestId('nearby-more-filters-button'));
+    const dialog = screen.getByTestId('nearby-filters-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Expired' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Private/i }));
+    expect(within(dialog).getByTestId('nearby-filters-apply-button')).toHaveTextContent('Show 0 notes');
+    fireEvent.click(within(dialog).getByTestId('nearby-filters-apply-button'));
+
+    expect(screen.getByText('No notes match your filters')).toBeInTheDocument();
+
+    // Click Reset all in empty state
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset all' })[0]);
+    expect(screen.getByText('Private active')).toBeInTheDocument();
+    expect(screen.getByText('Public expired')).toBeInTheDocument();
+
+    // Sort oldest first -> Public expired appears before Private active
+    fireEvent.change(screen.getByTestId('nearby-sort-select'), { target: { value: 'oldest' } });
+    const items = screen.getAllByText(/Private active|Public expired/);
+    expect(items[0]).toHaveTextContent('Public expired');
+    expect(items[1]).toHaveTextContent('Private active');
+  });
+});

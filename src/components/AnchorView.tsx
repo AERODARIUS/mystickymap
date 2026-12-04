@@ -1,16 +1,52 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { motion } from 'motion/react';
-import { Search, MapPin, Navigation, Clock, User as UserIcon, Pencil, Trash2, Share2, Check, Languages, QrCode, Lock, Globe, Link, MessageSquare, AlertTriangle, Folder, RotateCcw } from 'lucide-react';
+import {
+  Search,
+  MapPin,
+  Navigation,
+  Clock,
+  User as UserIcon,
+  Pencil,
+  Trash2,
+  Share2,
+  Check,
+  Languages,
+  QrCode,
+  Lock,
+  Globe,
+  Link,
+  MessageSquare,
+  AlertTriangle,
+  Folder,
+  RotateCcw,
+  SlidersHorizontal,
+  ArrowUpDown,
+  X,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Note, calculateDistance, SUPPORTED_LANGUAGES } from '../types';
 import { User } from 'firebase/auth';
 import { SpeechButton } from './SpeechButton';
 import { RichTextViewer } from './RichTextViewer';
-import { markdownToPlainText } from '../lib/richText';
 import { isNoteExpired } from '../lib/expiration';
 import { normalizeGroupName } from '../lib/groups';
+import {
+  applyNearbyNoteFilters,
+  countActiveExtraFilters,
+  createDefaultNearbyFilters,
+  extractNoteFilterFacets,
+  getLanguageLabel,
+  KNOWN_COLOR_KEYS,
+  NearbyNoteFilters,
+  NearbyTab,
+  NO_EMOJI_FILTER_KEY,
+  NoteSortOption,
+  sortNearbyNotes,
+  UNSPECIFIED_LANGUAGE_KEY,
+} from '../lib/noteFilters';
 import { useGroupFilter } from '../context/GroupFilterContext';
 import { GroupFilter } from './GroupFilter';
+import { NearbyFiltersSheet } from './NearbyFiltersSheet';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { db, handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { doc, deleteDoc } from 'firebase/firestore';
@@ -30,10 +66,16 @@ interface AnchorViewProps {
   onReportNote: (note: Note) => void;
 }
 
-export const AnchorView = ({ 
-  notes, 
+interface ActiveChipDescriptor {
+  key: string;
+  label: string;
+  onClear: () => void;
+}
+
+export const AnchorView = ({
+  notes,
   myNotes = [],
-  userLocation, 
+  userLocation,
   user,
   setEditingNote,
   onFocusNote,
@@ -41,14 +83,19 @@ export const AnchorView = ({
   copyStatus,
   onGenerateQRCode,
   onShowComments,
-  onReportNote
+  onReportNote,
 }: AnchorViewProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { flags } = useFeatureFlags();
-  const { filterNotes, isFilterActive, resetFilters } = useGroupFilter();
-  const [activeTab, setActiveTab] = useState<'nearby' | 'my_notes'>('nearby');
+  const { filterNotes, isFilterActive, resetFilters: resetGroupFilters } = useGroupFilter();
+
+  const [activeTab, setActiveTab] = useState<NearbyTab>('nearby');
   const [radius, setRadius] = useState<number>(1000); // meters
-  const [searchTerm, setSearchTerm] = useState('');
+  const [filtersByTab, setFiltersByTab] = useState<Record<NearbyTab, NearbyNoteFilters>>(() => ({
+    nearby: createDefaultNearbyFilters('nearby'),
+    my_notes: createDefaultNearbyFilters('my_notes'),
+  }));
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -70,63 +117,315 @@ export const AnchorView = ({
     }
   };
 
-  const effectiveTab = user ? activeTab : 'nearby';
+  const effectiveTab: NearbyTab = user ? activeTab : 'nearby';
+  const currentFilters = filtersByTab[effectiveTab];
+
+  const updateCurrentFilters = useCallback<
+    React.Dispatch<React.SetStateAction<NearbyNoteFilters>>
+  >(
+    (updater) => {
+      setFiltersByTab((prev) => ({
+        ...prev,
+        [effectiveTab]:
+          typeof updater === 'function' ? updater(prev[effectiveTab]) : updater,
+      }));
+    },
+    [effectiveTab]
+  );
+
   const expiredMyNotesCount = useMemo(
     () => myNotes.filter((n) => isNoteExpired(n)).length,
     [myNotes]
   );
 
-  const filteredNotes = useMemo(() => {
+  // Base notes within tab (+ radius on nearby + group filter) before extra field filters
+  const scopeNotes = useMemo(() => {
     const source = effectiveTab === 'my_notes' ? myNotes : notes;
     const groupFiltered = filterNotes(source);
-    let result = groupFiltered.map(note => ({
+    const withDistance = groupFiltered.map((note) => ({
       ...note,
-      distance: userLocation 
-        ? calculateDistance(userLocation.lat, userLocation.lng, note.location.lat, note.location.lng)
-        : Infinity
+      distance: userLocation
+        ? calculateDistance(
+            userLocation.lat,
+            userLocation.lng,
+            note.location.lat,
+            note.location.lng
+          )
+        : Infinity,
     }));
 
-    // Filter by radius only for nearby public discovery
     if (effectiveTab === 'nearby') {
-      result = result.filter(n => n.distance <= radius);
+      return withDistance.filter((n) => n.distance <= radius);
     }
+    return withDistance;
+  }, [effectiveTab, myNotes, notes, filterNotes, userLocation, radius]);
 
-    // Search
-    if (searchTerm) {
-      const lowerSearch = searchTerm.toLowerCase();
-      result = result.filter(n => {
-        const plainText = markdownToPlainText(n.content || '', n.contentFormat).toLowerCase();
-        return plainText.includes(lowerSearch) || n.authorName.toLowerCase().includes(lowerSearch);
+  // Facets computed from the current tab's notes (group-filtered & in-radius on nearby)
+  const facets = useMemo(
+    () => extractNoteFilterFacets(scopeNotes, undefined, i18n?.language),
+    [scopeNotes, i18n?.language]
+  );
+
+  const filteredNotes = useMemo(() => {
+    const matched = applyNearbyNoteFilters(scopeNotes, currentFilters, {
+      viewerUid: user?.uid,
+    });
+    return sortNearbyNotes(matched, currentFilters.sortBy);
+  }, [scopeNotes, currentFilters, user?.uid]);
+
+  const activeExtraCount = useMemo(
+    () => countActiveExtraFilters(currentFilters),
+    [currentFilters]
+  );
+
+  const hasSearch = currentFilters.searchTerm.trim().length > 0;
+  const hasAnyFilter = isFilterActive || activeExtraCount > 0 || hasSearch;
+
+  const resetExtraFilters = () => {
+    updateCurrentFilters((prev) => ({
+      ...createDefaultNearbyFilters(effectiveTab),
+      searchTerm: prev.searchTerm,
+      sortBy: prev.sortBy,
+    }));
+  };
+
+  const resetAllFilters = () => {
+    updateCurrentFilters(createDefaultNearbyFilters(effectiveTab));
+    if (isFilterActive) {
+      resetGroupFilters();
+    }
+  };
+
+  const activeChips = useMemo<ActiveChipDescriptor[]>(() => {
+    const chips: ActiveChipDescriptor[] = [];
+
+    if (currentFilters.onlyMine) {
+      chips.push({
+        key: 'onlyMine',
+        label: t('filters.only_mine', 'Only my notes'),
+        onClear: () =>
+          updateCurrentFilters((prev) => ({ ...prev, onlyMine: false })),
       });
     }
 
-    if (effectiveTab === 'nearby') {
-      result.sort((a, b) => {
-        if (a.distance !== b.distance) return a.distance - b.distance;
-        return a.authorName.localeCompare(b.authorName);
+    for (const authorKey of currentFilters.authors) {
+      const found = facets.authors.find((a) => a.value === authorKey);
+      chips.push({
+        key: `author-${authorKey}`,
+        label: `${t('filters.author_section', 'Author')}: ${found?.label || authorKey}`,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({
+            ...prev,
+            authors: prev.authors.filter((a) => a !== authorKey),
+          })),
       });
     }
 
-    return result;
-  }, [effectiveTab, myNotes, notes, filterNotes, userLocation, radius, searchTerm]);
+    for (const priv of currentFilters.privacies) {
+      const privLabels: Record<string, string> = {
+        public: t('filters.privacy_public', 'Public'),
+        unlisted: t('filters.privacy_unlisted', 'Unlisted'),
+        private: t('filters.privacy_private', 'Private'),
+      };
+      chips.push({
+        key: `privacy-${priv}`,
+        label: `${t('filters.visibility_section', 'Visibility')}: ${privLabels[priv] || priv}`,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({
+            ...prev,
+            privacies: prev.privacies.filter((p) => p !== priv),
+          })),
+      });
+    }
+
+    if (
+      currentFilters.datePreset !== 'all' &&
+      (currentFilters.datePreset !== 'custom' ||
+        currentFilters.dateFrom ||
+        currentFilters.dateTo)
+    ) {
+      const presetLabels: Record<string, string> = {
+        '24h': t('filters.date_24h', 'Last 24h'),
+        '7d': t('filters.date_7d', 'Last 7 days'),
+        '30d': t('filters.date_30d', 'Last 30 days'),
+        custom: `${currentFilters.dateFrom || '…'} – ${currentFilters.dateTo || '…'}`,
+      };
+      chips.push({
+        key: 'date',
+        label: presetLabels[currentFilters.datePreset] || currentFilters.datePreset,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({
+            ...prev,
+            datePreset: 'all',
+            dateFrom: '',
+            dateTo: '',
+          })),
+      });
+    }
+
+    for (const lang of currentFilters.languages) {
+      const langLabel =
+        lang === UNSPECIFIED_LANGUAGE_KEY
+          ? t('filters.language_unspecified', 'Unspecified')
+          : getLanguageLabel(lang);
+      chips.push({
+        key: `lang-${lang}`,
+        label: `${t('filters.language_section', 'Language')}: ${langLabel}`,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({
+            ...prev,
+            languages: prev.languages.filter((l) => l !== lang),
+          })),
+      });
+    }
+
+    for (const color of currentFilters.colors) {
+      const colorKey = KNOWN_COLOR_KEYS[color.toLowerCase()];
+      const colorDefaults: Record<string, string> = {
+        'filters.color_teal': 'Teal',
+        'filters.color_mint': 'Mint',
+        'filters.color_emerald': 'Emerald',
+        'filters.color_blue': 'Blue',
+        'filters.color_amber': 'Amber',
+        'filters.color_red': 'Red',
+        'filters.color_violet': 'Violet',
+      };
+      const colorName = colorKey
+        ? t(colorKey, colorDefaults[colorKey] || color)
+        : color.toUpperCase();
+      chips.push({
+        key: `color-${color}`,
+        label: `${t('filters.color_section', 'Pin color')}: ${colorName}`,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({
+            ...prev,
+            colors: prev.colors.filter((c) => c !== color),
+          })),
+      });
+    }
+
+    for (const emoji of currentFilters.emojis) {
+      chips.push({
+        key: `emoji-${emoji}`,
+        label:
+          emoji === NO_EMOJI_FILTER_KEY
+            ? t('filters.emoji_none', 'No emoji')
+            : `${t('filters.emoji_section', 'Pin emoji')}: ${emoji}`,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({
+            ...prev,
+            emojis: prev.emojis.filter((e) => e !== emoji),
+          })),
+      });
+    }
+
+    if (currentFilters.noteType !== 'all') {
+      chips.push({
+        key: 'type',
+        label: `${t('filters.type_section', 'Note type')}: ${
+          currentFilters.noteType === 'audio'
+            ? t('filters.type_audio', 'Audio')
+            : t('filters.type_text', 'Text')
+        }`,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({ ...prev, noteType: 'all' })),
+      });
+    }
+
+    if (currentFilters.contentFormat !== 'all') {
+      chips.push({
+        key: 'format',
+        label: `${t('filters.format_section', 'Formatting')}: ${
+          currentFilters.contentFormat === 'markdown'
+            ? t('filters.format_markdown', 'Rich text')
+            : t('filters.format_plain', 'Plain text')
+        }`,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({ ...prev, contentFormat: 'all' })),
+      });
+    }
+
+    if (currentFilters.edited !== 'all') {
+      chips.push({
+        key: 'edited',
+        label:
+          currentFilters.edited === 'edited'
+            ? t('filters.edited_only', 'Edited')
+            : t('filters.edited_original', 'Original'),
+        onClear: () =>
+          updateCurrentFilters((prev) => ({ ...prev, edited: 'all' })),
+      });
+    }
+
+    if (currentFilters.expirationStatus !== 'all') {
+      const expLabels: Record<string, string> = {
+        active: t('filters.status_active', 'Active'),
+        expired: t('filters.status_expired', 'Expired'),
+        with_expiration: t('filters.status_with_expiration', 'Timed'),
+        no_expiration: t('filters.status_no_expiration', 'No expiration'),
+      };
+      chips.push({
+        key: 'expiration',
+        label: expLabels[currentFilters.expirationStatus] || currentFilters.expirationStatus,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({ ...prev, expirationStatus: 'all' })),
+      });
+    }
+
+    for (const mod of currentFilters.moderationStates) {
+      const modLabels: Record<string, string> = {
+        visible: t('filters.mod_visible', 'Visible'),
+        pending_review: t('filters.mod_pending_review', 'Pending review'),
+        removed: t('filters.mod_removed', 'Removed'),
+      };
+      chips.push({
+        key: `mod-${mod}`,
+        label: modLabels[mod] || mod,
+        onClear: () =>
+          updateCurrentFilters((prev) => ({
+            ...prev,
+            moderationStates: prev.moderationStates.filter((m) => m !== mod),
+          })),
+      });
+    }
+
+    return chips;
+  }, [currentFilters, facets.authors, t, updateCurrentFilters]);
 
   return (
-    <div className="h-full bg-stone-50 overflow-y-auto overscroll-y-contain touch-pan-y scrollbar-thin px-6 pt-24 pb-32">
+    <div className="h-full bg-stone-50 overflow-y-auto overscroll-y-contain touch-pan-y scrollbar-thin px-4 sm:px-6 pt-24 pb-32">
       <DeleteConfirmModal
         isOpen={!!deleteId}
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
         isLoading={isDeleting}
       />
-      <div className="max-w-2xl mx-auto space-y-6">
+      <NearbyFiltersSheet
+        isOpen={isFiltersOpen}
+        onClose={() => setIsFiltersOpen(false)}
+        filters={currentFilters}
+        onChange={updateCurrentFilters}
+        onResetExtra={resetExtraFilters}
+        facets={facets}
+        activeExtraCount={activeExtraCount}
+        resultCount={filteredNotes.length}
+        effectiveTab={effectiveTab}
+        isSignedIn={Boolean(user)}
+      />
+
+      <div className="max-w-3xl mx-auto space-y-6">
         {/* Header/Filters */}
-        <div className="bg-white rounded-3xl shadow-sm border border-stone-100 p-6 space-y-6">
+        <div className="bg-white rounded-3xl shadow-sm border border-stone-100 p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <h1 className="text-2xl font-black text-stone-900">
               {effectiveTab === 'my_notes' ? t('anchor.tab_my_notes') : t('anchor.title')}
             </h1>
             {user && (
-              <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-2xl" role="tablist" aria-label="Notes view tabs">
+              <div
+                className="flex items-center gap-1 p-1 bg-stone-100 rounded-2xl"
+                role="tablist"
+                aria-label="Notes view tabs"
+              >
                 <button
                   type="button"
                   role="tab"
@@ -153,7 +452,7 @@ export const AnchorView = ({
                 >
                   <span>{t('anchor.tab_my_notes')}</span>
                   {expiredMyNotesCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-black">
+                    <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-black tabular-nums">
                       {expiredMyNotesCount}
                     </span>
                   )}
@@ -163,41 +462,186 @@ export const AnchorView = ({
           </div>
 
           <div className="space-y-4">
+            {/* Search */}
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-stone-400" />
-              <input 
-                type="text" 
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 pointer-events-none" />
+              <input
+                type="search"
                 placeholder={t('anchor.search_placeholder')}
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-4 py-3 bg-stone-100 border-none rounded-2xl text-sm focus:ring-2 focus:ring-stone-900 outline-none"
+                aria-label={t('anchor.search_placeholder')}
+                value={currentFilters.searchTerm}
+                onChange={(e) =>
+                  updateCurrentFilters((prev) => ({
+                    ...prev,
+                    searchTerm: e.target.value,
+                  }))
+                }
+                className="w-full pl-10 pr-10 py-3 bg-stone-100 border-none rounded-2xl text-sm text-stone-900 placeholder:text-stone-400 focus:ring-2 focus:ring-[#0d9488] outline-none"
               />
+              {hasSearch && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateCurrentFilters((prev) => ({ ...prev, searchTerm: '' }))
+                  }
+                  aria-label={t('creator.clear_text', 'Clear text')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full text-stone-400 hover:text-stone-700 hover:bg-stone-200/70 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
+            {/* Radius Slider (Nearby tab) */}
             {effectiveTab === 'nearby' && (
-              <div className="space-y-2 pt-2 border-t border-stone-50">
+              <div className="space-y-2 pt-1">
                 <div className="flex justify-between text-xs font-bold text-stone-500 uppercase tracking-wider">
                   <span>{t('anchor.radius_label')}</span>
-                  <span className="text-stone-900">{radius >= 1000 ? `${(radius / 1000).toFixed(1)}km` : `${radius}m`}</span>
+                  <span className="text-stone-900 tabular-nums">
+                    {radius >= 1000 ? `${(radius / 1000).toFixed(1)}km` : `${radius}m`}
+                  </span>
                 </div>
-                <input 
-                  type="range" 
-                  min="100" 
-                  max="10000" 
+                <input
+                  type="range"
+                  min="100"
+                  max="10000"
                   step="100"
+                  aria-label={t('anchor.radius_label')}
                   value={radius}
-                  onChange={(e) => setRadius(parseInt(e.target.value))}
+                  onChange={(e) => setRadius(parseInt(e.target.value, 10))}
                   className="w-full accent-[#0d9488] h-1.5 bg-stone-100 rounded-lg appearance-none cursor-pointer"
                   style={{
-                    background: `linear-gradient(to right, #0d9488 0%, #0d9488 ${((radius - 100) / 9900) * 100}%, #f5f5f4 ${((radius - 100) / 9900) * 100}%, #f5f5f4 100%)`
+                    background: `linear-gradient(to right, #0d9488 0%, #0d9488 ${((radius - 100) / 9900) * 100}%, #f5f5f4 ${((radius - 100) / 9900) * 100}%, #f5f5f4 100%)`,
                   }}
                 />
               </div>
             )}
 
-            <div className="pt-2 border-t border-stone-50">
-              <GroupFilter variant="inline" />
+            {/* Compact Action Toolbar: Groups + More Filters + Sort + Count */}
+            <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
+                <GroupFilter variant="inline" />
+
+                <button
+                  type="button"
+                  onClick={() => setIsFiltersOpen(true)}
+                  aria-haspopup="dialog"
+                  aria-expanded={isFiltersOpen}
+                  data-testid="nearby-more-filters-button"
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+                    activeExtraCount > 0
+                      ? 'bg-[#081e2b] text-white border-[#0d9488]/50 hover:bg-[#0e2a38]'
+                      : 'bg-stone-100 text-stone-700 border-stone-200 hover:bg-stone-200/70'
+                  }`}
+                >
+                  <SlidersHorizontal
+                    className={`w-3.5 h-3.5 ${
+                      activeExtraCount > 0 ? 'text-[#00a88f]' : 'text-stone-500'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{t('filters.button', 'Filters')}</span>
+                  {activeExtraCount > 0 && (
+                    <span
+                      data-testid="nearby-extra-filters-badge"
+                      className="px-1.5 py-0.5 rounded-md bg-[#0d9488] text-white text-[10px] font-black leading-none tabular-nums"
+                    >
+                      {activeExtraCount}
+                    </span>
+                  )}
+                </button>
+
+                {/* Sort Select */}
+                <div className="relative flex items-center bg-stone-100 border border-stone-200 rounded-xl px-2.5 py-2 hover:bg-stone-200/60 transition-colors">
+                  <ArrowUpDown
+                    className="w-3.5 h-3.5 text-stone-500 shrink-0 mr-1.5 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <select
+                    aria-label={t('filters.sort_label', 'Sort')}
+                    data-testid="nearby-sort-select"
+                    value={currentFilters.sortBy}
+                    onChange={(e) =>
+                      updateCurrentFilters((prev) => ({
+                        ...prev,
+                        sortBy: e.target.value as NoteSortOption,
+                      }))
+                    }
+                    className="bg-transparent text-xs font-bold text-stone-700 outline-none cursor-pointer pr-1"
+                  >
+                    {effectiveTab === 'nearby' && (
+                      <option value="nearest">
+                        {t('filters.sort_nearest', 'Nearest')}
+                      </option>
+                    )}
+                    <option value="newest">
+                      {t('filters.sort_newest', 'Newest')}
+                    </option>
+                    <option value="oldest">
+                      {t('filters.sort_oldest', 'Oldest')}
+                    </option>
+                    <option value="updated">
+                      {t('filters.sort_updated', 'Recently updated')}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 ml-auto">
+                {activeExtraCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#0d9488] hover:bg-teal-50 transition-colors flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{t('filters.reset_all', 'Reset all')}</span>
+                  </button>
+                )}
+                <span
+                  data-testid="nearby-results-count"
+                  className="text-xs font-medium text-stone-500 tabular-nums whitespace-nowrap"
+                >
+                  {t(
+                    filteredNotes.length === 1
+                      ? 'anchor.notes_count_one'
+                      : 'anchor.notes_count_other',
+                    {
+                      count: filteredNotes.length,
+                      defaultValue:
+                        filteredNotes.length === 1
+                          ? `${filteredNotes.length} note`
+                          : `${filteredNotes.length} notes`,
+                    }
+                  )}
+                </span>
+              </div>
             </div>
+
+            {/* Active extra filters quick-dismiss row */}
+            {activeChips.length > 0 && (
+              <div
+                className="flex flex-wrap items-center gap-1.5 pt-1"
+                aria-label="Active filters"
+                data-testid="nearby-active-filters-strip"
+              >
+                {activeChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    onClick={chip.onClear}
+                    aria-label={t('filters.clear_filter', {
+                      label: chip.label,
+                      defaultValue: `Remove ${chip.label} filter`,
+                    })}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-teal-50/80 hover:bg-teal-100 text-[#081e2b] border border-teal-200/80 text-xs font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <span>{chip.label}</span>
+                    <X className="w-3 h-3 text-[#0d9488]" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -213,13 +657,15 @@ export const AnchorView = ({
                   : null;
 
               return (
-                <motion.div 
+                <motion.div
                   layout
                   key={note.id}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   className={`group bg-white p-5 rounded-3xl shadow-sm border transition-all ${
-                    expired ? 'border-amber-200 bg-amber-50/20' : 'border-stone-100 hover:border-stone-200'
+                    expired
+                      ? 'border-amber-200 bg-amber-50/20'
+                      : 'border-stone-100 hover:border-stone-200'
                   }`}
                 >
                   <div className="flex flex-col items-stretch gap-4">
@@ -234,16 +680,21 @@ export const AnchorView = ({
                             )}
                           </div>
                           <div className="min-w-0">
-                            <p className="text-sm font-bold text-stone-900 truncate">{note.authorName}</p>
+                            <p className="text-sm font-bold text-stone-900 truncate">
+                              {note.authorName}
+                            </p>
                             <div className="flex flex-wrap items-center gap-2 text-[10px] text-stone-400 font-medium">
-                              <span className="flex items-center gap-0.5">
+                              <span className="flex items-center gap-0.5 tabular-nums">
                                 <Clock className="w-3 h-3" />
                                 {createdAtMs ? new Date(createdAtMs).toLocaleDateString() : '—'}
                               </span>
                               {Number.isFinite(note.distance) && (
-                                <span className="flex items-center gap-0.5">
+                                <span className="flex items-center gap-0.5 tabular-nums">
                                   <Navigation className="w-3 h-3" />
-                                  {note.distance >= 1000 ? `${(note.distance / 1000).toFixed(1)}km` : `${Math.round(note.distance)}m`} {t('anchor.away')}
+                                  {note.distance >= 1000
+                                    ? `${(note.distance / 1000).toFixed(1)}km`
+                                    : `${Math.round(note.distance)}m`}{' '}
+                                  {t('anchor.away')}
                                 </span>
                               )}
                             </div>
@@ -256,7 +707,10 @@ export const AnchorView = ({
                         )}
                       </div>
 
-                      <div className="p-4 rounded-2xl bg-stone-50 text-stone-700 text-sm leading-relaxed" style={{ borderLeft: `4px solid ${note.color}` }}>
+                      <div
+                        className="p-4 rounded-2xl bg-stone-50 text-stone-700 text-sm leading-relaxed"
+                        style={{ borderLeft: `4px solid ${note.color}` }}
+                      >
                         <div className="flex flex-wrap items-center gap-2 mb-2">
                           {note.privacy === 'private' ? (
                             <div className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-rose-50 text-rose-600 rounded text-[8px] font-bold">
@@ -299,17 +753,18 @@ export const AnchorView = ({
                             {t('anchor.audio_message')}
                           </div>
                         )}
-                        
+
                         <div className="flex flex-wrap items-center justify-start gap-3 mt-4">
                           {note.language && (
                             <div className="flex items-center gap-1 px-1.5 py-0.5 bg-stone-100 rounded text-[9px] font-bold text-stone-500 uppercase tracking-wider">
                               <Languages className="w-2.5 h-2.5" />
-                              {SUPPORTED_LANGUAGES.find(l => l.code === note.language)?.label || note.language}
+                              {SUPPORTED_LANGUAGES.find((l) => l.code === note.language)?.label ||
+                                note.language}
                             </div>
                           )}
                           <div className="flex items-center gap-2 flex-wrap justify-start">
                             {!expired && (
-                              <button 
+                              <button
                                 onClick={() => onFocusNote(note)}
                                 className="p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"
                                 title={t('anchor.view_on_map')}
@@ -317,13 +772,13 @@ export const AnchorView = ({
                                 <Navigation className="w-4 h-4" />
                               </button>
                             )}
-                            <SpeechButton 
-                              text={note.content || ''} 
+                            <SpeechButton
+                              text={note.content || ''}
                               language={note.language}
                               contentFormat={note.contentFormat}
-                              className="bg-emerald-50 text-emerald-600 hover:bg-emerald-100 p-2.5 rounded-full" 
+                              className="bg-emerald-50 text-emerald-600 hover:bg-emerald-100 p-2.5 rounded-full"
                             />
-                            <button 
+                            <button
                               onClick={() => {
                                 logAnalyticsEvent('comments_open', { note_id: note.id });
                                 onShowComments(note);
@@ -333,22 +788,26 @@ export const AnchorView = ({
                             >
                               <MessageSquare className="w-4 h-4" />
                             </button>
-                            <button 
+                            <button
                               onClick={() => onGenerateQRCode(note.id)}
                               className="p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"
                               title={t('anchor.generate_qr')}
                             >
                               <QrCode className="w-4 h-4" />
                             </button>
-                            <button 
+                            <button
                               onClick={() => copyToClipboard(note.id)}
                               className="p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"
                               title={t('anchor.share_link')}
                             >
-                              {copyStatus === note.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Share2 className="w-4 h-4" />}
+                              {copyStatus === note.id ? (
+                                <Check className="w-4 h-4 text-emerald-600" />
+                              ) : (
+                                <Share2 className="w-4 h-4" />
+                              )}
                             </button>
                             {flags.enableModeration && (
-                              <button 
+                              <button
                                 onClick={() => onReportNote(note)}
                                 className="p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"
                                 title="Report Note"
@@ -368,7 +827,7 @@ export const AnchorView = ({
                                     <span>{t('anchor.renew_note', 'Renovar')}</span>
                                   </button>
                                 ) : (
-                                  <button 
+                                  <button
                                     onClick={() => setEditingNote(note)}
                                     className="p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"
                                     title={t('anchor.edit_note')}
@@ -376,7 +835,7 @@ export const AnchorView = ({
                                     <Pencil className="w-4 h-4" />
                                   </button>
                                 )}
-                                <button 
+                                <button
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setDeleteId(note.id);
@@ -401,21 +860,44 @@ export const AnchorView = ({
               <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto">
                 <MapPin className="w-8 h-8 text-stone-300" />
               </div>
-              {isFilterActive ? (
+              {isFilterActive && activeExtraCount === 0 && !hasSearch ? (
                 <div className="space-y-2 max-w-sm mx-auto">
                   <p className="text-stone-700 font-bold text-sm">
                     {t('groups.empty_filtered_title', 'No notes match the selected groups')}
                   </p>
                   <p className="text-stone-400 text-xs">
-                    {t('groups.empty_filtered_desc', 'Adjust your group filters or reset them to view notes again.')}
+                    {t(
+                      'groups.empty_filtered_desc',
+                      'Adjust your group filters or reset them to view notes again.'
+                    )}
                   </p>
                   <button
                     type="button"
-                    onClick={resetFilters}
+                    onClick={resetGroupFilters}
                     className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#081e2b] hover:bg-[#0e2a38] text-white text-xs font-bold transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-[#00a88f]" aria-hidden="true" />
                     <span>{t('groups.reset', 'Reset')}</span>
+                  </button>
+                </div>
+              ) : hasAnyFilter ? (
+                <div className="space-y-2 max-w-sm mx-auto">
+                  <p className="text-stone-700 font-bold text-sm">
+                    {t('filters.empty_title', 'No notes match your filters')}
+                  </p>
+                  <p className="text-stone-400 text-xs">
+                    {t(
+                      'filters.empty_desc',
+                      'Adjust or clear your active filters to see notes again.'
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#081e2b] hover:bg-[#0e2a38] text-white text-xs font-bold transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#00a88f]" aria-hidden="true" />
+                    <span>{t('filters.reset_all', 'Reset all')}</span>
                   </button>
                 </div>
               ) : (
@@ -430,3 +912,4 @@ export const AnchorView = ({
     </div>
   );
 };
+
