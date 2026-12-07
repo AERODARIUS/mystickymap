@@ -33,15 +33,21 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onReportCreated = exports.logError = void 0;
+exports.onReportCreated = exports.logError = exports.sendContactMessage = void 0;
 const https_1 = require("firebase-functions/v2/https");
 const firestore_1 = require("firebase-functions/v2/firestore");
 const logger = __importStar(require("firebase-functions/logger"));
 const app_1 = require("firebase-admin/app");
 const firestore_2 = require("firebase-admin/firestore");
+const contact_1 = require("./contact");
 const DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6";
 const app = (0, app_1.initializeApp)();
 const db = (0, firestore_2.getFirestore)(app, DATABASE_ID);
+exports.sendContactMessage = (0, https_1.onCall)({
+    secrets: [contact_1.contactEmailConfig],
+    maxInstances: 3,
+    timeoutSeconds: 30,
+}, request => (0, contact_1.deliverContactMessage)(db, request.data, request.rawRequest.ip || 'unknown'));
 /**
  * Sanitizes sensitive data from the payload
  */

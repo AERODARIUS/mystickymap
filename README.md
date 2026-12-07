@@ -116,18 +116,63 @@ the notice dismissed.
 
 ### Contact email
 
-The contact form uses the `sendContactMessage` Firebase function. Set its private
-configuration with `firebase functions:secrets:set CONTACT_EMAIL_CONFIG` and enter
-a one-line JSON value with the following fields.
+The contact form calls the `sendContactMessage` Firebase function in
+`mystickymap`. The function reads its Resend configuration from the
+`CONTACT_EMAIL_CONFIG` secret in Cloud Secret Manager.
+
+Create a Resend API key with sending access. For production, verify your
+sending domain in Resend, use a sender address on that domain, and set the
+recipient to the inbox that handles contact messages. For a test without a
+verified domain, use `Spotheon <onboarding@resend.dev>` as the sender and
+your Resend account email as the recipient.
+
+From the repository root, run the following command and enter the configuration
+as one line of JSON at the secret prompt.
+
+```sh
+firebase functions:secrets:set CONTACT_EMAIL_CONFIG --project mystickymap
+```
 
 ```json
 {"apiKey":"YOUR_RESEND_API_KEY","from":"Spotheon <contact@your-verified-domain.example>","to":"your-inbox@example.com"}
 ```
 
-Use a Resend sending key and a sender on a verified domain. For an initial test,
-`onboarding@resend.dev` can send to the address on your Resend account. Build the
-frontend and deploy the function and Hosting site with
-`npm run build` and `firebase deploy --only functions:sendContactMessage,hosting`.
+Keep the API key in Secret Manager and out of source control, frontend
+environment variables, and logs.
+
+```sh
+npm ci --prefix functions
+npm run build --prefix functions
+firebase deploy --only functions:sendContactMessage --project mystickymap
+```
+
+After deployment, submit the contact form with a unique test marker in the
+message. Confirm the form reports success, then check the matching email in
+the Resend dashboard and the recipient's inbox. Form success confirms that
+Resend accepted the request. The dashboard and inbox confirm delivery.
+
+```sh
+firebase functions:list --project mystickymap
+firebase functions:secrets:get CONTACT_EMAIL_CONFIG --project mystickymap
+firebase functions:log --only sendContactMessage --project mystickymap
+```
+
+- For a missing endpoint, check the project, function name, region, and
+  export in `functions/lib/index.js`.
+- For HTTP 401 or 403 before the callable handler runs, check the Cloud Run
+  invocation policy against the intended access for the contact form.
+- If the logs report missing or invalid configuration, verify the secret JSON,
+  the deployed secret version, and the runtime service account's access.
+- If Resend rejects the request, use the logged status and the Resend dashboard
+  to check the API key, verified sender, and test recipient restriction.
+- If Firestore rejects the rate-limit transaction, check the configured
+  database and the runtime service account's Firestore permissions.
+
+To rotate the key, create a replacement Resend sending key and run the same
+secret command with the full JSON payload. Redeploy `sendContactMessage` so
+it picks up the new version. After a successful test submission and delivery,
+revoke the old Resend key and retire the old secret version once you no longer
+need it for rollback.
 
 ---
 
