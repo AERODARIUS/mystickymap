@@ -4,9 +4,11 @@ import { initializeFirestore, doc, getDocFromServer, Timestamp, serverTimestamp 
 import { getRemoteConfig, fetchAndActivate, ensureInitialized, getValue, RemoteConfig } from 'firebase/remote-config';
 import { getAnalytics, logEvent as firebaseLogEvent, isSupported, Analytics } from 'firebase/analytics';
 import firebaseConfig from '../firebase-applet-config.json';
+import { initPerformanceMonitoring } from './services/performance';
 
 // Initialize Firebase SDK
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
+export const performanceMonitoring = initPerformanceMonitoring(app);
 
 // Initialize Analytics safely
 let analyticsInstance: Analytics | null = null;

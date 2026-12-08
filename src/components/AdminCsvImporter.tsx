@@ -19,6 +19,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { db, logAnalyticsEvent } from '../firebase';
+import { startTrace } from '../services/performance';
 import {
   ContentFormat,
   MAX_NOTE_LENGTH,
@@ -255,6 +256,9 @@ export const AdminCsvImporter = ({
     const collectedManifest: ImportManifestItem[] = [];
     let createdCount = 0;
     let failedCount = 0;
+    const importTrace = startTrace('admin_csv_import', {
+      batch_size: String(chunkSize),
+    });
 
     try {
       for (let b = 0; b < totalBatches; b++) {
@@ -360,6 +364,11 @@ export const AdminCsvImporter = ({
         batch_size: chunkSize,
       });
     } finally {
+      importTrace?.stop({
+        created_count: createdCount,
+        failed_count: failedCount,
+        total_batches: totalBatches,
+      });
       setIsImporting(false);
     }
   };

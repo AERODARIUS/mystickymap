@@ -10,6 +10,7 @@ import { SpeechButton } from './SpeechButton';
 import { RichTextViewer } from './RichTextViewer';
 import { doc, getDoc } from 'firebase/firestore';
 import { db, logAnalyticsEvent } from '../firebase';
+import { measureAsync } from '../services/performance';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
 import { canUserAccessNote } from '../lib/notesQuery';
@@ -123,7 +124,11 @@ export const QRNotesView = ({
             } else {
               // Not in shared notes list, try fetching directly (e.g. Unlisted notes or owner's expired notes)
               try {
-                const docSnap = await getDoc(doc(db, 'notes', noteId));
+                const docSnap = await measureAsync(
+                  'qr_note_lookup',
+                  () => getDoc(doc(db, 'notes', noteId)),
+                  { source: 'camera_scanner' }
+                );
                 if (isCancelled) return;
                 if (docSnap.exists()) {
                   const fetched = { id: docSnap.id, ...docSnap.data() } as Note;

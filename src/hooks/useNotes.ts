@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { User } from 'firebase/auth';
 import { onSnapshot } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { startTrace, type PerformanceTraceHandle } from '../services/performance';
 import { Note } from '../types';
 import {
   buildOwnerNotesQuery,
@@ -136,6 +137,9 @@ export const useNotes = (user: User | null, isAuthReady: boolean) => {
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [refresh]);
 
+  const initialLoadTraceRef = useRef<PerformanceTraceHandle | null>(null);
+  const hasRecordedInitialLoadRef = useRef(false);
+
   useEffect(() => {
     if (!isAuthReady) return;
 
@@ -143,6 +147,12 @@ export const useNotes = (user: User | null, isAuthReady: boolean) => {
     let retryingPublic = false;
     let publicLoaded = false;
     let ownerLoaded = !userId;
+
+    if (!hasRecordedInitialLoadRef.current && !initialLoadTraceRef.current) {
+      initialLoadTraceRef.current = startTrace('notes_initial_load', {
+        authenticated: userId ? 'true' : 'false',
+      });
+    }
 
     if (skewStateRef.current.userId !== userId) {
       skewStateRef.current = {
@@ -156,6 +166,14 @@ export const useNotes = (user: User | null, isAuthReady: boolean) => {
     const finishIfReady = () => {
       if (isActive && publicLoaded && ownerLoaded) {
         setLoading(false);
+        if (!hasRecordedInitialLoadRef.current) {
+          hasRecordedInitialLoadRef.current = true;
+          initialLoadTraceRef.current?.stop({
+            public_notes_count: publicDocsRef.current.length,
+            owner_notes_count: ownerDocsRef.current.length,
+          });
+          initialLoadTraceRef.current = null;
+        }
       }
     };
 

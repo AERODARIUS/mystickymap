@@ -1,4 +1,5 @@
 import { logAnalyticsEvent } from '../firebase';
+import { setPerformanceCollectionEnabled } from '../services/performance';
 
 export interface ConsentPreferences {
   analytics: boolean;
@@ -29,6 +30,8 @@ export function updateGoogleConsent(preferences: { analytics: boolean; marketing
   } catch (err) {
     console.warn('Failed to save consent preference:', err);
   }
+
+  setPerformanceCollectionEnabled(preferences.analytics);
 
   if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
     window.gtag('consent', 'update', {

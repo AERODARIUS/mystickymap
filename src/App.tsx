@@ -64,6 +64,8 @@ import {
   setTourDismissedForIdentity,
 } from './lib/identityUiState';
 import { BUNDLED_RELEASE_ANNOUNCEMENT, ResolvedReleaseAnnouncement } from './release';
+import { measureAsync } from './services/performance';
+import { logger } from './services/logger';
 
 const metaEnv = (import.meta as unknown as { env?: Record<string, string> })?.env;
 const API_KEY =
@@ -478,43 +480,55 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
 
     setIsSubmitting(true);
     try {
-      if (editingNote) {
-        const updates = {
-          content: draftContent.trim(),
-          contentFormat: draftContentFormat,
-          privacy: draftPrivacy,
-          updatedAt: serverTimestamp(),
-          expiresAt: expiresAtValue,
-          color: draftColor,
-          emoji: draftEmoji,
-          language: draftLanguage,
-          authorName: (auth.currentUser.displayName || 'Explorer').substring(0, 100),
-          location: candidateLocation,
-          group: resolvedGroup ?? deleteField(),
-        };
-        await updateDoc(doc(db, 'notes', editingNote.id), updates);
-        logAnalyticsEvent('note_update', { note_id: editingNote.id, privacy: draftPrivacy, has_expiration: draftHasExpiration });
-      } else {
-        const noteData = {
-          type: 'text',
-          content: draftContent.trim(),
-          contentFormat: draftContentFormat,
-          location: candidateLocation,
-          authorId: auth.currentUser.uid,
-          authorName: (auth.currentUser.displayName || 'Explorer').substring(0, 100),
-          privacy: draftPrivacy,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          expiresAt: expiresAtValue,
-          color: draftColor,
-          emoji: draftEmoji,
-          language: draftLanguage,
-          moderationState: 'visible',
-          ...(resolvedGroup ? { group: resolvedGroup } : {}),
-        };
-        const newRef = await addDoc(collection(db, 'notes'), noteData);
-        logAnalyticsEvent('note_create', { note_id: newRef.id, privacy: draftPrivacy, has_expiration: draftHasExpiration });
-      }
+      const saveAction = editingNote ? 'update' : 'create';
+      logger.addBreadcrumb('notes', `Submitting note (${saveAction})`, {
+        privacy: draftPrivacy,
+        hasExpiration: draftHasExpiration,
+      });
+
+      await measureAsync(
+        'note_save',
+        async () => {
+          if (editingNote) {
+            const updates = {
+              content: draftContent.trim(),
+              contentFormat: draftContentFormat,
+              privacy: draftPrivacy,
+              updatedAt: serverTimestamp(),
+              expiresAt: expiresAtValue,
+              color: draftColor,
+              emoji: draftEmoji,
+              language: draftLanguage,
+              authorName: (auth.currentUser!.displayName || 'Explorer').substring(0, 100),
+              location: candidateLocation,
+              group: resolvedGroup ?? deleteField(),
+            };
+            await updateDoc(doc(db, 'notes', editingNote.id), updates);
+            logAnalyticsEvent('note_update', { note_id: editingNote.id, privacy: draftPrivacy, has_expiration: draftHasExpiration });
+          } else {
+            const noteData = {
+              type: 'text',
+              content: draftContent.trim(),
+              contentFormat: draftContentFormat,
+              location: candidateLocation,
+              authorId: auth.currentUser!.uid,
+              authorName: (auth.currentUser!.displayName || 'Explorer').substring(0, 100),
+              privacy: draftPrivacy,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+              expiresAt: expiresAtValue,
+              color: draftColor,
+              emoji: draftEmoji,
+              language: draftLanguage,
+              moderationState: 'visible',
+              ...(resolvedGroup ? { group: resolvedGroup } : {}),
+            };
+            const newRef = await addDoc(collection(db, 'notes'), noteData);
+            logAnalyticsEvent('note_create', { note_id: newRef.id, privacy: draftPrivacy, has_expiration: draftHasExpiration });
+          }
+        },
+        { action: saveAction, privacy: draftPrivacy }
+      );
 
       setIsCreating(false);
       setEditingNote(null);
@@ -590,6 +604,7 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
 
   useEffect(() => {
     logAnalyticsEvent('screen_view', { firebase_screen: view, screen_name: view });
+    logger.addBreadcrumb('navigation', `Screen viewed: ${view}`);
   }, [view]);
 
   useEffect(() => {

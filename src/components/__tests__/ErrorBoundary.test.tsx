@@ -73,4 +73,28 @@ describe('ErrorBoundary', () => {
     });
     expect(logger.critical).toHaveBeenCalledTimes(1);
   });
+
+  it('catches React render-tree crashes via componentDidCatch and logs componentStack', () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const BrokenChild = (): React.ReactNode => {
+      throw new Error('Render explosion');
+    };
+
+    render(
+      <ErrorBoundary>
+        <BrokenChild />
+      </ErrorBoundary>
+    );
+
+    expect(screen.getByText('Something went wrong')).toBeInTheDocument();
+    expect(screen.getByText('Render explosion')).toBeInTheDocument();
+    expect(logger.critical).toHaveBeenCalledWith(
+      'Uncaught React render error in ErrorBoundary',
+      expect.any(Error),
+      expect.objectContaining({
+        componentStack: expect.any(String),
+      })
+    );
+    consoleErrorSpy.mockRestore();
+  });
 });

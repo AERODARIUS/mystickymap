@@ -213,24 +213,37 @@ index requirements.
 
 ---
 
-## 🛡️ Error Logging & Monitoring System
+## 🛡️ Error Logging, Crash Reporting & Performance Monitoring
 
-The application includes a production-ready error logging and monitoring system integrated with Firebase and Google Cloud Logging.
+Spotheon is a Web / Progressive Web App, so observability combines **Firebase Performance Monitoring** (Web SDK) with a **Crashlytics-style Web Crash & Error Reporting** pipeline backed by Firebase Cloud Functions, Google Cloud Logging, and Firestore.
 
-### Architecture Overview
+> **Note on Firebase Crashlytics**: Firebase Crashlytics natively supports Android, Apple (iOS/macOS), Flutter, and Unity apps and does not provide a Web/JavaScript SDK. For Spotheon's web runtime, `ErrorBoundary`, `window` global error/rejection handlers, `src/services/logger.ts`, and Google Analytics `exception` events provide equivalent crash capture, breadcrumbs, and alerting.
 
-1.  **Frontend Logger (`src/services/logger.ts`)**: A central utility that captures errors, normalizes them, and sends them to a backend Cloud Function.
-2.  **Centralized Logging Backend**: A Firebase Cloud Function (`logError`) that:
+### Performance Monitoring (`src/services/performance.ts`)
+
+1.  **Automatic Web Vitals & Network Tracing**: `initializePerformance(app)` runs on startup (respecting user consent preferences in `spotheon_consent_mode_v2`) to capture First Paint, First Contentful Paint, page load timing, and network latencies in the Firebase Performance Monitoring console.
+2.  **Custom Traces**: Key user journeys are measured via `startTrace` and `measureAsync`:
+    *   `notes_initial_load`: Time to initial public and owner notes hydration.
+    *   `note_save`: Note creation and update Firestore write latency.
+    *   `comment_create`: Comment submission latency.
+    *   `qr_note_lookup`: Direct note lookup from QR scanning.
+    *   `admin_csv_import`: Batch CSV import duration and row metrics.
+
+### Crash & Error Reporting Architecture
+
+1.  **Frontend Logger (`src/services/logger.ts`)**: Captures errors, attaches the last 20 non-PII diagnostic breadcrumbs, deduplicates repeated session errors, forwards fatal/non-fatal `exception` events to Firebase Analytics, and sends normalized payloads to the `logError` Cloud Function.
+2.  **Centralized Logging Backend (`functions/src/index.ts`)**: The `logError` Cloud Function:
     *   Validates and sanitizes payloads (redacting sensitive fields like tokens, coordinates, etc.).
     *   Writes structured logs to **Google Cloud Logging**.
-    *   Persists logs into Firestore for easy auditing and debugging.
-3.  **Global Handlers**: Automatically captures `window.onerror`, `unhandledrejection`, and React-level crashes via `ErrorBoundary`.
+    *   Persists logs into Firestore (`errorLogs`) for auditing and debugging.
+3.  **Global & React Crash Capture**: Automatically captures React render crashes via `ErrorBoundary` (`getDerivedStateFromError` / `componentDidCatch`), `window` `error` events, and `unhandledrejection` events.
 4.  **Google Cloud Monitoring**: Real-time alerts based on log patterns and severity levels.
 
 ### Implementation Details
 
-*   **Deduplication**: Repeated errors within the same session are handled to avoid spam.
-*   **Privacy**: Payloads are sanitized to remove PII and credentials before storage.
+*   **Deduplication**: Identical errors within a 60-second session window are suppressed to avoid log spam and quota waste.
+*   **Breadcrumbs**: Up to 20 navigation and action breadcrumbs are kept in memory and attached to `ERROR` and `CRITICAL` crash reports.
+*   **Privacy**: Payloads are sanitized to remove PII and credentials before storage, and Performance Monitoring obeys the user's Cookie & Consent Preferences.
 *   **Severity Mapping**:
     *   `INFO`, `WARNING`: Standard operational logs.
     *   `ERROR`: Issues that hinder user experience but are recoverable.

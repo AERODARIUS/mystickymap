@@ -1,36 +1,74 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { logger } from '../services/logger';
 import { isExternalExtensionError } from '../lib/externalErrors';
 
-export const ErrorBoundary = ({ children }: { children: React.ReactNode }) => {
-  const [hasError, setHasError] = useState(false);
-  const [errorInfo, setErrorInfo] = useState<string | null>(null);
+interface ErrorBoundaryProps {
+  children: React.ReactNode;
+}
 
-  useEffect(() => {
-    const handleError = (event: ErrorEvent) => {
-      if (isExternalExtensionError(event.error ?? event.message, event.filename)) {
-        event.preventDefault();
-        return;
-      }
+interface ErrorBoundaryState {
+  hasError: boolean;
+  errorInfo: string | null;
+  isClearing: boolean;
+}
 
-      setHasError(true);
-      setErrorInfo(event.message);
-      
-      logger.critical('Uncaught window error in ErrorBoundary', event.error || event.message, {
-        filename: event.filename,
-        lineno: event.lineno,
-        colno: event.colno
-      });
+export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = {
+      hasError: false,
+      errorInfo: null,
+      isClearing: false,
     };
-    
-    window.addEventListener('error', handleError);
-    return () => window.removeEventListener('error', handleError);
-  }, []);
+  }
 
-  const [isClearing, setIsClearing] = useState(false);
+  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
+    if (isExternalExtensionError(error)) {
+      return {};
+    }
+    return {
+      hasError: true,
+      errorInfo: error.message || 'Unexpected application error',
+    };
+  }
 
-  const handleClearCacheAndReload = async () => {
-    setIsClearing(true);
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    if (isExternalExtensionError(error)) {
+      return;
+    }
+    logger.critical('Uncaught React render error in ErrorBoundary', error, {
+      componentStack: info.componentStack,
+    });
+  }
+
+  componentDidMount() {
+    window.addEventListener('error', this.handleWindowError);
+  }
+
+  componentWillUnmount() {
+    window.removeEventListener('error', this.handleWindowError);
+  }
+
+  private handleWindowError = (event: ErrorEvent) => {
+    if (isExternalExtensionError(event.error ?? event.message, event.filename)) {
+      event.preventDefault();
+      return;
+    }
+
+    this.setState({
+      hasError: true,
+      errorInfo: event.message || 'Unexpected window error',
+    });
+
+    logger.critical('Uncaught window error in ErrorBoundary', event.error || event.message, {
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    });
+  };
+
+  private handleClearCacheAndReload = async () => {
+    this.setState({ isClearing: true });
     try {
       if ('serviceWorker' in navigator) {
         const registrations = await navigator.serviceWorker.getRegistrations();
@@ -52,76 +90,81 @@ export const ErrorBoundary = ({ children }: { children: React.ReactNode }) => {
     }
   };
 
-  if (hasError) {
-    const isMapsAuth = errorInfo?.includes('AuthFailure') || errorInfo?.includes('APIProvider.apiKey');
+  render() {
+    const { hasError, errorInfo, isClearing } = this.state;
 
-    if (isMapsAuth) {
+    if (hasError) {
+      const isMapsAuth =
+        errorInfo?.includes('AuthFailure') || errorInfo?.includes('APIProvider.apiKey');
+
+      if (isMapsAuth) {
+        return (
+          <div className="flex items-center justify-center min-h-screen bg-stone-900 p-6">
+            <div className="max-w-md w-full bg-stone-800 text-stone-100 p-8 rounded-2xl shadow-2xl border border-stone-700">
+              <div className="w-12 h-12 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center mb-4 text-2xl">
+                🗺️
+              </div>
+              <h2 className="text-xl font-bold text-white mb-2">Google Maps Auth Issue</h2>
+              <p className="text-stone-300 text-sm mb-4 leading-relaxed">
+                If the map works in incognito mode but fails in regular mode, this is typically caused by a stale Service Worker cache or a browser extension (such as an ad-blocker) blocking Google Maps requests.
+              </p>
+
+              <div className="bg-stone-900/80 p-3.5 rounded-xl border border-stone-700/60 mb-5 text-xs text-stone-300 space-y-2">
+                <p className="font-semibold text-amber-300">Quick Fixes:</p>
+                <ul className="list-disc list-inside space-y-1 text-stone-400">
+                  <li>Click <strong className="text-white">Clear Cache & Reload</strong> below to flush outdated PWA caches.</li>
+                  <li>Pause any ad-blocker or privacy extension for <code className="bg-stone-800 px-1 py-0.5 rounded text-amber-200">spotheon.app</code>.</li>
+                  <li>Verify your Google Cloud API key allows <code className="bg-stone-800 px-1 py-0.5 rounded text-amber-200">https://spotheon.app/*</code> in HTTP referrers.</li>
+                </ul>
+              </div>
+
+              {errorInfo && (
+                <pre className="bg-black/40 p-3 rounded-lg text-[11px] text-stone-400 overflow-auto max-h-24 mb-5 border border-stone-800">
+                  {errorInfo}
+                </pre>
+              )}
+
+              <div className="space-y-2.5">
+                <button
+                  onClick={this.handleClearCacheAndReload}
+                  disabled={isClearing}
+                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white rounded-xl font-semibold transition-colors shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {isClearing ? 'Clearing cache...' : 'Clear Cache & Reload'}
+                </button>
+                <button
+                  onClick={() => window.location.reload()}
+                  className="w-full py-2.5 bg-stone-700 hover:bg-stone-600 text-stone-200 rounded-xl font-medium text-sm transition-colors cursor-pointer"
+                >
+                  Normal Reload
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       return (
-        <div className="flex items-center justify-center min-h-screen bg-stone-900 p-6">
-          <div className="max-w-md w-full bg-stone-800 text-stone-100 p-8 rounded-2xl shadow-2xl border border-stone-700">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center mb-4 text-2xl">
-              🗺️
-            </div>
-            <h2 className="text-xl font-bold text-white mb-2">Google Maps Auth Issue</h2>
-            <p className="text-stone-300 text-sm mb-4 leading-relaxed">
-              If the map works in incognito mode but fails in regular mode, this is typically caused by a stale Service Worker cache or a browser extension (such as an ad-blocker) blocking Google Maps requests.
-            </p>
-
-            <div className="bg-stone-900/80 p-3.5 rounded-xl border border-stone-700/60 mb-5 text-xs text-stone-300 space-y-2">
-              <p className="font-semibold text-amber-300">Quick Fixes:</p>
-              <ul className="list-disc list-inside space-y-1 text-stone-400">
-                <li>Click <strong className="text-white">Clear Cache & Reload</strong> below to flush outdated PWA caches.</li>
-                <li>Pause any ad-blocker or privacy extension for <code className="bg-stone-800 px-1 py-0.5 rounded text-amber-200">spotheon.app</code>.</li>
-                <li>Verify your Google Cloud API key allows <code className="bg-stone-800 px-1 py-0.5 rounded text-amber-200">https://spotheon.app/*</code> in HTTP referrers.</li>
-              </ul>
-            </div>
-
+        <div className="flex items-center justify-center min-h-screen bg-red-50 p-6">
+          <div className="max-w-md bg-white p-8 rounded-2xl shadow-lg border border-red-100">
+            <h2 className="text-xl font-bold text-red-600 mb-4">Something went wrong</h2>
+            <p className="text-stone-600 mb-4">An error occurred in the application. Please try refreshing.</p>
             {errorInfo && (
-              <pre className="bg-black/40 p-3 rounded-lg text-[11px] text-stone-400 overflow-auto max-h-24 mb-5 border border-stone-800">
+              <pre className="bg-stone-100 p-4 rounded-lg text-xs overflow-auto max-h-40">
                 {errorInfo}
               </pre>
             )}
-
-            <div className="space-y-2.5">
-              <button 
-                onClick={handleClearCacheAndReload}
-                disabled={isClearing}
-                className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white rounded-xl font-semibold transition-colors shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {isClearing ? 'Clearing cache...' : 'Clear Cache & Reload'}
-              </button>
-              <button 
-                onClick={() => window.location.reload()}
-                className="w-full py-2.5 bg-stone-700 hover:bg-stone-600 text-stone-200 rounded-xl font-medium text-sm transition-colors cursor-pointer"
-              >
-                Normal Reload
-              </button>
-            </div>
+            <button
+              onClick={() => window.location.reload()}
+              className="mt-6 w-full py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 transition-colors"
+            >
+              Reload App
+            </button>
           </div>
         </div>
       );
     }
 
-    return (
-      <div className="flex items-center justify-center min-h-screen bg-red-50 p-6">
-        <div className="max-w-md bg-white p-8 rounded-2xl shadow-lg border border-red-100">
-          <h2 className="text-xl font-bold text-red-600 mb-4">Something went wrong</h2>
-          <p className="text-stone-600 mb-4">An error occurred in the application. Please try refreshing.</p>
-          {errorInfo && (
-            <pre className="bg-stone-100 p-4 rounded-lg text-xs overflow-auto max-h-40">
-              {errorInfo}
-            </pre>
-          )}
-          <button 
-            onClick={() => window.location.reload()}
-            className="mt-6 w-full py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 transition-colors"
-          >
-            Reload App
-          </button>
-        </div>
-      </div>
-    );
+    return <>{this.props.children}</>;
   }
-
-  return <>{children}</>;
-};
+}
