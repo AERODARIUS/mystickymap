@@ -5,7 +5,18 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 const resources = {
   en: {
     translation: {
-      release: { title: "What’s new in Spotheon", done: "Got it" },
+      release: {
+        title: "What’s new in Spotheon",
+        done: "Got it",
+        empty: "There are no new announcements right now."
+      },
+      help: {
+        button: "Help",
+        menu_label: "Help menu",
+        replay_tour: "Replay walkthrough",
+        whats_new: "What’s new",
+        contact_us: "Contact us"
+      },
       contact: {
         title: "Contact",
         close: "Close contact form",
@@ -267,7 +278,18 @@ const resources = {
   },
   es: {
     translation: {
-      release: { title: "Novedades de Spotheon", done: "Entendido" },
+      release: {
+        title: "Novedades de Spotheon",
+        done: "Entendido",
+        empty: "No hay novedades en este momento."
+      },
+      help: {
+        button: "Ayuda",
+        menu_label: "Menú de ayuda",
+        replay_tour: "Volver a ver el recorrido",
+        whats_new: "Novedades",
+        contact_us: "Contáctanos"
+      },
       contact: {
         title: "Contacto",
         close: "Cerrar formulario de contacto",
@@ -529,7 +551,18 @@ const resources = {
   },
   pt: {
     translation: {
-      release: { title: "Novidades do Spotheon", done: "Entendi" },
+      release: {
+        title: "Novidades do Spotheon",
+        done: "Entendi",
+        empty: "Não há novidades no momento."
+      },
+      help: {
+        button: "Ajuda",
+        menu_label: "Menu de ajuda",
+        replay_tour: "Rever o tutorial",
+        whats_new: "Novidades",
+        contact_us: "Fale conosco"
+      },
       contact: {
         title: "Contato",
         close: "Fechar formulário de contato",
@@ -778,7 +811,18 @@ const resources = {
   },
   fr: {
     translation: {
-      release: { title: "Les nouveautés de Spotheon", done: "Compris" },
+      release: {
+        title: "Les nouveautés de Spotheon",
+        done: "Compris",
+        empty: "Il n’y a aucune nouveauté pour le moment."
+      },
+      help: {
+        button: "Aide",
+        menu_label: "Menu d’aide",
+        replay_tour: "Revoir la visite guidée",
+        whats_new: "Nouveautés",
+        contact_us: "Nous contacter"
+      },
       contact: {
         title: "Contact",
         close: "Fermer le formulaire de contact",

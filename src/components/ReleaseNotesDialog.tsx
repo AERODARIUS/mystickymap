@@ -1,63 +1,132 @@
-import { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { release } from '../release';
+import { ResolvedReleaseAnnouncement, getAnnouncementChanges } from '../release';
 
-const RELEASE_STORAGE_KEY = 'spotheon_seen_release';
-
-function shouldShowReleaseNotes(returningVisitor: boolean) {
-  for (const storageName of ['localStorage', 'sessionStorage'] as const) {
-    try {
-      const storage = window[storageName];
-      const previousVersion = Number(storage.getItem(RELEASE_STORAGE_KEY));
-      if (previousVersion >= release.version) return false;
-
-      storage.setItem(RELEASE_STORAGE_KEY, String(release.version));
-      return previousVersion > 0 || returningVisitor;
-    } catch {
-      // Use session storage when the browser restricts persistent storage.
-    }
-  }
-
-  return false;
+interface ReleaseNotesDialogProps {
+  isOpen: boolean;
+  resolvedAnnouncement: ResolvedReleaseAnnouncement;
+  onClose: () => void;
+  restoreFocusTo?: HTMLElement | null;
 }
 
-export function ReleaseNotesDialog({ returningVisitor }: { returningVisitor: boolean }) {
+export function ReleaseNotesDialog({
+  isOpen,
+  resolvedAnnouncement,
+  onClose,
+  restoreFocusTo,
+}: ReleaseNotesDialogProps) {
   const { t, i18n } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const doneButtonRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  const checked = useRef(false);
-  const language = i18n.resolvedLanguage?.split('-')[0] as keyof typeof release.changes | undefined;
-  const changes = language ? release.changes[language] ?? release.changes.en : release.changes.en;
+  const prevOpenRef = useRef(false);
+
+  const activeLanguage = i18n.resolvedLanguage || i18n.language;
+  const changes =
+    resolvedAnnouncement.status === 'active'
+      ? getAnnouncementChanges(resolvedAnnouncement.announcement, activeLanguage)
+      : null;
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else {
+      dialog.setAttribute('open', '');
+    }
+
+    doneButtonRef.current?.focus({ preventScroll: true });
+    prevOpenRef.current = true;
+
+    return () => {
+      if (typeof dialog.close === 'function') {
+        if (dialog.open) {
+          dialog.close();
+        }
+      } else {
+        dialog.removeAttribute('open');
+      }
+    };
+  }, [isOpen]);
 
   useEffect(() => {
+    if (prevOpenRef.current && !isOpen) {
+      prevOpenRef.current = false;
+      if (restoreFocusTo && restoreFocusTo.isConnected) {
+        window.requestAnimationFrame(() => {
+          if (restoreFocusTo.isConnected) {
+            restoreFocusTo.focus({ preventScroll: true });
+          }
+        });
+      }
+    }
+  }, [isOpen, restoreFocusTo]);
+
+  if (!isOpen) return null;
+
+  const handleClose = () => {
     const dialog = dialogRef.current;
-    if (!dialog || typeof dialog.showModal !== 'function') return;
-
-    const showWhenVisible = () => {
-      if (checked.current || document.visibilityState !== 'visible') return;
-
-      checked.current = true;
-      if (shouldShowReleaseNotes(returningVisitor)) dialog.showModal();
-    };
-
-    showWhenVisible();
-    document.addEventListener('visibilitychange', showWhenVisible);
-    return () => document.removeEventListener('visibilitychange', showWhenVisible);
-  }, [returningVisitor]);
+    if (dialog) {
+      if (typeof dialog.close === 'function' && dialog.open) {
+        dialog.close();
+      } else {
+        dialog.removeAttribute('open');
+      }
+    }
+    onClose();
+  };
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
+      aria-modal="true"
+      onCancel={(event) => {
+        event.preventDefault();
+        handleClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          handleClose();
+        }
+      }}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-auto overscroll-contain rounded-3xl border border-teal-100 bg-white p-6 text-stone-900 shadow-2xl backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-stone-900/60"
     >
-      <h1 id={titleId} className="text-xl font-black text-[#081e2b]">{t('release.title')}</h1>
-      <ul className="my-4 list-disc space-y-2 ps-5 text-sm leading-relaxed text-stone-700 marker:text-teal-700">
-        {changes.map((change) => <li key={change}>{change}</li>)}
-      </ul>
-      <form method="dialog">
+      <h1 id={titleId} className="text-xl font-black text-[#081e2b]">
+        {t('release.title')}
+      </h1>
+      {changes ? (
+        <ul className="my-4 list-disc space-y-2 ps-5 text-sm leading-relaxed text-stone-700 marker:text-teal-700">
+          {changes.map((change, idx) => (
+            <li key={`${idx}-${change}`}>{change}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="my-4 text-sm leading-relaxed text-stone-600">
+          {t('release.empty', 'There are no new announcements right now.')}
+        </p>
+      )}
+      <form
+        method="dialog"
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleClose();
+        }}
+      >
         <button
+          ref={doneButtonRef}
+          type="submit"
           autoFocus
+          onClick={(event) => {
+            event.preventDefault();
+            handleClose();
+          }}
           className="min-h-11 w-full rounded-xl bg-[#081e2b] px-4 text-sm font-bold text-white hover:bg-[#0e2a38] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
         >
           {t('release.done')}

@@ -26,13 +26,14 @@ import { ReportModal } from './components/ReportModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import { ConsentBanner } from './components/ConsentBanner';
 import { ContactArea } from './components/ContactArea';
+import { ReleaseNotesDialog } from './components/ReleaseNotesDialog';
 import { WelcomeTour } from './components/WelcomeTour';
 import { GroupFilterProvider, useGroupFilter } from './context/GroupFilterContext';
 
 // Hooks & Utils
 import { useNotes } from './hooks/useNotes';
 import { useAdmin } from './hooks/useAdmin';
-import { useFeatureFlags } from './hooks/useFeatureFlags';
+import * as FeatureFlagsModule from './hooks/useFeatureFlags';
 import { useLocation } from './hooks/useLocation';
 import {
   ContentFormat,
@@ -55,6 +56,14 @@ import {
 import { copyTextToClipboard } from './lib/clipboard';
 import { AppView, buildViewUrl, getPathForView, getViewFromPath } from './lib/viewRouting';
 import { getStoredConsent } from './lib/consent';
+import {
+  detectReturningGuestAtBoot,
+  getIdentityScopeKey,
+  readIdentityUiState,
+  setSeenReleaseVersionForIdentity,
+  setTourDismissedForIdentity,
+} from './lib/identityUiState';
+import { BUNDLED_RELEASE_ANNOUNCEMENT, ResolvedReleaseAnnouncement } from './release';
 
 const metaEnv = (import.meta as unknown as { env?: Record<string, string> })?.env;
 const API_KEY =
@@ -69,7 +78,6 @@ const MAP_ID = resolveMapId(
     metaEnv?.GOOGLE_MAPS_MAP_ID
 );
 const hasValidKey = Boolean(API_KEY) && API_KEY !== 'YOUR_API_KEY' && API_KEY !== 'undefined' && API_KEY !== '';
-const WELCOME_TOUR_STORAGE_KEY = 'spotheon_welcome_tour_dismissed';
 
 interface AppShellProps {
   user: User | null;
@@ -79,7 +87,22 @@ interface AppShellProps {
   refreshNotes: () => void;
 }
 
-export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellProps) {
+const useFeatureFlags = FeatureFlagsModule.useFeatureFlags;
+const FeatureFlagsBoundary: React.FC<{ children: React.ReactNode }> =
+  Object.prototype.hasOwnProperty.call(FeatureFlagsModule, 'FeatureFlagsProvider') &&
+  typeof (FeatureFlagsModule as { FeatureFlagsProvider?: unknown }).FeatureFlagsProvider === 'function'
+    ? (FeatureFlagsModule as { FeatureFlagsProvider: React.FC<{ children: React.ReactNode }> }).FeatureFlagsProvider
+    : ({ children }) => <>{children}</>;
+
+export function AppShell(props: AppShellProps) {
+  return (
+    <FeatureFlagsBoundary>
+      <AppShellInner {...props} />
+    </FeatureFlagsBoundary>
+  );
+}
+
+function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellProps) {
   const [view, setViewState] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
       return getViewFromPath(window.location.pathname);
@@ -115,37 +138,183 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
   const [commentNote, setCommentNote] = useState<Note | null>(null);
   const [reportingNote, setReportingNote] = useState<Note | null>(null);
   const [reportingComment, setReportingComment] = useState<Comment | null>(null);
-  const [showAdminHub, setShowAdminHub] = useState(false);
+  const currentUid = user?.uid ?? null;
+  const identityKey = getIdentityScopeKey(currentUid);
+  const [isReturningGuestAtBoot] = useState(() => detectReturningGuestAtBoot());
+
+  const [showAdminHubState, setShowAdminHubState] = useState<{ ownerKey: string; open: boolean }>({
+    ownerKey: identityKey,
+    open: false,
+  });
   const [isCookieConsentOpen, setIsCookieConsentOpen] = useState(false);
   const [hasDecidedConsent, setHasDecidedConsent] = useState(() => getStoredConsent() !== null);
-  const [isTourDismissed, setIsTourDismissed] = useState(() => {
-    try {
-      return window.localStorage.getItem(WELCOME_TOUR_STORAGE_KEY) === 'true';
-    } catch {
-      return false;
-    }
+
+  const [identityUiState, setIdentityUiState] = useState(() => readIdentityUiState(currentUid));
+  const currentIdentityUiState =
+    identityUiState.scopeKey === identityKey
+      ? identityUiState
+      : readIdentityUiState(currentUid);
+
+  const [releaseDialogState, setReleaseDialogState] = useState<{
+    ownerKey: string;
+    open: boolean;
+    restoreFocusTo: HTMLElement | null;
+  }>({ ownerKey: identityKey, open: false, restoreFocusTo: null });
+
+  const [contactDialogState, setContactDialogState] = useState<{
+    ownerKey: string;
+    open: boolean;
+    restoreFocusTo: HTMLElement | null;
+  }>({ ownerKey: identityKey, open: false, restoreFocusTo: null });
+
+  const [manualTourState, setManualTourState] = useState<{
+    ownerKey: string;
+    open: boolean;
+    pendingMapMount: boolean;
+    nonce: number;
+  }>({ ownerKey: identityKey, open: false, pendingMapMount: false, nonce: 0 });
+
+  const [helpMenuOpenState, setHelpMenuOpenState] = useState<{ ownerKey: string; open: boolean }>({
+    ownerKey: identityKey,
+    open: false,
   });
+
   const [loginError, setLoginError] = useState<string | null>(null);
   const hasHandledUrlNote = useRef(false);
+  const [isResolvingUrlNote, setIsResolvingUrlNote] = useState(() =>
+    typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('noteId'))
+  );
   const appContentRef = useRef<HTMLDivElement>(null);
-
-  const showWelcomeTour = isAuthReady && hasDecidedConsent && !isTourDismissed && view === 'map' && typeof window !== 'undefined' &&
-    !new URLSearchParams(window.location.search).get('noteId') && !isCookieConsentOpen &&
-    !isCreating && !editingNote && !qrCodeNoteId && !commentNote &&
-    !reportingNote && !reportingComment && !showAdminHub;
-
-  const handleDismissTour = () => {
-    setIsTourDismissed(true);
-    try {
-      window.localStorage.setItem(WELCOME_TOUR_STORAGE_KEY, 'true');
-    } catch {
-      // Keep the tour dismissed in this session when storage is unavailable.
-    }
-  };
+  const prevIdentityKeyRef = useRef(identityKey);
 
   // Hooks
-  const { flags } = useFeatureFlags();
-  const { isAdmin } = useAdmin(user);
+  const { flags, releaseAnnouncement, loading: flagsLoading } = useFeatureFlags();
+  const adminResult = useAdmin(user) as {
+    isAdmin: boolean;
+    loading?: boolean;
+    roleStatus?: 'guest' | 'loading' | 'resolved' | 'error';
+  };
+  const isAdmin = Boolean(adminResult.isAdmin);
+  const isRoleLoading = Boolean(adminResult.loading);
+  const roleStatus = adminResult.roleStatus ?? (isRoleLoading ? 'loading' : user ? 'resolved' : 'guest');
+  const isConfirmedNonAdmin =
+    isAuthReady && (!user || (!isRoleLoading && roleStatus === 'resolved' && !isAdmin));
+
+  const resolvedAnnouncement: ResolvedReleaseAnnouncement = releaseAnnouncement ?? {
+    status: 'active',
+    announcement: BUNDLED_RELEASE_ANNOUNCEMENT,
+    source: 'bundled',
+  };
+
+  const showAdminHub = showAdminHubState.ownerKey === identityKey && showAdminHubState.open;
+  const isReleaseDialogOpen =
+    isConfirmedNonAdmin && releaseDialogState.ownerKey === identityKey && releaseDialogState.open;
+  const isContactOpen =
+    isConfirmedNonAdmin &&
+    !isCreating &&
+    !editingNote &&
+    contactDialogState.ownerKey === identityKey &&
+    contactDialogState.open;
+  const isManualTourOpen =
+    isConfirmedNonAdmin &&
+    !isCreating &&
+    !editingNote &&
+    manualTourState.ownerKey === identityKey &&
+    manualTourState.open;
+  const isPendingManualTour =
+    isConfirmedNonAdmin &&
+    !isCreating &&
+    !editingNote &&
+    manualTourState.ownerKey === identityKey &&
+    manualTourState.pendingMapMount;
+  const isHelpMenuOpen =
+    isConfirmedNonAdmin &&
+    !isCreating &&
+    !editingNote &&
+    helpMenuOpenState.ownerKey === identityKey &&
+    helpMenuOpenState.open;
+
+  const hasUrlNoteParam =
+    typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('noteId'));
+
+  const hasBlockingInteraction = Boolean(
+    isCreating ||
+    editingNote ||
+    qrCodeNoteId ||
+    commentNote ||
+    isResolvingUrlNote ||
+    reportingNote ||
+    reportingComment ||
+    showAdminHub ||
+    isContactOpen ||
+    isCookieConsentOpen ||
+    !hasDecidedConsent ||
+    isHelpMenuOpen
+  );
+
+  const shouldAutoShowTour =
+    isConfirmedNonAdmin &&
+    !currentIdentityUiState.tourDismissed &&
+    view === 'map' &&
+    !hasUrlNoteParam &&
+    !hasBlockingInteraction &&
+    !isReleaseDialogOpen &&
+    !isManualTourOpen &&
+    !isPendingManualTour;
+
+  const showWelcomeTour = isManualTourOpen || shouldAutoShowTour;
+
+  // Reset per-identity transient dialogs, drafts, and note flows on every auth identity change
+  useEffect(() => {
+    if (prevIdentityKeyRef.current === identityKey) return;
+    prevIdentityKeyRef.current = identityKey;
+
+    const timer = window.setTimeout(() => {
+      setShowAdminHubState({ ownerKey: identityKey, open: false });
+      setReleaseDialogState({ ownerKey: identityKey, open: false, restoreFocusTo: null });
+      setContactDialogState({ ownerKey: identityKey, open: false, restoreFocusTo: null });
+      setManualTourState((prev) => ({
+        ownerKey: identityKey,
+        open: false,
+        pendingMapMount: false,
+        nonce: prev.nonce,
+      }));
+      setHelpMenuOpenState({ ownerKey: identityKey, open: false });
+      setIsCreating(false);
+      setEditingNote(null);
+      setOriginalLocation(null);
+      setCandidateLocation(null);
+      setPlacementStep('editing_content');
+      setDraftContent('');
+      setDraftContentFormat('markdown');
+      setDraftHasExpiration(false);
+      setDraftExpirationDate('');
+      setDraftGroup('');
+      setSelectedNote(null);
+      setQrCodeNoteId(null);
+      setCommentNote(null);
+      setReportingNote(null);
+      setReportingComment(null);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [identityKey]);
+
+  const handleDismissTour = useCallback(() => {
+    setTourDismissedForIdentity(currentUid);
+    setIdentityUiState((prev) => ({
+      scopeKey: identityKey,
+      tourDismissed: true,
+      seenReleaseVersion: prev.scopeKey === identityKey ? prev.seenReleaseVersion : currentIdentityUiState.seenReleaseVersion,
+    }));
+    setManualTourState((prev) => ({
+      ownerKey: identityKey,
+      open: false,
+      pendingMapMount: false,
+      nonce: prev.nonce,
+    }));
+  }, [currentUid, identityKey, currentIdentityUiState.seenReleaseVersion]);
+
   const { availableGroups, filterNotes } = useGroupFilter();
 
   const filteredMapNotes = useMemo(() => filterNotes(notes), [filterNotes, notes]);
@@ -441,7 +610,10 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
       if (targetNote) {
         hasHandledUrlNote.current = true;
         setTimeout(() => {
-          if (!isCancelled) setCommentNote(targetNote);
+          if (!isCancelled) {
+            setCommentNote(targetNote);
+            setIsResolvingUrlNote(false);
+          }
         }, 0);
       } else {
         // Even if we have other notes, this one isn't in the list
@@ -465,13 +637,21 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
               if (canUserAccessNote(fetchedNote, user?.uid, Date.now(), isAdmin)) {
                 hasHandledUrlNote.current = true;
                 setTimeout(() => {
-                  if (!isCancelled) setCommentNote(fetchedNote);
+                  if (!isCancelled) {
+                    setCommentNote(fetchedNote);
+                    setIsResolvingUrlNote(false);
+                  }
                 }, 0);
+                return;
               }
             }
           } catch {
             // Silently fail if not found, chunk load fails, or no permission
             console.debug("Note from URL not accessible:", noteIdFromUrl);
+          } finally {
+            if (!isCancelled) {
+              setIsResolvingUrlNote(false);
+            }
           }
         })();
       }
@@ -481,6 +661,203 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
       isCancelled = true;
     };
   }, [notes, myNotes, isAuthReady, user?.uid, isAdmin]);
+
+  // Wait for map tour targets to mount when replaying walkthrough from a non-map view
+  useEffect(() => {
+    if (!isPendingManualTour || view !== 'map') return;
+
+    let cancelled = false;
+    let rafId = 0;
+
+    const tryStartTour = () => {
+      if (cancelled) return;
+      const app = appContentRef.current;
+      const hasTargets = Boolean(
+        app?.querySelector('[data-tour-target="views"]') &&
+        app?.querySelector('[data-tour-target="location"]') &&
+        app?.querySelector('[data-tour-target="groups"]')
+      );
+
+      if (hasTargets) {
+        setManualTourState((prev) => ({
+          ownerKey: identityKey,
+          open: true,
+          pendingMapMount: false,
+          nonce: prev.nonce,
+        }));
+      } else {
+        rafId = window.requestAnimationFrame(tryStartTour);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tryStartTour);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [isPendingManualTour, view, identityKey]);
+
+  // Coordinate automatic release announcement display (after walkthrough, role check, visibility, and blocking UI)
+  const activeAnnouncement =
+    resolvedAnnouncement.status === 'active' ? resolvedAnnouncement.announcement : null;
+  const activeAnnouncementVersion = activeAnnouncement?.version ?? 0;
+  const isGuestFirstVisit =
+    !user && !isReturningGuestAtBoot && currentIdentityUiState.seenReleaseVersion === 0;
+  const isEligibleForAutoRelease = Boolean(
+    isConfirmedNonAdmin &&
+    !flagsLoading &&
+    activeAnnouncement &&
+    currentIdentityUiState.seenReleaseVersion < activeAnnouncementVersion &&
+    !showWelcomeTour &&
+    !isPendingManualTour &&
+    !isReleaseDialogOpen &&
+    !hasBlockingInteraction
+  );
+
+  useEffect(() => {
+    if (!isEligibleForAutoRelease || !activeAnnouncement) return;
+
+    let cancelled = false;
+    let rafId = 0;
+
+    const scheduleOrBaseline = () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+
+      // Cancel any previously queued frame if visibility toggled rapidly
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+
+      // Run in requestAnimationFrame so any just-closed WelcomeTour releases focus first
+      rafId = window.requestAnimationFrame(() => {
+        if (cancelled || document.visibilityState !== 'visible') return;
+
+        // Re-check latest identity state so StrictMode/rapid updates remain strictly once-per-version
+        const latestState = readIdentityUiState(currentUid);
+        if (latestState.seenReleaseVersion >= activeAnnouncementVersion) return;
+
+        if (isGuestFirstVisit) {
+          // Preserve first-visit onboarding priority for genuinely new guests while baselining future versions
+          setSeenReleaseVersionForIdentity(null, activeAnnouncementVersion);
+          setIdentityUiState((prev) => ({
+            scopeKey: identityKey,
+            tourDismissed: prev.scopeKey === identityKey ? prev.tourDismissed : latestState.tourDismissed,
+            seenReleaseVersion: activeAnnouncementVersion,
+          }));
+          return;
+        }
+
+        const previousFocus =
+          typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+
+        setSeenReleaseVersionForIdentity(currentUid, activeAnnouncementVersion);
+        setIdentityUiState((prev) => ({
+          scopeKey: identityKey,
+          tourDismissed: prev.scopeKey === identityKey ? prev.tourDismissed : latestState.tourDismissed,
+          seenReleaseVersion: activeAnnouncementVersion,
+        }));
+        setReleaseDialogState({
+          ownerKey: identityKey,
+          open: true,
+          restoreFocusTo: previousFocus,
+        });
+      });
+    };
+
+    scheduleOrBaseline();
+    document.addEventListener('visibilitychange', scheduleOrBaseline);
+    return () => {
+      cancelled = true;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+      document.removeEventListener('visibilitychange', scheduleOrBaseline);
+    };
+  }, [
+    isEligibleForAutoRelease,
+    activeAnnouncement,
+    activeAnnouncementVersion,
+    isGuestFirstVisit,
+    currentUid,
+    identityKey,
+  ]);
+
+  const handleReplayTourFromHelp = useCallback(() => {
+    if (!isConfirmedNonAdmin || isCreating || editingNote) return;
+    setReleaseDialogState({ ownerKey: identityKey, open: false, restoreFocusTo: null });
+    setContactDialogState({ ownerKey: identityKey, open: false, restoreFocusTo: null });
+
+    if (view !== 'map') {
+      setManualTourState((prev) => ({
+        ownerKey: identityKey,
+        open: false,
+        pendingMapMount: true,
+        nonce: prev.nonce + 1,
+      }));
+      updateView('map');
+    } else {
+      setManualTourState((prev) => ({
+        ownerKey: identityKey,
+        open: true,
+        pendingMapMount: false,
+        nonce: prev.nonce + 1,
+      }));
+    }
+  }, [isConfirmedNonAdmin, isCreating, editingNote, identityKey, view, updateView]);
+
+  const handleOpenReleaseNotesFromHelp = useCallback(
+    (triggerEl?: HTMLElement | null) => {
+      if (!isConfirmedNonAdmin || isCreating || editingNote) return;
+
+      if (
+        activeAnnouncement &&
+        currentIdentityUiState.seenReleaseVersion < activeAnnouncement.version
+      ) {
+        setSeenReleaseVersionForIdentity(currentUid, activeAnnouncement.version);
+        setIdentityUiState((prev) => ({
+          scopeKey: identityKey,
+          tourDismissed: prev.scopeKey === identityKey ? prev.tourDismissed : currentIdentityUiState.tourDismissed,
+          seenReleaseVersion: activeAnnouncement.version,
+        }));
+      }
+
+      setReleaseDialogState({
+        ownerKey: identityKey,
+        open: true,
+        restoreFocusTo: triggerEl ?? null,
+      });
+    },
+    [
+      isConfirmedNonAdmin,
+      isCreating,
+      editingNote,
+      activeAnnouncement,
+      currentIdentityUiState,
+      currentUid,
+      identityKey,
+    ]
+  );
+
+  const handleOpenContactFromHelp = useCallback(
+    (triggerEl?: HTMLElement | null) => {
+      if (!isConfirmedNonAdmin || isCreating || editingNote) return;
+      setContactDialogState({
+        ownerKey: identityKey,
+        open: true,
+        restoreFocusTo: triggerEl ?? null,
+      });
+    },
+    [isConfirmedNonAdmin, isCreating, editingNote, identityKey]
+  );
+
+  const handleHelpMenuOpenChange = useCallback(
+    (open: boolean) => {
+      setHelpMenuOpenState({ ownerKey: identityKey, open });
+    },
+    [identityKey]
+  );
 
   const handleLogin = async () => {
     setLoginError(null);
@@ -508,7 +885,6 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
     try {
       logAnalyticsEvent('logout');
       await auth.signOut();
-      window.location.reload();
     } catch (error) {
       console.error("Logout failed:", error);
     }
@@ -658,13 +1034,17 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
           handleLogout={handleLogout}
           heading={heading}
           isAdmin={isAdmin && flags.enableAdminHub}
+          showHelpMenu={isConfirmedNonAdmin && !isCreating && !editingNote}
           onOpenAdmin={() => {
             logAnalyticsEvent('admin_view');
-            setShowAdminHub(true);
+            setShowAdminHubState({ ownerKey: identityKey, open: true });
           }}
           onOpenCookieConsent={() => setIsCookieConsentOpen(true)}
+          onReplayTour={handleReplayTourFromHelp}
+          onOpenReleaseNotes={handleOpenReleaseNotesFromHelp}
+          onOpenContact={handleOpenContactFromHelp}
+          onHelpMenuOpenChange={handleHelpMenuOpenChange}
         />
-        {!isCreating && !editingNote && <ContactArea />}
 
         {/* Login Error Toast */}
         {loginError && (
@@ -711,10 +1091,10 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
       {showAdminHub && (
         <AdminDashboard
           user={user}
-          onClose={() => setShowAdminHub(false)}
+          onClose={() => setShowAdminHubState({ ownerKey: identityKey, open: false })}
           onFocusNote={(note) => {
             handleFocusNote(note);
-            setShowAdminHub(false);
+            setShowAdminHubState({ ownerKey: identityKey, open: false });
           }}
         />
       )}
@@ -726,8 +1106,30 @@ export function AppShell({ user, isAuthReady, notes, myNotes, refreshNotes }: Ap
         onCloseManual={() => setIsCookieConsentOpen(false)} 
         onDecision={() => setHasDecidedConsent(true)}
       />
+      {isConfirmedNonAdmin && !isCreating && !editingNote && (
+        <ContactArea
+          key={identityKey}
+          isOpen={isContactOpen}
+          onClose={() =>
+            setContactDialogState((prev) => ({ ...prev, ownerKey: identityKey, open: false }))
+          }
+          restoreFocusTo={contactDialogState.restoreFocusTo}
+        />
+      )}
+      {isConfirmedNonAdmin && (
+        <ReleaseNotesDialog
+          key={`${identityKey}-release`}
+          isOpen={isReleaseDialogOpen}
+          resolvedAnnouncement={resolvedAnnouncement}
+          onClose={() =>
+            setReleaseDialogState((prev) => ({ ...prev, ownerKey: identityKey, open: false }))
+          }
+          restoreFocusTo={releaseDialogState.restoreFocusTo}
+        />
+      )}
       {showWelcomeTour && (
         <WelcomeTour
+          key={`${identityKey}-${manualTourState.nonce}`}
           appContentRef={appContentRef}
           isSignedIn={Boolean(user)}
           onDismiss={handleDismissTour}

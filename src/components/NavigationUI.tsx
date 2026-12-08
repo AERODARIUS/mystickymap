@@ -1,7 +1,7 @@
-import React, { Suspense, lazy, useState, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useMemo, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Settings, Cookie } from 'lucide-react';
+import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Settings, Cookie, CircleHelp, Sparkles, Mail } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { useTranslation } from 'react-i18next';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
@@ -50,8 +50,13 @@ interface NavigationUIProps {
   handleLogout: () => void;
   heading: number | null;
   isAdmin?: boolean;
+  showHelpMenu?: boolean;
   onOpenAdmin?: () => void;
   onOpenCookieConsent?: () => void;
+  onReplayTour?: () => void;
+  onOpenReleaseNotes?: (triggerEl?: HTMLElement | null) => void;
+  onOpenContact?: (triggerEl?: HTMLElement | null) => void;
+  onHelpMenuOpenChange?: (isOpen: boolean) => void;
 }
 
 export const NavigationUI = ({
@@ -91,13 +96,29 @@ export const NavigationUI = ({
   handleLogout,
   heading,
   isAdmin,
+  showHelpMenu,
   onOpenAdmin,
-  onOpenCookieConsent
+  onOpenCookieConsent,
+  onReplayTour,
+  onOpenReleaseNotes,
+  onOpenContact,
+  onHelpMenuOpenChange,
 }: NavigationUIProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
   const isSmallScreen = useIsSmallScreen();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const identityKey = user?.uid ?? 'guest';
+  const canShowHelpMenu = showHelpMenu ?? !isAdmin;
+  const [helpMenuState, setHelpMenuState] = useState<{ ownerKey: string; open: boolean }>({
+    ownerKey: identityKey,
+    open: false,
+  });
+  const isHelpMenuOpen = canShowHelpMenu && helpMenuState.ownerKey === identityKey && helpMenuState.open;
+  const helpMenuContainerRef = useRef<HTMLDivElement>(null);
+  const helpButtonRef = useRef<HTMLButtonElement>(null);
+  const focusFirstItemRafRef = useRef<number | null>(null);
+  const helpMenuId = useId();
   const [showLocationDeniedPrompt, setShowLocationDeniedPrompt] = useState(false);
   const [isLoginPromptHidden, setIsLoginPromptHidden] = useState(() => {
     try {
@@ -106,6 +127,81 @@ export const NavigationUI = ({
       return false;
     }
   });
+
+  const cancelPendingMenuFocus = () => {
+    if (focusFirstItemRafRef.current !== null) {
+      window.cancelAnimationFrame(focusFirstItemRafRef.current);
+      focusFirstItemRafRef.current = null;
+    }
+  };
+
+  const setHelpMenuOpen = (open: boolean) => {
+    if (!open) cancelPendingMenuFocus();
+    setHelpMenuState({ ownerKey: identityKey, open });
+  };
+
+  useEffect(() => {
+    onHelpMenuOpenChange?.(isHelpMenuOpen);
+  }, [isHelpMenuOpen, onHelpMenuOpenChange]);
+
+  useEffect(() => {
+    return () => cancelPendingMenuFocus();
+  }, []);
+
+  useEffect(() => {
+    if (!isHelpMenuOpen) return;
+
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (target && helpMenuContainerRef.current && !helpMenuContainerRef.current.contains(target)) {
+        cancelPendingMenuFocus();
+        setHelpMenuState({ ownerKey: identityKey, open: false });
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelPendingMenuFocus();
+        setHelpMenuState({ ownerKey: identityKey, open: false });
+        helpButtonRef.current?.focus({ preventScroll: true });
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isHelpMenuOpen, identityKey]);
+
+  const handleHelpMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    );
+    if (items.length === 0) return;
+
+    const activeIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const next = items[(activeIndex + 1) % items.length];
+      next?.focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const prev = items[(activeIndex - 1 + items.length) % items.length];
+      prev?.focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0]?.focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  };
 
   const handleHideLoginPrompt = () => {
     setIsLoginPromptHidden(true);
@@ -280,13 +376,112 @@ export const NavigationUI = ({
         <div className="flex gap-2 pointer-events-auto">
           {isAdmin && (
             <button 
+              type="button"
               onClick={onOpenAdmin}
-              className="p-3 bg-stone-900 text-white rounded-2xl shadow-lg border border-stone-800 hover:bg-stone-800 transition-all"
+              className="p-3 bg-stone-900 text-white rounded-2xl shadow-lg border border-stone-800 hover:bg-stone-800 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
               aria-label="Admin Panel"
               title="Admin Panel"
             >
               <Settings className="w-5 h-5" aria-hidden="true" />
             </button>
+          )}
+          {canShowHelpMenu && (
+            <div ref={helpMenuContainerRef} className="relative">
+              <button
+                ref={helpButtonRef}
+                type="button"
+                id={`${helpMenuId}-trigger`}
+                data-testid="help-menu-trigger"
+                aria-label={t('help.button', 'Help')}
+                title={t('help.button', 'Help')}
+                aria-haspopup="menu"
+                aria-expanded={isHelpMenuOpen}
+                aria-controls={isHelpMenuOpen ? helpMenuId : undefined}
+                onClick={(event) => {
+                  const nextOpen = !isHelpMenuOpen;
+                  setIsMenuOpen(false);
+                  setHelpMenuOpen(nextOpen);
+                  if (nextOpen && event.detail === 0) {
+                    cancelPendingMenuFocus();
+                    focusFirstItemRafRef.current = window.requestAnimationFrame(() => {
+                      focusFirstItemRafRef.current = null;
+                      helpMenuContainerRef.current
+                        ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+                        ?.focus();
+                    });
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowDown' && !isHelpMenuOpen) {
+                    event.preventDefault();
+                    setIsMenuOpen(false);
+                    setHelpMenuOpen(true);
+                    cancelPendingMenuFocus();
+                    focusFirstItemRafRef.current = window.requestAnimationFrame(() => {
+                      focusFirstItemRafRef.current = null;
+                      helpMenuContainerRef.current
+                        ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+                        ?.focus();
+                    });
+                  }
+                }}
+                className="p-3 bg-white text-stone-600 rounded-2xl shadow-lg border border-stone-100 hover:bg-stone-50 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+              >
+                <CircleHelp className="w-5 h-5" aria-hidden="true" />
+              </button>
+
+              <AnimatePresence>
+                {isHelpMenuOpen && (
+                  <motion.div
+                    id={helpMenuId}
+                    role="menu"
+                    aria-label={t('help.menu_label', 'Help menu')}
+                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                    onKeyDown={handleHelpMenuKeyDown}
+                    className="absolute top-full right-0 mt-2 w-56 max-w-[calc(100vw-3rem)] bg-white rounded-2xl shadow-2xl border border-stone-100 overflow-hidden z-50 py-1"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHelpMenuOpen(false);
+                        onReplayTour?.();
+                      }}
+                      className="w-full px-4 py-3 flex items-center gap-3 hover:bg-[#f0fdfa] focus-visible:bg-[#f0fdfa] focus-visible:outline-none transition-colors text-stone-700 text-left"
+                    >
+                      <Compass className="w-4 h-4 text-[#0d9488] shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-bold">{t('help.replay_tour', 'Replay walkthrough')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHelpMenuOpen(false);
+                        onOpenReleaseNotes?.(helpButtonRef.current);
+                      }}
+                      className="w-full px-4 py-3 flex items-center gap-3 hover:bg-[#f0fdfa] focus-visible:bg-[#f0fdfa] focus-visible:outline-none transition-colors text-stone-700 text-left"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#0d9488] shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-bold">{t('help.whats_new', 'What’s new')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHelpMenuOpen(false);
+                        onOpenContact?.(helpButtonRef.current);
+                      }}
+                      className="w-full px-4 py-3 flex items-center gap-3 hover:bg-[#f0fdfa] focus-visible:bg-[#f0fdfa] focus-visible:outline-none transition-colors text-stone-700 text-left"
+                    >
+                      <Mail className="w-4 h-4 text-[#0d9488] shrink-0" aria-hidden="true" />
+                      <span className="text-xs font-bold">{t('help.contact_us', 'Contact us')}</span>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           )}
           {user ? (
             <button 
