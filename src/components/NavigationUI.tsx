@@ -9,7 +9,7 @@ import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
 import { ContentFormat, Note, NotePrivacy } from '../types';
 import { AppView } from '../lib/viewRouting';
 import { Logo } from './Logo';
-import { GroupFilter } from './GroupFilter';
+import { NoteFiltersControl } from './NearbyFiltersSheet';
 
 const NoteCreator = lazy(() => import('./NoteCreator').then((m) => ({ default: m.NoteCreator })));
 
@@ -231,6 +231,7 @@ export const NavigationUI = ({
   }, [t, flags.enableARView, flags.enableQRScanner]);
 
   const isEditingNoteContent = Boolean((isCreating || editingNote) && placementStep === 'editing_content');
+  const canShowMapFilters = view === 'map' && !isCreating && !editingNote;
 
   const noteCreatorContent = (
     <motion.div
@@ -368,9 +369,7 @@ export const NavigationUI = ({
             {isTrackingLocation ? <Locate className="w-5 h-5" /> : <LocateOff className="w-5 h-5" />}
           </button>
 
-          {view === 'map' && !isCreating && !editingNote && (
-            <GroupFilter variant="map" />
-          )}
+          {canShowMapFilters && <NoteFiltersControl variant="map" user={user} />}
         </div>
 
         <div className="flex gap-2 pointer-events-auto">

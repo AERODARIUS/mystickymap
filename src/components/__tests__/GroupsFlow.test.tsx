@@ -4,12 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Timestamp, deleteField } from 'firebase/firestore';
 import { GroupCombobox } from '../GroupCombobox';
-import { GroupFilter } from '../GroupFilter';
+import { NavigationUI } from '../NavigationUI';
 import { NoteCreator } from '../NoteCreator';
 import { MapMarkers } from '../MapMarkers';
 import { AnchorView } from '../AnchorView';
 import { GroupFilterProvider, useGroupFilter } from '../../context/GroupFilterContext';
 import { GROUP_FILTER_STORAGE_KEY } from '../../lib/groups';
+import { applyNearbyNoteFilters, NOTE_FILTERS_STORAGE_KEY } from '../../lib/noteFilters';
 import type { Note } from '../../types';
 
 // --- Controlled Firebase & Map Mocks ---
@@ -108,6 +109,7 @@ vi.mock('react-i18next', () => ({
         'anchor.away': 'away',
         'anchor.no_notes': 'No notes found in this area...',
         'anchor.no_my_notes': "You haven't created any notes yet.",
+        'anchor.audio_message': 'Audio Message',
         'qr.view.you': 'You',
         'groups.validation_too_long': 'Group name must be 60 characters or fewer.',
         'groups.validation_invalid_chars': 'Group name cannot contain line breaks or control characters.',
@@ -325,19 +327,55 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
     selectedNote,
     setSelectedNote,
   }) => {
-    const { filterNotes } = useGroupFilter();
-    const mapNotes = React.useMemo(() => filterNotes(notes), [filterNotes, notes]);
+    const { filterNotes, sharedFilters } = useGroupFilter();
+    const mapNotes = React.useMemo(() => {
+      const groupFiltered = filterNotes(notes);
+      return applyNearbyNoteFilters(groupFiltered, { ...sharedFilters, searchTerm: '' });
+    }, [filterNotes, notes, sharedFilters]);
 
     React.useEffect(() => {
-      if (selectedNote && filterNotes([selectedNote]).length === 0) {
+      if (
+        selectedNote &&
+        (filterNotes([selectedNote]).length === 0 ||
+          applyNearbyNoteFilters([selectedNote], { ...sharedFilters, searchTerm: '' }).length === 0)
+      ) {
         setSelectedNote(null);
       }
-    }, [filterNotes, selectedNote, setSelectedNote]);
+    }, [filterNotes, selectedNote, setSelectedNote, sharedFilters]);
 
     return (
       <div>
         <div data-testid="map-toolbar">
-          <GroupFilter variant="map" />
+          <NavigationUI
+            user={null}
+            view="map"
+            isTrackingLocation={false}
+            isPermissionDenied={false}
+            isCreating={false}
+            editingNote={null}
+            placementStep="editing_content"
+            draftLocation={null}
+            draftColor="#0d9488"
+            draftEmoji="📍"
+            draftContent=""
+            draftContentFormat="plain"
+            draftLanguage="en-US"
+            draftPrivacy="public"
+            setView={vi.fn()}
+            setIsTrackingLocation={vi.fn()}
+            onStartCreate={vi.fn()}
+            onCancelNoteFlow={vi.fn()}
+            setDraftColor={vi.fn()}
+            setDraftEmoji={vi.fn()}
+            setDraftContent={vi.fn()}
+            setDraftContentFormat={vi.fn()}
+            setDraftLanguage={vi.fn()}
+            setDraftPrivacy={vi.fn()}
+            onProceedToPlacement={vi.fn()}
+            handleLogin={vi.fn()}
+            handleLogout={vi.fn()}
+            heading={null}
+          />
         </div>
         <div data-testid="map-section">
           <MapMarkers
@@ -450,10 +488,15 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
     expect(within(screen.getByTestId('anchor-section')).getByText('Lost keys at plaza')).toBeInTheDocument();
     expect(screen.getByTestId('anchor-note-group-n-events')).toHaveTextContent('Events');
 
-    // Open Map GroupFilter and uncheck "Events" -> InfoWindow closes and Events note disappears from both Map and AnchorView
-    fireEvent.click(screen.getByTestId('map-group-filter-button'));
-    const dialog = screen.getByTestId('group-filter-popover');
-    const eventsCheckbox = within(dialog).getByLabelText(/Events/);
+    // Standalone Group Filter buttons are replaced by unified Filter Notes buttons
+    expect(screen.queryByTestId('nearby-group-filter-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('map-group-filter-button')).not.toBeInTheDocument();
+
+    // Open Map Filter Notes dialog and uncheck "Events" -> InfoWindow closes and Events note disappears from both Map and AnchorView
+    fireEvent.click(screen.getByTestId('map-filters-button'));
+    const dialog = screen.getByTestId('nearby-filters-dialog');
+    const groupsSection = within(dialog).getByTestId('filters-groups-section');
+    const eventsCheckbox = within(groupsSection).getByLabelText(/Events/);
     fireEvent.click(eventsCheckbox);
 
     expect(screen.queryByTestId('info-window')).not.toBeInTheDocument();
@@ -464,25 +507,28 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
     expect(within(screen.getByTestId('anchor-section')).queryByText('Jazz festival')).not.toBeInTheDocument();
     expect(within(screen.getByTestId('anchor-section')).getByText('Frontend role')).toBeInTheDocument();
     expect(within(screen.getByTestId('anchor-section')).getByText('Lost keys at plaza')).toBeInTheDocument();
+    expect(screen.getByTestId('map-filters-badge')).toHaveTextContent('1');
+    expect(screen.getByTestId('nearby-extra-filters-badge')).toHaveTextContent('1');
 
-    // Map camera was never reset/panned by group filter change
+    // Map camera was never reset/panned by filter change
     expect(mockPanTo).not.toHaveBeenCalled();
     expect(mockSetZoom).not.toHaveBeenCalled();
 
     // Clear all -> 0 notes in both views and filtered empty state in AnchorView
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear all' }));
+    fireEvent.click(within(groupsSection).getByRole('button', { name: 'Clear all' }));
     expect(screen.queryAllByTestId('advanced-marker')).toHaveLength(0);
+    expect(within(dialog).getByTestId('nearby-filters-apply-button')).toHaveTextContent('Show 0 notes');
     expect(within(screen.getByTestId('anchor-section')).getByText('No notes match the selected groups')).toBeInTheDocument();
 
     // Select only Ungrouped -> shows only ungrouped note
-    fireEvent.click(within(dialog).getByLabelText(/Ungrouped/));
+    fireEvent.click(within(groupsSection).getByLabelText(/Ungrouped/));
     expect(screen.queryByTestId('marker-single-n-events')).not.toBeInTheDocument();
     expect(screen.queryByTestId('marker-single-n-jobs')).not.toBeInTheDocument();
     expect(screen.getByTestId('marker-single-n-ungrouped')).toBeInTheDocument();
 
     // Select Events only -> persists to localStorage and survives unmount/remount
-    fireEvent.click(within(dialog).getByLabelText(/Ungrouped/));
-    fireEvent.click(within(dialog).getByLabelText(/Events/));
+    fireEvent.click(within(groupsSection).getByLabelText(/Ungrouped/));
+    fireEvent.click(within(groupsSection).getByLabelText(/Events/));
     const stored = window.localStorage.getItem(GROUP_FILTER_STORAGE_KEY);
     expect(stored).toContain('"events"');
 
@@ -493,16 +539,106 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
     expect(screen.queryByTestId('marker-single-n-jobs')).not.toBeInTheDocument();
     expect(screen.queryByTestId('marker-single-n-ungrouped')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('map-group-filter-button'));
-    expect(within(screen.getByTestId('group-filter-popover')).getByText('Not in current view')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('map-filters-button'));
+    expect(within(screen.getByTestId('nearby-filters-dialog')).getByText('Not in current view')).toBeInTheDocument();
 
     // Reset restores unrestricted default and auto-includes newly discovered groups
-    fireEvent.click(within(screen.getByTestId('group-filter-popover')).getAllByRole('button', { name: 'Reset' })[0]);
+    fireEvent.click(within(screen.getByTestId('filters-groups-section')).getByRole('button', { name: 'Reset' }));
     expect(screen.getByTestId('marker-single-n-jobs')).toBeInTheDocument();
     expect(screen.getByTestId('marker-single-n-ungrouped')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add Tourism Note' }));
     expect(screen.getByTestId('marker-single-n-new-group')).toBeInTheDocument();
+  });
+
+  it('synchronizes note type, date, and formatting filters from Map View to AnchorView and back, and resets both with Reset all', () => {
+    const audioSpanish = makeNote('n-audio', {
+      type: 'audio',
+      content: 'Street song',
+      language: 'es-ES',
+      group: 'Events',
+      color: '#3b82f6',
+      location: { lat: -34.9011, lng: -56.1645 },
+    });
+    const textRich = makeNote('n-rich', {
+      type: 'text',
+      content: '**Bold meetup**',
+      contentFormat: 'markdown',
+      language: 'en-US',
+      group: 'Tourism',
+      color: '#10b981',
+      location: { lat: -34.9055, lng: -56.1645 },
+    });
+
+    render(<SharedViewsHarness initialNotes={[audioSpanish, textRich]} />);
+
+    // Open Filter notes from Map View and select Note type: Audio + exclude Group: Tourism
+    fireEvent.click(screen.getByTestId('map-filters-button'));
+    const dialog = screen.getByTestId('nearby-filters-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Audio' }));
+    fireEvent.click(within(within(dialog).getByTestId('filters-groups-section')).getByLabelText(/Tourism/));
+    expect(within(dialog).getByTestId('nearby-filters-apply-button')).toHaveTextContent('Show 1 note');
+    fireEvent.click(within(dialog).getByTestId('nearby-filters-apply-button'));
+
+    // Both MapMarkers and AnchorView reflect the exact same filters
+    expect(screen.getByTestId('marker-single-n-audio')).toBeInTheDocument();
+    expect(screen.queryByTestId('marker-single-n-rich')).not.toBeInTheDocument();
+    expect(screen.getByTestId('map-filters-badge')).toHaveTextContent('2');
+    expect(screen.getByTestId('nearby-extra-filters-badge')).toHaveTextContent('2');
+    expect(within(screen.getByTestId('anchor-section')).getByText('Audio Message')).toBeInTheDocument();
+    expect(within(screen.getByTestId('anchor-section')).queryByText('Bold meetup')).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(NOTE_FILTERS_STORAGE_KEY)).toContain('"audio"');
+
+    // Dismiss Note type chip in AnchorView -> MapMarkers updates too
+    const strip = screen.getByTestId('nearby-active-filters-strip');
+    fireEvent.click(within(strip).getByRole('button', { name: /Note type: Audio/i }));
+    expect(screen.getByTestId('map-filters-badge')).toHaveTextContent('1');
+    expect(screen.getByTestId('marker-single-n-audio')).toBeInTheDocument();
+    expect(screen.queryByTestId('marker-single-n-rich')).not.toBeInTheDocument(); // still filtered by Events group
+
+    // Open Filter notes from AnchorView and click Reset all -> clears both group and field filters across both views
+    fireEvent.click(screen.getByTestId('nearby-more-filters-button'));
+    fireEvent.click(within(screen.getByTestId('nearby-filters-dialog')).getByRole('button', { name: 'Reset all' }));
+    fireEvent.click(within(screen.getByTestId('nearby-filters-dialog')).getByTestId('nearby-filters-apply-button'));
+
+    expect(screen.getByTestId('marker-single-n-audio')).toBeInTheDocument();
+    expect(screen.getByTestId('marker-single-n-rich')).toBeInTheDocument();
+    expect(screen.queryByTestId('map-filters-badge')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nearby-extra-filters-badge')).not.toBeInTheDocument();
+  });
+
+  it('exposes identical filter options in Map View and Nearby Notes even when notes are outside the 1km radius', () => {
+    const closeNote = makeNote('n-close', {
+      content: 'Close note',
+      language: 'en-US',
+      color: '#0d9488',
+      emoji: '📍',
+      location: { lat: -34.9011, lng: -56.1645 },
+    });
+    const farNote = makeNote('n-far', {
+      content: 'Far note',
+      language: 'fr-FR',
+      color: '#8b5cf6',
+      emoji: '🥐',
+      location: { lat: -34.8, lng: -56.1645 }, // > 10km away
+    });
+
+    render(<SharedViewsHarness initialNotes={[closeNote, farNote]} />);
+
+    // Open Map View filter dialog and capture options
+    fireEvent.click(screen.getByTestId('map-filters-button'));
+    const mapDialog = screen.getByTestId('nearby-filters-dialog');
+    expect(within(mapDialog).getByRole('button', { name: /Français/i })).toBeInTheDocument();
+    expect(within(mapDialog).getByRole('button', { name: /Violet/i })).toBeInTheDocument();
+    expect(within(mapDialog).getByRole('button', { name: /🥐/ })).toBeInTheDocument();
+    fireEvent.click(within(mapDialog).getByTestId('nearby-filters-apply-button'));
+
+    // Open Nearby Notes filter dialog -> must render the exact same options from discoveryFacets
+    fireEvent.click(screen.getByTestId('nearby-more-filters-button'));
+    const nearbyDialog = screen.getByTestId('nearby-filters-dialog');
+    expect(within(nearbyDialog).getByRole('button', { name: /Français/i })).toBeInTheDocument();
+    expect(within(nearbyDialog).getByRole('button', { name: /Violet/i })).toBeInTheDocument();
+    expect(within(nearbyDialog).getByRole('button', { name: /🥐/ })).toBeInTheDocument();
   });
 
   it('recalculates clusters when group filters exclude notes from a cluster', () => {
@@ -518,8 +654,10 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
     expect(clusterMarker).toHaveTextContent('2');
 
     // Excluding Job opportunities unclusters Events into a single marker
-    fireEvent.click(screen.getByTestId('map-group-filter-button'));
-    fireEvent.click(within(screen.getByTestId('group-filter-popover')).getByLabelText(/Job opportunities/));
+    fireEvent.click(screen.getByTestId('map-filters-button'));
+    fireEvent.click(
+      within(within(screen.getByTestId('nearby-filters-dialog')).getByTestId('filters-groups-section')).getByLabelText(/Job opportunities/)
+    );
 
     expect(screen.queryByRole('button', { name: /Cluster of 2 notes/i })).not.toBeInTheDocument();
     expect(screen.getByTestId('marker-single-cl-1')).toBeInTheDocument();
@@ -562,7 +700,7 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
     expect(within(dialog).getByTestId('cluster-note-group-c2')).toHaveTextContent('Events');
   });
 
-  it('renders GroupFilter as a full-screen portaled modal on small screens (< 640px) and switches back to popover on resize', () => {
+  it('renders Filter notes sheet cleanly on small screens (< 640px) and adapts to desktop (>= 640px) on resize', () => {
     const originalMatchMedia = window.matchMedia;
     let isSmall = true;
     const changeListeners = new Set<(event: MediaQueryListEvent) => void>();
@@ -596,35 +734,63 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
         makeNote('m2', { group: 'Empleos' }),
       ];
 
-      const { container } = render(
+      render(
         <GroupFilterProvider notes={notes} myNotes={[]}>
-          <GroupFilter variant="map" />
+          <NavigationUI
+            user={null}
+            view="map"
+            isTrackingLocation={false}
+            isPermissionDenied={false}
+            isCreating={false}
+            editingNote={null}
+            placementStep="editing_content"
+            draftLocation={null}
+            draftColor="#0d9488"
+            draftEmoji="📍"
+            draftContent=""
+            draftContentFormat="plain"
+            draftLanguage="en-US"
+            draftPrivacy="public"
+            setView={vi.fn()}
+            setIsTrackingLocation={vi.fn()}
+            onStartCreate={vi.fn()}
+            onCancelNoteFlow={vi.fn()}
+            setDraftColor={vi.fn()}
+            setDraftEmoji={vi.fn()}
+            setDraftContent={vi.fn()}
+            setDraftContentFormat={vi.fn()}
+            setDraftLanguage={vi.fn()}
+            setDraftPrivacy={vi.fn()}
+            onProceedToPlacement={vi.fn()}
+            handleLogin={vi.fn()}
+            handleLogout={vi.fn()}
+            heading={null}
+          />
         </GroupFilterProvider>
       );
 
-      fireEvent.click(screen.getByTestId('map-group-filter-button'));
+      fireEvent.click(screen.getByTestId('map-filters-button'));
 
-      const dialog = screen.getByTestId('group-filter-popover');
+      const dialog = screen.getByTestId('nearby-filters-dialog');
       expect(dialog).toHaveAttribute('aria-modal', 'true');
-      expect(dialog).toHaveClass('fixed', 'inset-0', 'z-[90]', 'h-[100dvh]', 'w-full');
-      expect(dialog.parentElement).toBe(document.body);
-      expect(container.contains(dialog)).toBe(false);
+      expect(dialog).toHaveClass('rounded-t-3xl', 'max-h-[90dvh]');
+      expect(within(dialog).getByTestId('filters-groups-section')).toBeInTheDocument();
 
-      // Clicking inside the portaled modal (mousedown + click) keeps it open and toggles filter
+      // Clicking group inside the portaled sheet keeps it open and toggles filter
       const empleosOption = within(dialog).getByLabelText(/Empleos/);
-      fireEvent.mouseDown(empleosOption);
       fireEvent.click(empleosOption);
-      expect(screen.getByTestId('group-filter-popover')).toBeInTheDocument();
+      expect(screen.getByTestId('nearby-filters-dialog')).toBeInTheDocument();
+      expect(within(dialog).getByTestId('nearby-filters-apply-button')).toHaveTextContent('Show 1 note');
 
-      // Close button has 44x44 touch target and closes modal
+      // Close button has 44x44 touch target and closes sheet
       const closeBtn = within(dialog).getByRole('button', { name: 'Close' });
       expect(closeBtn).toHaveClass('min-w-[44px]', 'min-h-[44px]');
       fireEvent.click(closeBtn);
-      expect(screen.queryByTestId('group-filter-popover')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('nearby-filters-dialog')).not.toBeInTheDocument();
 
-      // Reopen and resize to desktop (>= 640px) -> switches to inline popover inside container
-      fireEvent.click(screen.getByTestId('map-group-filter-button'));
-      expect(screen.getByTestId('group-filter-popover')).toHaveClass('fixed', 'inset-0');
+      // Reopen and resize to desktop (>= 640px) -> adapts to centered desktop modal layout
+      fireEvent.click(screen.getByTestId('map-filters-button'));
+      expect(screen.getByTestId('nearby-filters-dialog')).toHaveClass('rounded-t-3xl');
 
       isSmall = false;
       act(() => {
@@ -633,10 +799,8 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
         }
       });
 
-      const desktopPopover = screen.getByTestId('group-filter-popover');
-      expect(desktopPopover).toHaveClass('absolute', 'left-0', 'w-72');
-      expect(desktopPopover).not.toHaveAttribute('aria-modal', 'true');
-      expect(container.contains(desktopPopover)).toBe(true);
+      const desktopDialog = screen.getByTestId('nearby-filters-dialog');
+      expect(desktopDialog).toHaveClass('sm:max-w-xl', 'rounded-3xl');
     } finally {
       Object.defineProperty(window, 'matchMedia', {
         configurable: true,

@@ -1,5 +1,6 @@
 import { ModerationState, Note, NotePrivacy, SUPPORTED_LANGUAGES } from '../types';
 import { isNoteExpired, parseCalendarDate } from './expiration';
+import { compareEmojiCatalogOrder, NO_EMOJI_FILTER_KEY } from './emojiCatalog';
 import { normalizeGroupName } from './groups';
 import { markdownToPlainText } from './richText';
 
@@ -17,7 +18,7 @@ export type EditedFilter = 'all' | 'edited' | 'unedited';
 export type NoteSortOption = 'nearest' | 'newest' | 'oldest' | 'updated';
 
 export const DEFAULT_NOTE_COLOR = '#10b981';
-export const NO_EMOJI_FILTER_KEY = '__none__';
+export { NO_EMOJI_FILTER_KEY };
 export const UNSPECIFIED_LANGUAGE_KEY = '__unspecified__';
 const EDITED_THRESHOLD_MS = 5000;
 
@@ -74,6 +75,8 @@ export interface NoteFilterFacets {
   moderationStates: FacetOption<ModerationState>[];
 }
 
+export const NOTE_FILTERS_STORAGE_KEY = 'spotheon_note_filters_v1';
+
 export function createDefaultNearbyFilters(tab: NearbyTab = 'nearby'): NearbyNoteFilters {
   return {
     searchTerm: '',
@@ -93,6 +96,110 @@ export function createDefaultNearbyFilters(tab: NearbyTab = 'nearby'): NearbyNot
     moderationStates: [],
     sortBy: tab === 'nearby' ? 'nearest' : 'newest',
   };
+}
+
+const VALID_PRIVACIES: ReadonlySet<NotePrivacy> = new Set(['public', 'unlisted', 'private']);
+const VALID_NOTE_TYPES: ReadonlySet<NoteTypeFilter> = new Set(['all', 'text', 'audio']);
+const VALID_CONTENT_FORMATS: ReadonlySet<ContentFormatFilter> = new Set(['all', 'markdown', 'plain']);
+const VALID_DATE_PRESETS: ReadonlySet<DateRangePreset> = new Set(['all', '24h', '7d', '30d', 'custom']);
+const VALID_EDITED_FILTERS: ReadonlySet<EditedFilter> = new Set(['all', 'edited', 'unedited']);
+const VALID_EXPIRATION_FILTERS: ReadonlySet<ExpirationStatusFilter> = new Set([
+  'all',
+  'active',
+  'expired',
+  'with_expiration',
+  'no_expiration',
+]);
+const VALID_MODERATION_STATES: ReadonlySet<ModerationState> = new Set([
+  'visible',
+  'pending_review',
+  'removed',
+]);
+const VALID_SORT_OPTIONS: ReadonlySet<NoteSortOption> = new Set([
+  'nearest',
+  'newest',
+  'oldest',
+  'updated',
+]);
+
+function sanitizeStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && item.trim() && !seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+export function loadSharedNoteFilters(
+  storage: Storage | undefined = typeof window !== 'undefined' ? window.localStorage : undefined
+): NearbyNoteFilters {
+  const defaults = createDefaultNearbyFilters('nearby');
+  if (!storage) return defaults;
+
+  try {
+    const raw = storage.getItem(NOTE_FILTERS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<NearbyNoteFilters> | null;
+    if (!parsed || typeof parsed !== 'object') return defaults;
+
+    return {
+      searchTerm: '',
+      onlyMine: Boolean(parsed.onlyMine),
+      authors: sanitizeStringList(parsed.authors),
+      privacies: sanitizeStringList(parsed.privacies).filter((p): p is NotePrivacy =>
+        VALID_PRIVACIES.has(p as NotePrivacy)
+      ),
+      languages: sanitizeStringList(parsed.languages),
+      noteType: VALID_NOTE_TYPES.has(parsed.noteType as NoteTypeFilter)
+        ? (parsed.noteType as NoteTypeFilter)
+        : 'all',
+      contentFormat: VALID_CONTENT_FORMATS.has(parsed.contentFormat as ContentFormatFilter)
+        ? (parsed.contentFormat as ContentFormatFilter)
+        : 'all',
+      colors: sanitizeStringList(parsed.colors),
+      emojis: sanitizeStringList(parsed.emojis),
+      datePreset: VALID_DATE_PRESETS.has(parsed.datePreset as DateRangePreset)
+        ? (parsed.datePreset as DateRangePreset)
+        : 'all',
+      dateFrom: typeof parsed.dateFrom === 'string' ? parsed.dateFrom : '',
+      dateTo: typeof parsed.dateTo === 'string' ? parsed.dateTo : '',
+      edited: VALID_EDITED_FILTERS.has(parsed.edited as EditedFilter)
+        ? (parsed.edited as EditedFilter)
+        : 'all',
+      expirationStatus: VALID_EXPIRATION_FILTERS.has(parsed.expirationStatus as ExpirationStatusFilter)
+        ? (parsed.expirationStatus as ExpirationStatusFilter)
+        : 'all',
+      moderationStates: sanitizeStringList(parsed.moderationStates).filter(
+        (m): m is ModerationState => VALID_MODERATION_STATES.has(m as ModerationState)
+      ),
+      sortBy: VALID_SORT_OPTIONS.has(parsed.sortBy as NoteSortOption)
+        ? (parsed.sortBy as NoteSortOption)
+        : 'nearest',
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveSharedNoteFilters(
+  filters: NearbyNoteFilters,
+  storage: Storage | undefined = typeof window !== 'undefined' ? window.localStorage : undefined
+): void {
+  if (!storage) return;
+  try {
+    const toPersist: NearbyNoteFilters = {
+      ...filters,
+      searchTerm: '',
+    };
+    storage.setItem(NOTE_FILTERS_STORAGE_KEY, JSON.stringify(toPersist));
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
 }
 
 export function toTimestampMillis(value: unknown): number | null {
@@ -264,7 +371,8 @@ export function extractNoteFilterFacets(
     .sort((a, b) => {
       if (a.value === NO_EMOJI_FILTER_KEY) return 1;
       if (b.value === NO_EMOJI_FILTER_KEY) return -1;
-      return b.count - a.count;
+      if (b.count !== a.count) return b.count - a.count;
+      return compareEmojiCatalogOrder(a.value, b.value);
     });
 
   const moderationOrder: ModerationState[] = ['visible', 'pending_review', 'removed'];

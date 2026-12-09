@@ -12,6 +12,16 @@ import {
   saveGroupFilterPreferences,
 } from '../lib/groups';
 
+import {
+  NearbyNoteFilters,
+  NoteFilterFacets,
+  countActiveExtraFilters,
+  createDefaultNearbyFilters,
+  extractNoteFilterFacets,
+  loadSharedNoteFilters,
+  saveSharedNoteFilters,
+} from '../lib/noteFilters';
+
 export interface GroupFilterEntry {
   key: string;
   label: string;
@@ -20,6 +30,8 @@ export interface GroupFilterEntry {
 }
 
 export interface GroupFilterContextValue {
+  notes: Note[];
+  discoveryFacets: NoteFilterFacets;
   availableGroups: string[];
   filterEntries: GroupFilterEntry[];
   preferences: GroupFilterPreferences;
@@ -35,9 +47,19 @@ export interface GroupFilterContextValue {
   resetFilters: () => void;
   filterNotes: <T extends Pick<Note, 'group'>>(items: ReadonlyArray<T>) => T[];
   ungroupedCount: number;
+  sharedFilters: NearbyNoteFilters;
+  setSharedFilters: React.Dispatch<React.SetStateAction<NearbyNoteFilters>>;
+  activeSharedFiltersCount: number;
+  resetSharedFilters: () => void;
+  resetAllFilters: () => void;
 }
 
+const DEFAULT_SHARED_FILTERS = createDefaultNearbyFilters('nearby');
+const EMPTY_FACETS: NoteFilterFacets = extractNoteFilterFacets([]);
+
 const fallbackContextValue: GroupFilterContextValue = {
+  notes: [],
+  discoveryFacets: EMPTY_FACETS,
   availableGroups: [],
   filterEntries: [],
   preferences: DEFAULT_GROUP_FILTER_PREFS,
@@ -53,6 +75,11 @@ const fallbackContextValue: GroupFilterContextValue = {
   resetFilters: () => {},
   filterNotes: <T extends Pick<Note, 'group'>>(items: ReadonlyArray<T>) => items as T[],
   ungroupedCount: 0,
+  sharedFilters: DEFAULT_SHARED_FILTERS,
+  setSharedFilters: () => {},
+  activeSharedFiltersCount: 0,
+  resetSharedFilters: () => {},
+  resetAllFilters: () => {},
 };
 
 const GroupFilterContext = createContext<GroupFilterContextValue>(fallbackContextValue);
@@ -72,11 +99,19 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
   const [preferences, setPreferences] = useState<GroupFilterPreferences>(() =>
     loadGroupFilterPreferences()
   );
+  const [sharedFilters, setSharedFilters] = useState<NearbyNoteFilters>(() =>
+    loadSharedNoteFilters()
+  );
 
   // Persist preference changes
   useEffect(() => {
     saveGroupFilterPreferences(preferences);
   }, [preferences]);
+
+  // Persist shared note filter changes
+  useEffect(() => {
+    saveSharedNoteFilters(sharedFilters);
+  }, [sharedFilters]);
 
   // Combine active discovery notes + viewer's own notes (deduped by id) BEFORE applying group filters
   const discoverySourceNotes = useMemo(() => {
@@ -275,14 +310,42 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
     });
   }, []);
 
+  const resetSharedFilters = useCallback(() => {
+    setSharedFilters(createDefaultNearbyFilters('nearby'));
+  }, []);
+
+  const resetAllFilters = useCallback(() => {
+    setPreferences({
+      mode: 'unrestricted',
+      selectedGroupKeys: [],
+      includeUngrouped: true,
+      groupLabels: {},
+    });
+    setSharedFilters(createDefaultNearbyFilters('nearby'));
+  }, []);
+
   const filterNotes = useCallback(
     <T extends Pick<Note, 'group'>>(items: ReadonlyArray<T>): T[] =>
       filterNotesByGroup(items, preferences),
     [preferences]
   );
 
+  const discoveryFacets = useMemo(
+    () => extractNoteFilterFacets(notes, undefined, i18n?.language),
+    [notes, i18n?.language]
+  );
+
+  const activeSharedFiltersCount = useMemo(
+    () =>
+      countActiveExtraFilters({ ...sharedFilters, searchTerm: '' }) +
+      (isFilterActive ? 1 : 0),
+    [sharedFilters, isFilterActive]
+  );
+
   const value = useMemo<GroupFilterContextValue>(
     () => ({
+      notes,
+      discoveryFacets,
       availableGroups,
       filterEntries,
       preferences,
@@ -298,8 +361,15 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
       resetFilters,
       filterNotes,
       ungroupedCount,
+      sharedFilters,
+      setSharedFilters,
+      activeSharedFiltersCount,
+      resetSharedFilters,
+      resetAllFilters,
     }),
     [
+      notes,
+      discoveryFacets,
       availableGroups,
       filterEntries,
       preferences,
@@ -314,6 +384,10 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
       resetFilters,
       filterNotes,
       ungroupedCount,
+      sharedFilters,
+      activeSharedFiltersCount,
+      resetSharedFilters,
+      resetAllFilters,
     ]
   );
 

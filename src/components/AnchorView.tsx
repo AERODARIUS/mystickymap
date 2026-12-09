@@ -19,7 +19,6 @@ import {
   AlertTriangle,
   Folder,
   RotateCcw,
-  SlidersHorizontal,
   ArrowUpDown,
   X,
 } from 'lucide-react';
@@ -45,8 +44,7 @@ import {
   UNSPECIFIED_LANGUAGE_KEY,
 } from '../lib/noteFilters';
 import { useGroupFilter } from '../context/GroupFilterContext';
-import { GroupFilter } from './GroupFilter';
-import { NearbyFiltersSheet } from './NearbyFiltersSheet';
+import { NoteFiltersControl } from './NearbyFiltersSheet';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { db, handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { doc, deleteDoc } from 'firebase/firestore';
@@ -87,15 +85,24 @@ export const AnchorView = ({
 }: AnchorViewProps) => {
   const { t, i18n } = useTranslation();
   const { flags } = useFeatureFlags();
-  const { filterNotes, isFilterActive, resetFilters: resetGroupFilters } = useGroupFilter();
+  const {
+    discoveryFacets,
+    filterNotes,
+    filterEntries,
+    isFilterActive,
+    includeUngrouped,
+    selectedGroupKeys,
+    resetFilters: resetGroupFilters,
+    sharedFilters,
+    setSharedFilters,
+    activeSharedFiltersCount,
+  } = useGroupFilter();
 
   const [activeTab, setActiveTab] = useState<NearbyTab>('nearby');
   const [radius, setRadius] = useState<number>(1000); // meters
-  const [filtersByTab, setFiltersByTab] = useState<Record<NearbyTab, NearbyNoteFilters>>(() => ({
-    nearby: createDefaultNearbyFilters('nearby'),
-    my_notes: createDefaultNearbyFilters('my_notes'),
-  }));
-  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [myNotesFilters, setMyNotesFilters] = useState<NearbyNoteFilters>(() =>
+    createDefaultNearbyFilters('my_notes')
+  );
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -118,19 +125,19 @@ export const AnchorView = ({
   };
 
   const effectiveTab: NearbyTab = user ? activeTab : 'nearby';
-  const currentFilters = filtersByTab[effectiveTab];
+  const currentFilters = effectiveTab === 'nearby' ? sharedFilters : myNotesFilters;
 
   const updateCurrentFilters = useCallback<
     React.Dispatch<React.SetStateAction<NearbyNoteFilters>>
   >(
     (updater) => {
-      setFiltersByTab((prev) => ({
-        ...prev,
-        [effectiveTab]:
-          typeof updater === 'function' ? updater(prev[effectiveTab]) : updater,
-      }));
+      if (effectiveTab === 'nearby') {
+        setSharedFilters(updater);
+      } else {
+        setMyNotesFilters(updater);
+      }
     },
-    [effectiveTab]
+    [effectiveTab, setSharedFilters]
   );
 
   const expiredMyNotesCount = useMemo(
@@ -138,11 +145,10 @@ export const AnchorView = ({
     [myNotes]
   );
 
-  // Base notes within tab (+ radius on nearby + group filter) before extra field filters
-  const scopeNotes = useMemo(() => {
+  // Base notes within tab (+ radius on nearby) before group & field filters
+  const preGroupScopeNotes = useMemo(() => {
     const source = effectiveTab === 'my_notes' ? myNotes : notes;
-    const groupFiltered = filterNotes(source);
-    const withDistance = groupFiltered.map((note) => ({
+    const withDistance = source.map((note) => ({
       ...note,
       distance: userLocation
         ? calculateDistance(
@@ -158,28 +164,37 @@ export const AnchorView = ({
       return withDistance.filter((n) => n.distance <= radius);
     }
     return withDistance;
-  }, [effectiveTab, myNotes, notes, filterNotes, userLocation, radius]);
+  }, [effectiveTab, myNotes, notes, userLocation, radius]);
 
-  // Facets computed from the current tab's notes (group-filtered & in-radius on nearby)
+  // Share the exact same discovery facets with Map View on Nearby tab; compute per-tab facets for My Notes
   const facets = useMemo(
-    () => extractNoteFilterFacets(scopeNotes, undefined, i18n?.language),
-    [scopeNotes, i18n?.language]
+    () =>
+      effectiveTab === 'my_notes'
+        ? extractNoteFilterFacets(preGroupScopeNotes, undefined, i18n?.language)
+        : discoveryFacets,
+    [effectiveTab, preGroupScopeNotes, i18n?.language, discoveryFacets]
   );
 
   const filteredNotes = useMemo(() => {
-    const matched = applyNearbyNoteFilters(scopeNotes, currentFilters, {
+    const groupFiltered = filterNotes(preGroupScopeNotes);
+    const matched = applyNearbyNoteFilters(groupFiltered, currentFilters, {
       viewerUid: user?.uid,
     });
     return sortNearbyNotes(matched, currentFilters.sortBy);
-  }, [scopeNotes, currentFilters, user?.uid]);
+  }, [preGroupScopeNotes, filterNotes, currentFilters, user?.uid]);
 
-  const activeExtraCount = useMemo(
+  const activeFieldFiltersCount = useMemo(
     () => countActiveExtraFilters(currentFilters),
     [currentFilters]
   );
 
+  const activeExtraCount =
+    effectiveTab === 'nearby'
+      ? activeSharedFiltersCount
+      : activeFieldFiltersCount + (isFilterActive ? 1 : 0);
+
   const hasSearch = currentFilters.searchTerm.trim().length > 0;
-  const hasAnyFilter = isFilterActive || activeExtraCount > 0 || hasSearch;
+  const hasAnyFilter = activeExtraCount > 0 || hasSearch;
 
   const resetExtraFilters = () => {
     updateCurrentFilters((prev) => ({
@@ -187,6 +202,9 @@ export const AnchorView = ({
       searchTerm: prev.searchTerm,
       sortBy: prev.sortBy,
     }));
+    if (isFilterActive) {
+      resetGroupFilters();
+    }
   };
 
   const resetAllFilters = () => {
@@ -198,6 +216,31 @@ export const AnchorView = ({
 
   const activeChips = useMemo<ActiveChipDescriptor[]>(() => {
     const chips: ActiveChipDescriptor[] = [];
+
+    if (isFilterActive) {
+      let groupLabel: string;
+      if (selectedGroupKeys.size === 0 && !includeUngrouped) {
+        groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.none_selected', 'None')}`;
+      } else if (selectedGroupKeys.size === 0 && includeUngrouped) {
+        groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.ungrouped', 'Ungrouped')}`;
+      } else if (selectedGroupKeys.size === 1 && !includeUngrouped) {
+        const [onlyKey] = Array.from(selectedGroupKeys);
+        const entry = filterEntries.find((item) => item.key === onlyKey);
+        groupLabel = `${t('groups.filter_button', 'Groups')}: ${entry?.label || onlyKey}`;
+      } else {
+        const count = selectedGroupKeys.size + (includeUngrouped ? 1 : 0);
+        groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.selected_count', {
+          count,
+          defaultValue: `${count} active`,
+        })}`;
+      }
+
+      chips.push({
+        key: 'groups',
+        label: groupLabel,
+        onClear: resetGroupFilters,
+      });
+    }
 
     if (currentFilters.onlyMine) {
       chips.push({
@@ -390,7 +433,17 @@ export const AnchorView = ({
     }
 
     return chips;
-  }, [currentFilters, facets.authors, t, updateCurrentFilters]);
+  }, [
+    currentFilters,
+    facets.authors,
+    filterEntries,
+    includeUngrouped,
+    isFilterActive,
+    resetGroupFilters,
+    selectedGroupKeys,
+    t,
+    updateCurrentFilters,
+  ]);
 
   return (
     <div className="h-full bg-stone-50 overflow-y-auto overscroll-y-contain touch-pan-y scrollbar-thin px-4 sm:px-6 pt-24 pb-32">
@@ -399,18 +452,6 @@ export const AnchorView = ({
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
         isLoading={isDeleting}
-      />
-      <NearbyFiltersSheet
-        isOpen={isFiltersOpen}
-        onClose={() => setIsFiltersOpen(false)}
-        filters={currentFilters}
-        onChange={updateCurrentFilters}
-        onResetExtra={resetExtraFilters}
-        facets={facets}
-        activeExtraCount={activeExtraCount}
-        resultCount={filteredNotes.length}
-        effectiveTab={effectiveTab}
-        isSignedIn={Boolean(user)}
       />
 
       <div className="max-w-3xl mx-auto space-y-6">
@@ -517,39 +558,21 @@ export const AnchorView = ({
               </div>
             )}
 
-            {/* Compact Action Toolbar: Groups + More Filters + Sort + Count */}
+            {/* Compact Action Toolbar: Filters + Sort + Count */}
             <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 flex-wrap">
-                <GroupFilter variant="inline" />
-
-                <button
-                  type="button"
-                  onClick={() => setIsFiltersOpen(true)}
-                  aria-haspopup="dialog"
-                  aria-expanded={isFiltersOpen}
-                  data-testid="nearby-more-filters-button"
-                  className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
-                    activeExtraCount > 0
-                      ? 'bg-[#081e2b] text-white border-[#0d9488]/50 hover:bg-[#0e2a38]'
-                      : 'bg-stone-100 text-stone-700 border-stone-200 hover:bg-stone-200/70'
-                  }`}
-                >
-                  <SlidersHorizontal
-                    className={`w-3.5 h-3.5 ${
-                      activeExtraCount > 0 ? 'text-[#00a88f]' : 'text-stone-500'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span>{t('filters.button', 'Filters')}</span>
-                  {activeExtraCount > 0 && (
-                    <span
-                      data-testid="nearby-extra-filters-badge"
-                      className="px-1.5 py-0.5 rounded-md bg-[#0d9488] text-white text-[10px] font-black leading-none tabular-nums"
-                    >
-                      {activeExtraCount}
-                    </span>
-                  )}
-                </button>
+                <NoteFiltersControl
+                  variant="inline"
+                  user={user}
+                  effectiveTab={effectiveTab}
+                  filters={effectiveTab === 'my_notes' ? myNotesFilters : undefined}
+                  onChange={effectiveTab === 'my_notes' ? setMyNotesFilters : undefined}
+                  onResetExtra={resetExtraFilters}
+                  facets={effectiveTab === 'my_notes' ? facets : undefined}
+                  activeExtraCount={effectiveTab === 'my_notes' ? activeExtraCount : undefined}
+                  resultCount={filteredNotes.length}
+                  scopedNotes={effectiveTab === 'my_notes' ? preGroupScopeNotes : undefined}
+                />
 
                 {/* Sort Select */}
                 <div className="relative flex items-center bg-stone-100 border border-stone-200 rounded-xl px-2.5 py-2 hover:bg-stone-200/60 transition-colors">
@@ -860,7 +883,7 @@ export const AnchorView = ({
               <div className="w-16 h-16 bg-stone-100 rounded-full flex items-center justify-center mx-auto">
                 <MapPin className="w-8 h-8 text-stone-300" />
               </div>
-              {isFilterActive && activeExtraCount === 0 && !hasSearch ? (
+              {isFilterActive && activeFieldFiltersCount === 0 && !hasSearch ? (
                 <div className="space-y-2 max-w-sm mx-auto">
                   <p className="text-stone-700 font-bold text-sm">
                     {t('groups.empty_filtered_title', 'No notes match the selected groups')}

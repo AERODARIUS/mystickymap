@@ -151,7 +151,7 @@ describe('AnchorView progressive multi-field filters and sorting', () => {
     // Filter by language Español, color Blue, emoji ☕, type Text
     fireEvent.click(within(dialog).getByRole('button', { name: /Español/i }));
     fireEvent.click(within(dialog).getByRole('button', { name: /Blue/i }));
-    fireEvent.click(within(dialog).getByRole('button', { name: '☕' }));
+    fireEvent.click(within(within(dialog).getByTestId('emoji-filter-list')).getByRole('button', { name: /☕/ }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Text' }));
 
     const applyBtn = within(dialog).getByTestId('nearby-filters-apply-button');
@@ -222,4 +222,118 @@ describe('AnchorView progressive multi-field filters and sorting', () => {
     expect(items[0]).toHaveTextContent('Public expired');
     expect(items[1]).toHaveTextContent('Private active');
   });
+
+  it('includes Groups filtering inside Filter notes sheet and dismisses active group chip', () => {
+    const notes: Note[] = [
+      makeNote('g1', { content: 'Farmers market', group: 'Events' }),
+      makeNote('g2', { content: 'City park bench' }),
+    ];
+
+    renderAnchor(notes);
+    expect(screen.queryByTestId('nearby-group-filter-button')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('nearby-more-filters-button'));
+    const dialog = screen.getByTestId('nearby-filters-dialog');
+    const groupsSection = within(dialog).getByTestId('filters-groups-section');
+
+    // Uncheck Ungrouped -> only Events remains
+    fireEvent.click(within(groupsSection).getByLabelText(/Ungrouped/));
+    expect(within(dialog).getByTestId('nearby-filters-apply-button')).toHaveTextContent('Show 1 note');
+    fireEvent.click(within(dialog).getByTestId('nearby-filters-apply-button'));
+
+    expect(screen.getByTestId('nearby-extra-filters-badge')).toHaveTextContent('1');
+    expect(screen.getByText('Farmers market')).toBeInTheDocument();
+    expect(screen.queryByText('City park bench')).not.toBeInTheDocument();
+
+    const strip = screen.getByTestId('nearby-active-filters-strip');
+    fireEvent.click(within(strip).getByRole('button', { name: /Groups: Events/i }));
+
+    expect(screen.getByText('Farmers market')).toBeInTheDocument();
+    expect(screen.getByText('City park bench')).toBeInTheDocument();
+  });
+
+  it('supports semantic emoji search, categories, selected chips, progressive disclosure, stable order, and zero nested scrolling', () => {
+    const emojis = [
+      '☕', '🎵', '📍', '🚀', '🌳', '🎨',
+      '🍔', '⚽', '📚', '🎉', '💻', '🍕',
+      '🚕', '🩺', '🏗️', '💳',
+    ];
+    const notes: Note[] = emojis.map((emoji, idx) =>
+      makeNote(`emoji-${idx}`, {
+        content: `Note ${idx}`,
+        emoji,
+      })
+    );
+
+    renderAnchor(notes);
+
+    fireEvent.click(screen.getByTestId('nearby-more-filters-button'));
+    const dialog = screen.getByTestId('nearby-filters-dialog');
+
+    // Grid uses responsive CSS grid with NO nested scrolling
+    const emojiList = within(dialog).getByTestId('emoji-filter-list');
+    expect(emojiList).toHaveClass('grid');
+    expect(emojiList).not.toHaveClass('overflow-x-auto');
+    expect(emojiList).not.toHaveClass('overflow-y-auto');
+    expect(emojiList).not.toHaveClass('max-h-36');
+
+    // Progressive disclosure: 2 rows on desktop (12 items) + Show all (16)
+    const initialButtons = within(emojiList).getAllByRole('button');
+    expect(initialButtons).toHaveLength(12);
+    expect(initialButtons[0]).not.toHaveAttribute('title');
+    expect(initialButtons[0].textContent).toBe('📍1');
+    const toggleBtn = within(dialog).getByTestId('toggle-emoji-grid-button');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(toggleBtn).toHaveTextContent('Show all (16)');
+
+    // Expand to show all 16 and verify Show less
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(toggleBtn).toHaveTextContent('Show less');
+    expect(within(emojiList).getAllByRole('button')).toHaveLength(16);
+
+    // Collapse back to 12
+    fireEvent.click(toggleBtn);
+    expect(within(emojiList).getAllByRole('button')).toHaveLength(12);
+
+    // Selecting a visible emoji later in the list keeps its grid order stable and displays a removable chip
+    fireEvent.click(within(emojiList).getByRole('button', { name: /☕/ }));
+    expect(within(dialog).getByTestId('emoji-selected-count')).toHaveTextContent('1 selected');
+    const selectedChips = within(dialog).getByTestId('selected-emojis-list');
+    expect(within(selectedChips).getByRole('button', { name: /☕/ })).toBeInTheDocument();
+    // Order in the grid is NOT rearranged on selection (📍 stays first)
+    expect(within(emojiList).getAllByRole('button')[0]).toHaveAttribute(
+      'aria-label',
+      expect.stringContaining('📍')
+    );
+
+    // Semantic search auto-expands results without modifying active filters and hides Show all
+    const searchInput = within(dialog).getByTestId('emoji-search-input');
+    fireEvent.change(searchInput, { target: { value: 'Programador' } });
+    expect(within(dialog).queryByTestId('toggle-emoji-grid-button')).not.toBeInTheDocument();
+    expect(within(emojiList).getByRole('button', { name: /💻/ })).toBeInTheDocument();
+    expect(within(dialog).getByTestId('emoji-match-count')).toHaveTextContent('1 emoji');
+    // Selected chip remains visible during search
+    expect(within(within(dialog).getByTestId('selected-emojis-list')).getByRole('button', { name: /☕/ })).toBeInTheDocument();
+
+    // Empty search state + clear search restores collapsed state
+    fireEvent.change(searchInput, { target: { value: 'zzzznonexistent' } });
+    expect(within(dialog).getByTestId('emoji-empty-state')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByTestId('clear-emoji-search-button'));
+    expect(within(dialog).getByTestId('toggle-emoji-grid-button')).toHaveAttribute('aria-expanded', 'false');
+
+    // Category filtering preserves selection and works with search
+    const categoryBar = within(dialog).getByTestId('emoji-category-bar');
+    fireEvent.click(within(categoryBar).getByRole('button', { name: 'Food' }));
+    expect(within(emojiList).getByRole('button', { name: /🍕/ })).toBeInTheDocument();
+    expect(within(emojiList).queryByRole('button', { name: /💻/ })).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId('emoji-selected-count')).toHaveTextContent('1 selected');
+
+    // Clear all clears emoji selections without resetting unrelated filters
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Text' }));
+    fireEvent.click(within(dialog).getByTestId('clear-all-emojis-button'));
+    expect(within(dialog).queryByTestId('selected-emojis-list')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Text' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });
+

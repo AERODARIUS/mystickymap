@@ -1,9 +1,11 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { User } from 'firebase/auth';
 import {
   Calendar,
   Check,
   FileText,
+  Folder,
   Globe,
   Languages,
   Link,
@@ -11,14 +13,17 @@ import {
   Mic,
   Pencil,
   RotateCcw,
+  Search,
   ShieldAlert,
   SlidersHorizontal,
   User as UserIcon,
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useGroupFilter } from '../context/GroupFilterContext';
 import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
 import {
+  applyNearbyNoteFilters,
   ContentFormatFilter,
   DateRangePreset,
   EditedFilter,
@@ -32,7 +37,8 @@ import {
   toggleArrayValue,
   UNSPECIFIED_LANGUAGE_KEY,
 } from '../lib/noteFilters';
-import { ModerationState, NotePrivacy } from '../types';
+import { ModerationState, Note, NotePrivacy } from '../types';
+import { PinEmojiFilter } from './PinEmojiFilter';
 
 interface NearbyFiltersSheetProps {
   isOpen: boolean;
@@ -45,6 +51,7 @@ interface NearbyFiltersSheetProps {
   resultCount: number;
   effectiveTab: NearbyTab;
   isSignedIn: boolean;
+  emojiCountsByValue?: ReadonlyMap<string, number>;
 }
 
 const SEGMENT_WRAPPER =
@@ -77,12 +84,31 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
   resultCount,
   effectiveTab,
   isSignedIn,
+  emojiCountsByValue,
 }) => {
   const { t } = useTranslation();
   const isSmallScreen = useIsSmallScreen();
+  const {
+    filterEntries,
+    isFilterActive: isGroupFilterActive,
+    includeUngrouped,
+    isGroupSelected,
+    toggleGroup,
+    toggleUngrouped,
+    selectAll: selectAllGroups,
+    clearAll: clearAllGroups,
+    resetFilters: resetGroupFilters,
+    ungroupedCount,
+  } = useGroupFilter();
+  const [groupSearch, setGroupSearch] = useState('');
   const titleId = useId();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const handleClose = () => {
+    setGroupSearch('');
+    onClose();
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -97,6 +123,7 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
+        setGroupSearch('');
         onClose();
       }
     };
@@ -113,8 +140,15 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
     };
   }, [isOpen, onClose]);
 
+  const filteredGroupEntries = useMemo(() => {
+    const q = groupSearch.trim().toLowerCase();
+    if (!q) return filterEntries;
+    return filterEntries.filter((entry) => entry.label.toLowerCase().includes(q));
+  }, [filterEntries, groupSearch]);
+
   if (!isOpen) return null;
 
+  const showGroupsSection = filterEntries.length > 0 || isGroupFilterActive;
   const showAuthorSection =
     (isSignedIn && effectiveTab === 'nearby') || facets.authors.length > 1;
   const showPrivacySection =
@@ -122,6 +156,15 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
   const showModerationSection =
     effectiveTab === 'my_notes' &&
     facets.moderationStates.some((m) => m.value !== 'visible');
+  const hasAnyActiveFilter = activeExtraCount > 0 || isGroupFilterActive;
+
+  const handleResetAll = () => {
+    onResetExtra();
+    if (isGroupFilterActive) {
+      resetGroupFilters();
+    }
+    setGroupSearch('');
+  };
 
   const getColorAriaLabel = (hex: string) => {
     const key = KNOWN_COLOR_KEYS[hex.toLowerCase()];
@@ -169,7 +212,7 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
       {/* Backdrop */}
       <div
         aria-hidden="true"
-        onClick={onClose}
+        onClick={handleClose}
         className="absolute inset-0 bg-[#081e2b]/50 backdrop-blur-[2px]"
       />
 
@@ -208,11 +251,11 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {activeExtraCount > 0 && (
+            {hasAnyActiveFilter && (
               <button
                 type="button"
-                onClick={onResetExtra}
-                className="min-h-[44px] sm:min-h-[36px] px-3 rounded-xl text-xs font-bold text-[#0d9488] hover:bg-teal-50 transition-colors flex items-center gap-1.5"
+                onClick={handleResetAll}
+                className="min-h-[44px] sm:min-h-[36px] px-3 rounded-xl text-xs font-bold text-[#0d9488] hover:bg-teal-50 transition-colors flex items-center gap-1.5 whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{t('filters.reset_all', 'Reset all')}</span>
@@ -221,7 +264,7 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
             <button
               ref={closeButtonRef}
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               aria-label={t('cluster.close', 'Close')}
               className="min-w-[44px] min-h-[44px] rounded-full text-stone-500 hover:text-stone-800 hover:bg-stone-100 flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488]"
             >
@@ -232,9 +275,166 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
 
         {/* Scrollable Sections */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-5 py-5 space-y-6">
+          {/* Groups */}
+          {showGroupsSection && (
+            <section
+              className="space-y-3 pt-5 border-t border-stone-100 first:pt-0 first:border-t-0"
+              data-testid="filters-groups-section"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
+                  <Folder className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{t('groups.filter_button', 'Groups')}</span>
+                </h3>
+                <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={selectAllGroups}
+                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors whitespace-nowrap"
+                  >
+                    {t('groups.select_all', 'Select all')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearAllGroups}
+                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors whitespace-nowrap"
+                  >
+                    {t('groups.clear_all', 'Clear all')}
+                  </button>
+                  {isGroupFilterActive && (
+                    <button
+                      type="button"
+                      onClick={resetGroupFilters}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-teal-50 hover:bg-teal-100 text-[#0d9488] transition-colors whitespace-nowrap"
+                    >
+                      {t('groups.reset', 'Reset')}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {(filterEntries.length > 4 || groupSearch.trim().length > 0) && (
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={groupSearch}
+                    onChange={(e) => setGroupSearch(e.target.value)}
+                    placeholder={t('groups.filter_search_placeholder', 'Search groups...')}
+                    aria-label={t('groups.filter_search_placeholder', 'Search groups...')}
+                    className="w-full min-h-[40px] pl-8 pr-8 py-1.5 rounded-xl bg-stone-100 border border-stone-200/70 text-xs text-stone-800 placeholder:text-stone-400 outline-none focus:ring-2 focus:ring-[#0d9488]"
+                  />
+                  {groupSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setGroupSearch('')}
+                      aria-label={t('creator.clear_text', 'Clear text')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 p-1"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto overscroll-contain pr-0.5 scrollbar-thin">
+                <label
+                  className={`flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] rounded-xl border cursor-pointer transition-colors ${
+                    includeUngrouped
+                      ? 'bg-teal-50/60 border-teal-200/80 text-stone-800'
+                      : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={includeUngrouped}
+                      onChange={toggleUngrouped}
+                      className="sr-only"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`w-4 h-4 rounded flex items-center justify-center border transition-colors shrink-0 ${
+                        includeUngrouped
+                          ? 'bg-[#0d9488] border-[#0d9488] text-white'
+                          : 'bg-white border-stone-300'
+                      }`}
+                    >
+                      {includeUngrouped && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
+                    <span className="text-xs font-bold italic truncate">
+                      {t('groups.ungrouped', 'Ungrouped')}
+                    </span>
+                  </span>
+                  <span className="font-mono text-[11px] text-stone-400 tabular-nums shrink-0">
+                    {ungroupedCount}
+                  </span>
+                </label>
+
+                {filteredGroupEntries.map((entry) => {
+                  const checked = isGroupSelected(entry.key);
+                  return (
+                    <label
+                      key={entry.key}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 min-h-[44px] rounded-xl border cursor-pointer transition-colors ${
+                        checked
+                          ? 'bg-teal-50/60 border-teal-200/80 text-stone-900'
+                          : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleGroup(entry.key, entry.label)}
+                          className="sr-only"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className={`w-4 h-4 rounded flex items-center justify-center border transition-colors shrink-0 ${
+                            checked
+                              ? 'bg-[#0d9488] border-[#0d9488] text-white'
+                              : 'bg-white border-stone-300'
+                          }`}
+                        >
+                          {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-xs font-semibold truncate">
+                            {entry.label}
+                          </span>
+                          {!entry.isAvailable && (
+                            <span className="block text-[10px] text-stone-400 truncate">
+                              {t('groups.temporarily_unavailable', 'Not in current view')}
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                      <span className="font-mono text-[11px] text-stone-400 tabular-nums shrink-0">
+                        {entry.count}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {filteredGroupEntries.length === 0 && groupSearch.trim() && (
+                <p className="py-2 text-center text-xs text-stone-400">
+                  {t('groups.no_matching_groups', {
+                    query: groupSearch.trim(),
+                    defaultValue: `No groups match "${groupSearch.trim()}".`,
+                  })}
+                </p>
+              )}
+            </section>
+          )}
+
           {/* Author & Ownership */}
           {showAuthorSection && (
-            <section className="space-y-2.5">
+            <section className="space-y-2.5 pt-5 border-t border-stone-100 first:pt-0 first:border-t-0">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
                   <UserIcon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -456,14 +656,14 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
           )}
 
           {/* Pin Color & Pin Emoji */}
-          {(facets.colors.length > 0 || facets.emojis.length > 0) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-5 border-t border-stone-100">
+          {(facets.colors.length > 0 || facets.emojis.length > 0 || filters.emojis.length > 0) && (
+            <div className="space-y-5 pt-5 border-t border-stone-100">
               {facets.colors.length > 0 && (
                 <section className="space-y-2.5">
                   <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider">
                     {t('filters.color_section', 'Pin color')}
                   </h3>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex items-center gap-2 overflow-x-auto overscroll-x-contain pb-0.5 scrollbar-thin">
                     {facets.colors.map((colorOpt) => {
                       const active = filters.colors.includes(colorOpt.value);
                       return (
@@ -479,7 +679,7 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
                               colors: toggleArrayValue(prev.colors, colorOpt.value),
                             }))
                           }
-                          className={`min-w-[44px] min-h-[44px] rounded-xl border flex items-center justify-center transition-all ${
+                          className={`min-w-[44px] min-h-[44px] shrink-0 rounded-xl border flex items-center justify-center transition-all ${
                             active
                               ? 'border-[#081e2b] bg-stone-100 ring-2 ring-[#081e2b]/20'
                               : 'border-stone-200 bg-white hover:bg-stone-50'
@@ -498,50 +698,25 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
                 </section>
               )}
 
-              {facets.emojis.length > 0 && (
-                <section className="space-y-2.5">
-                  <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider">
-                    {t('filters.emoji_section', 'Pin emoji')}
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {facets.emojis.map((emojiOpt) => {
-                      const active = filters.emojis.includes(emojiOpt.value);
-                      const isNone = emojiOpt.value === NO_EMOJI_FILTER_KEY;
-                      return (
-                        <button
-                          key={emojiOpt.value}
-                          type="button"
-                          aria-pressed={active}
-                          aria-label={
-                            isNone
-                              ? t('filters.emoji_none', 'No emoji')
-                              : emojiOpt.value
-                          }
-                          title={`${isNone ? t('filters.emoji_none', 'No emoji') : emojiOpt.value} · ${emojiOpt.count}`}
-                          onClick={() =>
-                            onChange((prev) => ({
-                              ...prev,
-                              emojis: toggleArrayValue(prev.emojis, emojiOpt.value),
-                            }))
-                          }
-                          className={`min-w-[44px] min-h-[44px] px-2.5 rounded-xl border flex items-center justify-center gap-1 transition-all ${
-                            active
-                              ? 'border-[#081e2b] bg-[#081e2b] text-white'
-                              : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
-                          }`}
-                        >
-                          {isNone ? (
-                            <span className="text-xs font-semibold whitespace-nowrap">
-                              {t('filters.emoji_none', 'No emoji')}
-                            </span>
-                          ) : (
-                            <span className="text-lg leading-none">{emojiOpt.value}</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
+              {(facets.emojis.length > 0 || filters.emojis.length > 0) && (
+                <PinEmojiFilter
+                  emojis={facets.emojis}
+                  selectedEmojis={filters.emojis}
+                  onToggleEmoji={(emojiValue) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      emojis: toggleArrayValue(prev.emojis, emojiValue),
+                    }))
+                  }
+                  onClearAll={() =>
+                    onChange((prev) => ({
+                      ...prev,
+                      emojis: [],
+                    }))
+                  }
+                  countsByEmoji={emojiCountsByValue}
+                  isSmallScreen={isSmallScreen}
+                />
               )}
             </div>
           )}
@@ -705,7 +880,7 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
         <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-stone-100 bg-white shrink-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             data-testid="nearby-filters-apply-button"
             className="w-full min-h-[48px] px-4 rounded-xl bg-[#081e2b] hover:bg-[#0e2a38] text-white text-sm font-bold transition-colors flex items-center justify-center shadow-sm active:scale-[0.99]"
           >
@@ -725,3 +900,152 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
     ? createPortal(sheetContent, document.body)
     : sheetContent;
 };
+
+export interface NoteFiltersControlProps {
+  variant: 'map' | 'inline';
+  user: User | null;
+  effectiveTab?: NearbyTab;
+  filters?: NearbyNoteFilters;
+  onChange?: React.Dispatch<React.SetStateAction<NearbyNoteFilters>>;
+  onResetExtra?: () => void;
+  facets?: NoteFilterFacets;
+  activeExtraCount?: number;
+  resultCount?: number;
+  scopedNotes?: ReadonlyArray<Note>;
+}
+
+export const NoteFiltersControl: React.FC<NoteFiltersControlProps> = ({
+  variant,
+  user,
+  effectiveTab = 'nearby',
+  filters,
+  onChange,
+  onResetExtra,
+  facets,
+  activeExtraCount,
+  resultCount,
+  scopedNotes,
+}) => {
+  const { t } = useTranslation();
+  const {
+    notes,
+    discoveryFacets,
+    filterNotes,
+    sharedFilters,
+    setSharedFilters,
+    activeSharedFiltersCount,
+    resetAllFilters,
+  } = useGroupFilter();
+  const [isOpen, setIsOpen] = useState(false);
+
+  const resolvedFilters = filters ?? sharedFilters;
+  const resolvedOnChange = onChange ?? setSharedFilters;
+  const resolvedOnResetExtra = onResetExtra ?? resetAllFilters;
+  const resolvedFacets = facets ?? discoveryFacets;
+  const resolvedActiveCount = activeExtraCount ?? activeSharedFiltersCount;
+
+  const resolvedResultCount = useMemo(() => {
+    if (resultCount !== undefined) return resultCount;
+    const groupFiltered = filterNotes(notes);
+    return applyNearbyNoteFilters(
+      groupFiltered,
+      { ...resolvedFilters, searchTerm: '' },
+      { viewerUid: user?.uid }
+    ).length;
+  }, [filterNotes, notes, resolvedFilters, resultCount, user?.uid]);
+
+  const emojiCountsByValue = useMemo(() => {
+    const baseNotes = scopedNotes ?? notes;
+    const groupFiltered = filterNotes(baseNotes);
+    const matchedIgnoringEmoji = applyNearbyNoteFilters(
+      groupFiltered,
+      { ...resolvedFilters, emojis: [], searchTerm: '' },
+      { viewerUid: user?.uid }
+    );
+    const counts = new Map<string, number>();
+    for (const note of matchedIgnoringEmoji) {
+      const key = (note.emoji || '').trim() || NO_EMOJI_FILTER_KEY;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [filterNotes, notes, resolvedFilters, scopedNotes, user?.uid]);
+
+  return (
+    <>
+      {variant === 'map' ? (
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          aria-label={t('filters.title', 'Filter notes')}
+          title={t('filters.title', 'Filter notes')}
+          data-testid="map-filters-button"
+          data-tour-target="groups"
+          className={`relative p-3 rounded-2xl shadow-lg border transition-all font-bold flex items-center gap-1.5 ${
+            resolvedActiveCount > 0
+              ? 'bg-[#081e2b] text-white border-[#0d9488]/60 hover:bg-[#0e2a38]'
+              : 'bg-white text-stone-600 border-stone-100 hover:bg-stone-50'
+          }`}
+        >
+          <SlidersHorizontal
+            className={`w-5 h-5 ${resolvedActiveCount > 0 ? 'text-[#00a88f]' : ''}`}
+            aria-hidden="true"
+          />
+          {resolvedActiveCount > 0 && (
+            <span
+              data-testid="map-filters-badge"
+              className="px-1.5 py-0.5 rounded-full bg-[#0d9488] text-white text-[10px] font-black leading-none tabular-nums"
+            >
+              {resolvedActiveCount}
+            </span>
+          )}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setIsOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          data-testid="nearby-more-filters-button"
+          className={`px-3.5 py-2 min-h-[40px] rounded-xl border text-xs font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+            resolvedActiveCount > 0
+              ? 'bg-[#081e2b] text-white border-[#0d9488]/50 hover:bg-[#0e2a38]'
+              : 'bg-stone-100 text-stone-700 border-stone-200 hover:bg-stone-200/70'
+          }`}
+        >
+          <SlidersHorizontal
+            className={`w-3.5 h-3.5 ${
+              resolvedActiveCount > 0 ? 'text-[#00a88f]' : 'text-stone-500'
+            }`}
+            aria-hidden="true"
+          />
+          <span>{t('filters.button', 'Filters')}</span>
+          {resolvedActiveCount > 0 && (
+            <span
+              data-testid="nearby-extra-filters-badge"
+              className="px-1.5 py-0.5 rounded-md bg-[#0d9488] text-white text-[10px] font-black leading-none tabular-nums"
+            >
+              {resolvedActiveCount}
+            </span>
+          )}
+        </button>
+      )}
+
+      <NearbyFiltersSheet
+        isOpen={isOpen}
+        onClose={() => setIsOpen(false)}
+        filters={resolvedFilters}
+        onChange={resolvedOnChange}
+        onResetExtra={resolvedOnResetExtra}
+        facets={resolvedFacets}
+        activeExtraCount={resolvedActiveCount}
+        resultCount={resolvedResultCount}
+        effectiveTab={effectiveTab}
+        isSignedIn={Boolean(user)}
+        emojiCountsByValue={emojiCountsByValue}
+      />
+    </>
+  );
+};
+

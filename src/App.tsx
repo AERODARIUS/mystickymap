@@ -46,6 +46,7 @@ import {
 import { countVisibleCharacters, markdownToPlainText, validateContentLimits } from './lib/richText';
 import { timestampToCalendarDate, validateExpirationDateInput } from './lib/expiration';
 import { normalizeGroupName, resolveGroupSpelling, validateGroupName } from './lib/groups';
+import { applyNearbyNoteFilters } from './lib/noteFilters';
 import { canUserAccessNote } from './lib/notesQuery';
 import {
   DEFAULT_USER_ZOOM,
@@ -317,16 +318,30 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
     }));
   }, [currentUid, identityKey, currentIdentityUiState.seenReleaseVersion]);
 
-  const { availableGroups, filterNotes } = useGroupFilter();
+  const { availableGroups, filterNotes, sharedFilters } = useGroupFilter();
 
-  const filteredMapNotes = useMemo(() => filterNotes(notes), [filterNotes, notes]);
+  const filteredMapNotes = useMemo(() => {
+    const groupFiltered = filterNotes(notes);
+    return applyNearbyNoteFilters(
+      groupFiltered,
+      { ...sharedFilters, searchTerm: '' },
+      { viewerUid: user?.uid }
+    );
+  }, [filterNotes, notes, sharedFilters, user?.uid]);
 
   const isSelectedNoteExcluded = Boolean(
-    view === 'map' && selectedNote && filterNotes([selectedNote]).length === 0
+    view === 'map' &&
+      selectedNote &&
+      (filterNotes([selectedNote]).length === 0 ||
+        applyNearbyNoteFilters(
+          [selectedNote],
+          { ...sharedFilters, searchTerm: '' },
+          { viewerUid: user?.uid }
+        ).length === 0)
   );
   const visibleSelectedNote = isSelectedNoteExcluded ? null : selectedNote;
 
-  // Close open map popup permanently if active group filters exclude the selected note
+  // Close open map popup permanently if active filters exclude the selected note
   useEffect(() => {
     if (!isSelectedNoteExcluded) return;
     const timer = setTimeout(() => {
