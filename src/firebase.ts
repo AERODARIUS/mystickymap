@@ -1,14 +1,78 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  updateProfile,
+  validatePassword,
+  initializeRecaptchaConfig,
+  onAuthStateChanged,
+  reload,
+} from 'firebase/auth';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken as getAppCheckToken, type AppCheck } from 'firebase/app-check';
 import { initializeFirestore, doc, getDocFromServer, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { getRemoteConfig, fetchAndActivate, ensureInitialized, getValue, RemoteConfig } from 'firebase/remote-config';
 import { getAnalytics, logEvent as firebaseLogEvent, isSupported, Analytics } from 'firebase/analytics';
 import firebaseConfig from '../firebase-applet-config.json';
 import { initPerformanceMonitoring } from './services/performance';
+import { DEFAULT_RECAPTCHA_ENTERPRISE_SITE_KEY } from './lib/fraudDefense';
+
+const metaEnv = (import.meta as unknown as { env?: { DEV?: boolean; VITEST?: unknown; [key: string]: unknown } })?.env;
+const isTestRuntime =
+  Boolean(metaEnv?.VITEST) ||
+  (typeof process !== 'undefined' && Boolean(process.env?.VITEST)) ||
+  (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || ''));
 
 // Initialize Firebase SDK
 export const app = initializeApp(firebaseConfig);
 export const performanceMonitoring = initPerformanceMonitoring(app);
+
+// Initialize Firebase App Check (reCAPTCHA Enterprise / Fraud Defense)
+const recaptchaSiteKey = String(
+  metaEnv?.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY ||
+    metaEnv?.VITE_APP_CHECK_SITE_KEY ||
+    firebaseConfig.recaptchaSiteKey ||
+    DEFAULT_RECAPTCHA_ENTERPRISE_SITE_KEY
+).trim();
+
+if (!isTestRuntime && typeof window !== 'undefined' && metaEnv?.DEV && metaEnv?.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN) {
+  (window as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
+    metaEnv.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN === 'true'
+      ? true
+      : String(metaEnv.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN);
+}
+
+let appCheckInstance: AppCheck | null = null;
+if (!isTestRuntime && typeof window !== 'undefined' && recaptchaSiteKey) {
+  try {
+    appCheckInstance = initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (error) {
+    console.warn('Firebase App Check initialization skipped:', error);
+  }
+}
+
+export const appCheck = appCheckInstance;
+export const isAppCheckConfigured = Boolean(appCheckInstance);
+
+export async function fetchAppCheckTokenResult(): Promise<{ token: string }> {
+  if (!appCheckInstance) {
+    return { token: '' };
+  }
+  try {
+    const result = await getAppCheckToken(appCheckInstance, false);
+    return { token: result.token };
+  } catch (error) {
+    console.warn('Failed to fetch Firebase App Check token:', error);
+    return { token: '' };
+  }
+}
 
 // Initialize Analytics safely
 let analyticsInstance: Analytics | null = null;
@@ -52,6 +116,13 @@ export const db = initializeFirestore(app, {
 
 export const auth = getAuth(app);
 
+// Proactively initialize Firebase Auth Fraud Defense / reCAPTCHA configuration
+if (typeof window !== 'undefined') {
+  void initializeRecaptchaConfig(auth).catch((error) => {
+    console.debug('Firebase Auth reCAPTCHA config skipped/unavailable:', error);
+  });
+}
+
 let remoteConfigInstance: RemoteConfig | null = null;
 try {
   remoteConfigInstance = getRemoteConfig(app);
@@ -65,8 +136,24 @@ try {
 
 export const remoteConfig = remoteConfigInstance;
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export { signInWithPopup, onAuthStateChanged, fetchAndActivate, ensureInitialized, getValue, Timestamp, serverTimestamp };
+export {
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  updateProfile,
+  validatePassword,
+  onAuthStateChanged,
+  reload,
+  fetchAndActivate,
+  ensureInitialized,
+  getValue,
+  Timestamp,
+  serverTimestamp,
+};
 
 import { logger } from './services/logger';
 

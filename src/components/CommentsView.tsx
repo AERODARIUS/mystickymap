@@ -15,6 +15,7 @@ import { RichTextViewer } from './RichTextViewer';
 import type { RichTextEditorChangeMeta, RichTextEditorHandle } from './RichTextEditor';
 import { validateContentLimits } from '../lib/richText';
 import { isNoteExpired } from '../lib/expiration';
+import { executeFraudDefense } from '../lib/fraudDefense';
 
 const LazyRichTextEditor = lazy(() => import('./RichTextEditor'));
 
@@ -26,9 +27,10 @@ interface CommentsViewProps {
   onEditNote?: (note: Note) => void;
   onReportComment: (comment: Comment) => void;
   onReportNote: (note: Note) => void;
+  onRequestVerifyEmail?: () => void;
 }
 
-export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReportComment, onReportNote }: CommentsViewProps) => {
+export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReportComment, onReportNote, onRequestVerifyEmail }: CommentsViewProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
   const [commentMarkdown, setCommentMarkdown] = useState('');
@@ -67,6 +69,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
 
     setIsSubmitting(true);
     try {
+      await executeFraudDefense('CREATE_COMMENT');
       await addComment(commentMarkdown.trim(), 'markdown');
       editorRef.current?.clear();
       setCommentMarkdown('');
@@ -237,7 +240,28 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
 
             {/* Input Area */}
             <div className="p-4 sm:p-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-6 border-t border-stone-100 bg-white rounded-none sm:rounded-b-3xl shrink-0">
-              {user ? (
+              {user && user.emailVerified === false ? (
+                <div
+                  data-testid="comments-verify-email-prompt"
+                  className="p-4 bg-amber-50 rounded-2xl border border-amber-200 flex items-center justify-between gap-3 flex-wrap"
+                >
+                  <p className="text-xs text-amber-950 font-semibold">
+                    {t('auth.verify_comment_prompt')}
+                  </p>
+                  {onRequestVerifyEmail && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onRequestVerifyEmail();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-[#081e2b] text-white hover:bg-[#0e2a38] text-xs font-bold transition-colors shrink-0"
+                    >
+                      {t('auth.verify_banner_action')}
+                    </button>
+                  )}
+                </div>
+              ) : user ? (
                 <form onSubmit={handleSubmit} className="space-y-2.5">
                   <Suspense
                     fallback={

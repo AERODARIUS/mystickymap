@@ -15,6 +15,7 @@ interface ContactFields {
   email: string;
   message: string;
   website?: string;
+  recaptchaToken?: string;
 }
 
 function getContactFields(value: unknown): ContactFields {
@@ -24,11 +25,18 @@ function getContactFields(value: unknown): ContactFields {
     typeof input.email !== 'string' || input.email.length > 254 || !EMAIL_ADDRESS.test(input.email) ||
     typeof input.message !== 'string' || input.message.length > 3000 || !input.message.trim() ||
     (input.name !== undefined && (typeof input.name !== 'string' || input.name.length > 100)) ||
-    (input.website !== undefined && typeof input.website !== 'string')
+    (input.website !== undefined && typeof input.website !== 'string') ||
+    (input.recaptchaToken !== undefined && (typeof input.recaptchaToken !== 'string' || input.recaptchaToken.length > 4096))
   ) {
     throw new HttpsError('invalid-argument', 'Enter an email address and a message.');
   }
-  return { name: input.name?.trim(), email: input.email, message: input.message.trim(), website: input.website };
+  return {
+    name: input.name?.trim(),
+    email: input.email,
+    message: input.message.trim(),
+    website: input.website,
+    recaptchaToken: input.recaptchaToken,
+  };
 }
 
 function getMailConfig() {
@@ -75,9 +83,70 @@ async function reserveSend(db: Firestore, clientKey: string) {
   });
 }
 
+async function verifyFraudDefenseTokenIfConfigured(
+  token: string | undefined,
+  expectedAction: string
+) {
+  const apiKey = process.env.RECAPTCHA_ENTERPRISE_API_KEY?.trim();
+  if (!apiKey) return;
+
+  if (!token) {
+    throw new HttpsError('failed-precondition', 'Security verification failed.');
+  }
+
+  const projectId =
+    process.env.RECAPTCHA_ENTERPRISE_PROJECT_ID ||
+    process.env.GCLOUD_PROJECT ||
+    'mystickymap';
+  const siteKey =
+    process.env.RECAPTCHA_ENTERPRISE_SITE_KEY ||
+    '6LdJoEMuAAAAACIu4BTN3Us4LqYUAvJM0jhxIFRn';
+
+  const response = await fetch(
+    `https://recaptchaenterprise.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/assessments?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: {
+          token,
+          siteKey,
+          expectedAction,
+        },
+      }),
+      signal: AbortSignal.timeout(5_000),
+    }
+  );
+
+  if (!response.ok) {
+    logger.warn('Fraud Defense assessment HTTP error.', { status: response.status });
+    throw new HttpsError('unavailable', 'Security verification temporarily unavailable.');
+  }
+
+  const assessment = (await response.json()) as {
+    tokenProperties?: { valid?: boolean; action?: string };
+    riskAnalysis?: { score?: number };
+  };
+
+  const valid = Boolean(assessment.tokenProperties?.valid);
+  const actionMatches = assessment.tokenProperties?.action === expectedAction;
+  const score = typeof assessment.riskAnalysis?.score === 'number' ? assessment.riskAnalysis.score : 0;
+
+  if (!valid || !actionMatches || score < 0.3) {
+    logger.warn('Fraud Defense assessment rejected request.', {
+      valid,
+      actionMatches,
+      score,
+    });
+    throw new HttpsError('permission-denied', 'Security verification failed.');
+  }
+}
+
 export async function deliverContactMessage(db: Firestore, data: unknown, clientAddress: string) {
-  const { name, email, message, website } = getContactFields(data);
+  const { name, email, message, website, recaptchaToken } = getContactFields(data);
   if (website) return { success: true };
+
+  await verifyFraudDefenseTokenIfConfigured(recaptchaToken, 'CONTACT_FORM');
 
   const { apiKey, from, to } = getMailConfig();
   const clientKey = createHmac('sha256', apiKey).update(clientAddress).digest('hex');

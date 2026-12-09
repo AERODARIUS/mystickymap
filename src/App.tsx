@@ -6,8 +6,9 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { APIProvider, Map } from '@vis.gl/react-google-maps';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Globe, X } from 'lucide-react';
-import { auth, googleProvider, signInWithPopup, onAuthStateChanged, db, handleFirestoreError, OperationType, serverTimestamp, logAnalyticsEvent } from './firebase';
+import { AlertTriangle, Globe, MailCheck, X } from 'lucide-react';
+import { auth, onAuthStateChanged, db, handleFirestoreError, OperationType, serverTimestamp, logAnalyticsEvent } from './firebase';
+import * as firebaseModule from './firebase';
 import { collection, addDoc, updateDoc, doc, Timestamp, deleteField } from 'firebase/firestore';
 import { User } from 'firebase/auth';
 
@@ -31,8 +32,11 @@ import { ContactArea } from './components/ContactArea';
 import { ReleaseNotesDialog } from './components/ReleaseNotesDialog';
 import { WelcomeTour } from './components/WelcomeTour';
 import { ShareFiltersDialog } from './components/ShareFiltersDialog';
+import { AuthModal, AuthModalMode } from './components/AuthModal';
 import { GroupFilterProvider, useGroupFilter } from './context/GroupFilterContext';
 import type { FilterUrlDecodeErrorReason, SharedGeographicArea } from './lib/filterUrlCodec';
+import { attachMapsAppCheck } from './lib/mapsAppCheck';
+import { executeFraudDefense } from './lib/fraudDefense';
 
 // Hooks & Utils
 import { useNotes } from './hooks/useNotes';
@@ -92,6 +96,8 @@ interface AppShellProps {
   notes: Note[];
   myNotes: Note[];
   refreshNotes: () => void;
+  authRefreshTick?: number;
+  onUserProfileRefresh?: () => void;
 }
 
 const useFeatureFlags = FeatureFlagsModule.useFeatureFlags;
@@ -109,7 +115,15 @@ export function AppShell(props: AppShellProps) {
   );
 }
 
-function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppShellProps) {
+function AppShellInner({
+  user,
+  isAuthReady,
+  notes,
+  myNotes,
+  refreshNotes,
+  authRefreshTick = 0,
+  onUserProfileRefresh,
+}: AppShellProps) {
   const [view, setViewState] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
       return getViewFromPath(window.location.pathname);
@@ -187,6 +201,10 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
   });
 
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [authModalState, setAuthModalState] = useState<{ open: boolean; mode: AuthModalMode }>({
+    open: false,
+    mode: 'signin',
+  });
   const hasHandledUrlNote = useRef(false);
   const [isResolvingUrlNote, setIsResolvingUrlNote] = useState(() =>
     typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('noteId'))
@@ -241,7 +259,21 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
     helpMenuOpenState.ownerKey === identityKey &&
     helpMenuOpenState.open;
 
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+
+  const isEmailUnverified = useMemo(() => {
+    void authRefreshTick;
+    if (!user) return false;
+    const active = auth.currentUser?.uid === user.uid ? auth.currentUser : user;
+    return active.emailVerified === false;
+  }, [user, authRefreshTick]);
+
+  // Keep Firebase Auth emails (verification & password reset) synced with current UI language
+  useEffect(() => {
+    if (auth && typeof auth === 'object' && 'languageCode' in auth) {
+      (auth as { languageCode: string | null }).languageCode = i18n.language || 'en';
+    }
+  }, [i18n.language]);
   const {
     availableGroups,
     filterNotes,
@@ -273,7 +305,8 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
     isContactOpen ||
     isCookieConsentOpen ||
     !hasDecidedConsent ||
-    isHelpMenuOpen
+    isHelpMenuOpen ||
+    authModalState.open
   );
 
   const shouldAutoShowTour =
@@ -444,6 +477,10 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
   }, []);
 
   const handleStartCreate = useCallback(() => {
+    if (isEmailUnverified) {
+      setAuthModalState({ open: true, mode: 'verify-email' });
+      return;
+    }
     setIsCreating(true);
     setEditingNote(null);
     setPlacementStep('editing_content');
@@ -462,9 +499,13 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
     setCandidateLocation(initLoc);
     updateView('map');
     logAnalyticsEvent('note_create_start');
-  }, [userLocation, updateView]);
+  }, [isEmailUnverified, userLocation, updateView]);
 
   const handleEditNote = useCallback((note: Note | null) => {
+    if (note && isEmailUnverified) {
+      setAuthModalState({ open: true, mode: 'verify-email' });
+      return;
+    }
     setEditingNote(note);
     setIsCreating(false);
     if (note) {
@@ -494,7 +535,7 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
       setOriginalLocation(null);
       setCandidateLocation(null);
     }
-  }, [updateView]);
+  }, [isEmailUnverified, updateView]);
 
   const handleProceedToPlacement = useCallback(() => {
     const visibleLength = countVisibleCharacters(
@@ -522,6 +563,10 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
 
   const handleConfirmPlacement = useCallback(async () => {
     if (!candidateLocation || !auth.currentUser) return;
+    if (auth.currentUser.emailVerified === false) {
+      setAuthModalState({ open: true, mode: 'verify-email' });
+      return;
+    }
     const visibleLength = countVisibleCharacters(
       markdownToPlainText(draftContent, draftContentFormat)
     );
@@ -545,6 +590,7 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
 
     setIsSubmitting(true);
     try {
+      await executeFraudDefense('CREATE_NOTE');
       const saveAction = editingNote ? 'update' : 'create';
       logger.addBreadcrumb('notes', `Submitting note (${saveAction})`, {
         privacy: draftPrivacy,
@@ -939,31 +985,18 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
     [identityKey]
   );
 
-  const handleLogin = async () => {
+  const handleLogin = useCallback(() => {
     setLoginError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-      logAnalyticsEvent('login', { method: 'google' });
-    } catch (error) {
-      console.error("Login failed:", error);
-      const firebaseError = error as { code?: string; message?: string };
-      const errorMessage = firebaseError.message || "";
-      
-      if (firebaseError.code === 'auth/unauthorized-domain' || errorMessage.includes('auth/requests-from-referer')) {
-        const domain = window.location.origin;
-        setLoginError(
-          `Domain Blocked: This environment's URL (${domain}) is not allowlisted in your Google Cloud / Firebase config. ` +
-          `Please follow these steps: 1. Go to your Google Cloud Console > APIs & Services > Credentials. 2. Find the API Key. 3. Add "${domain}/*" to "Website restrictions". 4. Also check Firebase Console > Authentication > Settings > Authorized domains.`
-        );
-      } else {
-        setLoginError("Login failed: " + (firebaseError.message || "Unknown error"));
-      }
-    }
-  };
+    setAuthModalState({
+      open: true,
+      mode: isEmailUnverified ? 'verify-email' : 'signin',
+    });
+  }, [isEmailUnverified]);
 
   const handleLogout = async () => {
     try {
       logAnalyticsEvent('logout');
+      setAuthModalState({ open: false, mode: 'signin' });
       await auth.signOut();
     } catch (error) {
       console.error("Logout failed:", error);
@@ -1162,6 +1195,28 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
           </div>
         )}
 
+        {/* Unverified Email Reminder Banner */}
+        {isEmailUnverified && !authModalState.open && !isCreating && !editingNote && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 max-w-md w-full pointer-events-none flex justify-center">
+            <div
+              role="status"
+              data-testid="unverified-email-banner"
+              className="pointer-events-auto inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-amber-50/95 backdrop-blur-sm border border-amber-200 shadow-lg text-xs text-amber-950"
+            >
+              <MailCheck className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+              <span className="font-semibold">{t('auth.verify_banner_text')}</span>
+              <button
+                type="button"
+                onClick={() => setAuthModalState({ open: true, mode: 'verify-email' })}
+                data-testid="unverified-email-banner-button"
+                className="px-2.5 py-1 rounded-lg bg-[#081e2b] text-white hover:bg-[#0e2a38] font-bold transition-colors shrink-0"
+              >
+                {t('auth.verify_banner_action')}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Shared URL Budget Exceeded Warning */}
         {sharedUrlBudgetExceeded && !sharedUrlError && (
           <div className="absolute top-24 left-1/2 -translate-x-1/2 w-full max-w-sm px-4 z-[65] pointer-events-none">
@@ -1279,6 +1334,14 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
         onEditNote={handleEditNote}
         onReportComment={(c) => setReportingComment(c)}
         onReportNote={(n) => setReportingNote(n)}
+        onRequestVerifyEmail={() => setAuthModalState({ open: true, mode: 'verify-email' })}
+      />
+      <AuthModal
+        isOpen={authModalState.open}
+        initialMode={authModalState.mode}
+        user={user}
+        onClose={() => setAuthModalState((prev) => ({ ...prev, open: false }))}
+        onUserProfileRefresh={onUserProfileRefresh}
       />
       <ReportModal
         note={reportingNote || (reportingComment ? commentNote : null)}
@@ -1343,6 +1406,18 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
+  const [authRefreshTick, setAuthRefreshTick] = useState(0);
+
+  const isAppCheckConfigured = Boolean(
+    (firebaseModule as { isAppCheckConfigured?: boolean }).isAppCheckConfigured
+  );
+  const fetchAppCheckTokenResult = (
+    firebaseModule as {
+      fetchAppCheckTokenResult?: () => Promise<{ token: string }>;
+    }
+  ).fetchAppCheckTokenResult;
+
+  const [isMapsAppCheckReady, setIsMapsAppCheckReady] = useState(!isAppCheckConfigured);
 
   const { notes, myNotes, refresh: refreshNotes } = useNotes(user, isAuthReady);
 
@@ -1359,6 +1434,31 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  // Safety fallback so UI never deadlocks if Maps JS API load callback is delayed/blocked
+  useEffect(() => {
+    if (isMapsAppCheckReady) return;
+    const timer = window.setTimeout(() => {
+      setIsMapsAppCheckReady(true);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [isMapsAppCheckReady]);
+
+  const handleMapsApiLoad = useCallback(async () => {
+    if (isAppCheckConfigured && typeof fetchAppCheckTokenResult === 'function') {
+      await attachMapsAppCheck(fetchAppCheckTokenResult);
+    }
+    setIsMapsAppCheckReady(true);
+  }, [isAppCheckConfigured, fetchAppCheckTokenResult]);
+
+  const handleMapsApiError = useCallback(() => {
+    setIsMapsAppCheckReady(true);
+  }, []);
+
+  const handleUserProfileRefresh = useCallback(() => {
+    setAuthRefreshTick((tick) => tick + 1);
+    refreshNotes();
+  }, [refreshNotes]);
+
   if (!hasValidKey) return <SplashScreen />;
 
   if (!isAuthReady) {
@@ -1371,16 +1471,29 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <APIProvider apiKey={API_KEY} version="weekly">
-        <GroupFilterProvider notes={notes} myNotes={myNotes}>
-          <AppShell
-            user={user}
-            isAuthReady={isAuthReady}
-            notes={notes}
-            myNotes={myNotes}
-            refreshNotes={refreshNotes}
-          />
-        </GroupFilterProvider>
+      <APIProvider
+        apiKey={API_KEY}
+        version="weekly"
+        onLoad={handleMapsApiLoad}
+        onError={handleMapsApiError}
+      >
+        {isMapsAppCheckReady ? (
+          <GroupFilterProvider notes={notes} myNotes={myNotes}>
+            <AppShell
+              user={user}
+              isAuthReady={isAuthReady}
+              notes={notes}
+              myNotes={myNotes}
+              refreshNotes={refreshNotes}
+              authRefreshTick={authRefreshTick}
+              onUserProfileRefresh={handleUserProfileRefresh}
+            />
+          </GroupFilterProvider>
+        ) : (
+          <div className="flex items-center justify-center min-h-screen bg-[#081e2b]">
+            <div className="w-10 h-10 border-4 border-teal-200/20 border-t-[#00a88f] rounded-full animate-spin" />
+          </div>
+        )}
       </APIProvider>
     </ErrorBoundary>
   );

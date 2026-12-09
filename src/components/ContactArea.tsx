@@ -2,6 +2,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { Send, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { executeFraudDefense } from '../lib/fraudDefense';
 
 type ContactStatus = 'idle' | 'sending' | 'sent' | 'invalid' | 'rate_limited' | 'error';
 
@@ -88,12 +89,14 @@ export function ContactArea({ isOpen, onClose, restoreFocusTo }: ContactAreaProp
     sending.current = true;
     setStatus('sending');
     try {
+      const fraudDefenseToken = await executeFraudDefense('CONTACT_FORM');
       const send = httpsCallable(getFunctions(), 'sendContactMessage', { timeout: 35_000 });
       await send({
         name: String(fields.get('name') ?? '').trim(),
         email: String(fields.get('email') ?? '').trim(),
         message,
         website: String(fields.get('website') ?? ''),
+        ...(fraudDefenseToken ? { recaptchaToken: fraudDefenseToken } : {}),
       });
       form.reset();
       setStatus('sent');

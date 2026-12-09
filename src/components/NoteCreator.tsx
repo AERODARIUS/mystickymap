@@ -317,7 +317,7 @@ export const NoteCreator = ({
       return;
     }
 
-    if (!draftLocation || !auth.currentUser) return;
+    if (!draftLocation || !auth.currentUser || auth.currentUser.emailVerified === false) return;
 
     const expiresAtValue = expirationValidation.expiresAtDate
       ? Timestamp.fromDate(expirationValidation.expiresAtDate)

@@ -113,7 +113,16 @@ export default defineConfig(({mode}) => {
       rollupOptions: {
         output: {
           manualChunks: {
-            'firebase-vendor': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/performance'],
+            'firebase-vendor': [
+              'firebase/app',
+              'firebase/app-check',
+              'firebase/auth',
+              'firebase/firestore',
+              'firebase/functions',
+              'firebase/analytics',
+              'firebase/remote-config',
+              'firebase/performance',
+            ],
             'google-maps-vendor': ['@vis.gl/react-google-maps'],
             'ui-vendor': ['lucide-react', 'motion/react'],
           },

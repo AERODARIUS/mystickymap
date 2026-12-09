@@ -77,3 +77,30 @@ it('reports provider failures accurately and limits repeated submissions', async
     .rejects.toMatchObject({ code: 'resource-exhausted' });
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
+
+it('verifies Fraud Defense token with reCAPTCHA Enterprise Assessments API when configured', async () => {
+  vi.stubEnv('RECAPTCHA_ENTERPRISE_API_KEY', 'assessment-key');
+  const { db } = makeDatabase();
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        tokenProperties: { valid: true, action: 'CONTACT_FORM' },
+        riskAnalysis: { score: 0.9 },
+      }),
+    })
+    .mockResolvedValueOnce({ ok: true });
+  vi.stubGlobal('fetch', fetchMock);
+
+  await expect(
+    deliverContactMessage(
+      db,
+      { ...message, recaptchaToken: 'valid-enterprise-token' },
+      'test-client'
+    )
+  ).resolves.toEqual({ success: true });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(String(fetchMock.mock.calls[0][0])).toContain(
+    'recaptchaenterprise.googleapis.com/v1/projects/'
+  );
+});
