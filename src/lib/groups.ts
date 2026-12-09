@@ -1,4 +1,12 @@
 import { MAX_GROUP_LENGTH, type Note } from '../types';
+import {
+  type SelectionMode,
+  type SelectionState,
+  isValueSelected,
+  MAX_GROUP_SELECTIONS,
+  normalizeSelectionState,
+  trimSelectionToLimit,
+} from './filterSelection';
 
 export { MAX_GROUP_LENGTH };
 
@@ -23,7 +31,9 @@ export interface GroupValidationResult {
 
 export interface GroupFilterPreferences {
   mode: 'unrestricted' | 'custom';
+  selectionMode?: SelectionMode;
   selectedGroupKeys: string[];
+  excludedGroupKeys?: string[];
   includeUngrouped: boolean;
   groupLabels?: Record<string, string>;
 }
@@ -34,6 +44,105 @@ export const DEFAULT_GROUP_FILTER_PREFS: GroupFilterPreferences = {
   includeUngrouped: true,
   groupLabels: {},
 };
+
+/**
+ * Resolves the canonical SelectionState<string> from a GroupFilterPreferences object,
+ * seamlessly handling both legacy (`mode` + `selectedGroupKeys`) and scalable (`selectionMode` + `excludedGroupKeys`) formats.
+ */
+export function getGroupSelectionState(prefs: GroupFilterPreferences): SelectionState<string> {
+  if (prefs.selectionMode === 'all') {
+    return { mode: 'all' };
+  }
+  if (prefs.selectionMode === 'none') {
+    return { mode: 'none' };
+  }
+  if (prefs.selectionMode === 'exclude') {
+    return normalizeSelectionState(
+      { mode: 'exclude', values: prefs.excludedGroupKeys ?? [] },
+      'none'
+    );
+  }
+  if (prefs.selectionMode === 'include') {
+    return normalizeSelectionState(
+      { mode: 'include', values: prefs.selectedGroupKeys },
+      'none'
+    );
+  }
+  if (prefs.mode === 'unrestricted') {
+    return { mode: 'all' };
+  }
+  return prefs.selectedGroupKeys.length === 0
+    ? { mode: 'none' }
+    : normalizeSelectionState({ mode: 'include', values: prefs.selectedGroupKeys }, 'none');
+}
+
+/**
+ * Builds a canonical, backward-compatible GroupFilterPreferences from a SelectionState and includeUngrouped flag.
+ */
+export function buildGroupFilterPreferences(
+  rawSelection: SelectionState<string>,
+  includeUngrouped: boolean,
+  rawGroupLabels?: Record<string, string>
+): GroupFilterPreferences {
+  const selection = normalizeSelectionState(rawSelection, 'none');
+
+  if (selection.mode === 'all') {
+    if (includeUngrouped) {
+      return {
+        mode: 'unrestricted',
+        selectedGroupKeys: [],
+        includeUngrouped: true,
+        groupLabels: {},
+      };
+    }
+    return {
+      mode: 'custom',
+      selectionMode: 'all',
+      selectedGroupKeys: [],
+      includeUngrouped: false,
+      groupLabels: {},
+    };
+  }
+
+  if (selection.mode === 'none') {
+    return {
+      mode: 'custom',
+      selectedGroupKeys: [],
+      includeUngrouped,
+      groupLabels: {},
+    };
+  }
+
+  const keySet = new Set(selection.values);
+  const groupLabels: Record<string, string> = {};
+  if (rawGroupLabels) {
+    for (const [k, v] of Object.entries(rawGroupLabels)) {
+      const key = getGroupKey(k);
+      const label = normalizeGroupName(v);
+      if (key && label && keySet.has(key)) {
+        groupLabels[key] = label;
+      }
+    }
+  }
+
+  if (selection.mode === 'exclude') {
+    return {
+      mode: 'custom',
+      selectionMode: 'exclude',
+      selectedGroupKeys: [],
+      excludedGroupKeys: [...selection.values],
+      includeUngrouped,
+      groupLabels,
+    };
+  }
+
+  return {
+    mode: 'custom',
+    selectedGroupKeys: [...selection.values],
+    includeUngrouped,
+    groupLabels,
+  };
+}
 
 /**
  * Normalizes an optional group value:
@@ -123,25 +232,23 @@ export function resolveGroupSpelling(
 
 /**
  * Determines whether a note matches the active group filter preferences.
- * - Unrestricted mode includes all current and newly discovered groups as well as ungrouped notes.
- * - Custom mode checks includeUngrouped for ungrouped notes and OR-matches selectedGroupKeys.
+ * - Unrestricted mode (`all` + `includeUngrouped: true`) matches every note.
+ * - Supports `all`, `none`, `include`, and `exclude` group selections combined with `includeUngrouped`.
  */
 export function matchesGroupFilter(
   note: Pick<Note, 'group'>,
   prefs: GroupFilterPreferences,
-  selectedKeySet?: ReadonlySet<string>
+  keySet?: ReadonlySet<string>
 ): boolean {
-  if (prefs.mode === 'unrestricted') {
+  const selection = getGroupSelectionState(prefs);
+  if (selection.mode === 'all' && prefs.includeUngrouped) {
     return true;
   }
   const key = getGroupKey(note.group);
   if (!key) {
     return prefs.includeUngrouped;
   }
-  if (selectedKeySet) {
-    return selectedKeySet.has(key);
-  }
-  return prefs.selectedGroupKeys.includes(key);
+  return isValueSelected(selection, key, keySet);
 }
 
 /**
@@ -151,11 +258,19 @@ export function filterNotesByGroup<T extends Pick<Note, 'group'>>(
   notes: ReadonlyArray<T>,
   prefs: GroupFilterPreferences
 ): T[] {
-  if (prefs.mode === 'unrestricted') {
+  const selection = getGroupSelectionState(prefs);
+  if (selection.mode === 'all' && prefs.includeUngrouped) {
     return notes as T[];
   }
-  const selectedKeySet = new Set(prefs.selectedGroupKeys);
-  return notes.filter((note) => matchesGroupFilter(note, prefs, selectedKeySet));
+  const keySet =
+    selection.mode === 'include' || selection.mode === 'exclude'
+      ? new Set(selection.values)
+      : undefined;
+  return notes.filter((note) => {
+    const key = getGroupKey(note.group);
+    if (!key) return prefs.includeUngrouped;
+    return isValueSelected(selection, key, keySet);
+  });
 }
 
 function getSafeStorage(explicitStorage?: Storage | null): Storage | null {
@@ -170,6 +285,21 @@ function getSafeStorage(explicitStorage?: Storage | null): Storage | null {
   return null;
 }
 
+function sanitizeGroupKeyList(raw: unknown): string[] {
+  const seenKeys = new Set<string>();
+  const out: string[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const key = getGroupKey(item);
+      if (key && !seenKeys.has(key)) {
+        seenKeys.add(key);
+        out.push(key);
+      }
+    }
+  }
+  return out;
+}
+
 export function sanitizeGroupFilterPreferences(raw: unknown): GroupFilterPreferences {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_GROUP_FILTER_PREFS, groupLabels: {} };
@@ -179,27 +309,24 @@ export function sanitizeGroupFilterPreferences(raw: unknown): GroupFilterPrefere
   const includeUngrouped =
     typeof record.includeUngrouped === 'boolean' ? record.includeUngrouped : true;
 
-  const seenKeys = new Set<string>();
-  const selectedGroupKeys: string[] = [];
-  if (Array.isArray(record.selectedGroupKeys)) {
-    for (const item of record.selectedGroupKeys) {
-      const key = getGroupKey(item);
-      if (key && !seenKeys.has(key)) {
-        seenKeys.add(key);
-        selectedGroupKeys.push(key);
-      }
-    }
-  }
+  const rawLabels =
+    record.groupLabels && typeof record.groupLabels === 'object'
+      ? (record.groupLabels as Record<string, string>)
+      : undefined;
 
-  const groupLabels: Record<string, string> = {};
-  if (record.groupLabels && typeof record.groupLabels === 'object') {
-    for (const [k, v] of Object.entries(record.groupLabels as Record<string, unknown>)) {
-      const key = getGroupKey(k);
-      const label = normalizeGroupName(v);
-      if (key && label && seenKeys.has(key)) {
-        groupLabels[key] = label;
-      }
-    }
+  if (record.selectionMode === 'all') {
+    return buildGroupFilterPreferences({ mode: 'all' }, includeUngrouped, rawLabels);
+  }
+  if (record.selectionMode === 'none') {
+    return buildGroupFilterPreferences({ mode: 'none' }, includeUngrouped, rawLabels);
+  }
+  if (record.selectionMode === 'exclude') {
+    const excludedKeys = sanitizeGroupKeyList(record.excludedGroupKeys);
+    return buildGroupFilterPreferences(
+      excludedKeys.length > 0 ? { mode: 'exclude', values: excludedKeys } : { mode: 'all' },
+      includeUngrouped,
+      rawLabels
+    );
   }
 
   if (mode === 'unrestricted') {
@@ -211,12 +338,14 @@ export function sanitizeGroupFilterPreferences(raw: unknown): GroupFilterPrefere
     };
   }
 
-  return {
-    mode: 'custom',
-    selectedGroupKeys,
+  const selectedGroupKeys = sanitizeGroupKeyList(record.selectedGroupKeys);
+  return buildGroupFilterPreferences(
+    selectedGroupKeys.length > 0
+      ? { mode: 'include', values: selectedGroupKeys }
+      : { mode: 'none' },
     includeUngrouped,
-    groupLabels,
-  };
+    rawLabels
+  );
 }
 
 export function loadGroupFilterPreferences(
@@ -248,4 +377,17 @@ export function saveGroupFilterPreferences(
   } catch {
     // Ignore storage quota/access errors
   }
+}
+
+export function trimOverflowingGroupPreferences(
+  prefs: GroupFilterPreferences
+): GroupFilterPreferences {
+  const sel = getGroupSelectionState(prefs);
+  if (sel.mode !== 'include' && sel.mode !== 'exclude') return prefs;
+  if (sel.values.length <= MAX_GROUP_SELECTIONS) return prefs;
+  return buildGroupFilterPreferences(
+    trimSelectionToLimit(sel, MAX_GROUP_SELECTIONS),
+    prefs.includeUngrouped,
+    prefs.groupLabels
+  );
 }

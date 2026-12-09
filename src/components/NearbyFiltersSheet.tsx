@@ -23,20 +23,34 @@ import { useTranslation } from 'react-i18next';
 import { useGroupFilter } from '../context/GroupFilterContext';
 import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
 import {
+  clearAllAuthorsInFilters,
+  clearAllEmojisInFilters,
   applyNearbyNoteFilters,
   ContentFormatFilter,
   DateRangePreset,
   EditedFilter,
   ExpirationStatusFilter,
+  FacetOption,
+  getAuthorSelectionState,
+  getEmojiSelectionState,
   KNOWN_COLOR_KEYS,
   NearbyNoteFilters,
   NearbyTab,
   NO_EMOJI_FILTER_KEY,
   NoteFilterFacets,
   NoteTypeFilter,
+  selectAllAuthorsInFilters,
+  selectAllEmojisInFilters,
   toggleArrayValue,
+  toggleAuthorInFilters,
+  toggleEmojiInFilters,
   UNSPECIFIED_LANGUAGE_KEY,
 } from '../lib/noteFilters';
+import {
+  MAX_AUTHOR_SELECTIONS,
+  MAX_EMOJI_SELECTIONS,
+  MAX_GROUP_SELECTIONS,
+} from '../lib/filterSelection';
 import { ModerationState, Note, NotePrivacy } from '../types';
 import { PinEmojiFilter } from './PinEmojiFilter';
 
@@ -90,6 +104,7 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
   const isSmallScreen = useIsSmallScreen();
   const {
     filterEntries,
+    groupSelectionState,
     isFilterActive: isGroupFilterActive,
     includeUngrouped,
     isGroupSelected,
@@ -99,8 +114,17 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
     clearAll: clearAllGroups,
     resetFilters: resetGroupFilters,
     ungroupedCount,
+    limitFeedback,
+    reportLimitFeedback,
+    clearLimitFeedback,
+    legacyOverflowIssues,
+    resolveLegacyOverflow,
   } = useGroupFilter();
   const [groupSearch, setGroupSearch] = useState('');
+  const [authorSearch, setAuthorSearch] = useState('');
+  const [showAllAuthors, setShowAllAuthors] = useState(false);
+  const [authorsAllSelectedUI, setAuthorsAllSelectedUI] = useState(false);
+  const [emojisAllSelectedUI, setEmojisAllSelectedUI] = useState(false);
   const titleId = useId();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -112,6 +136,10 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
 
   const handleClose = () => {
     setGroupSearch('');
+    setAuthorSearch('');
+    setShowAllAuthors(false);
+    setAuthorsAllSelectedUI(false);
+    setEmojisAllSelectedUI(false);
     onCloseRef.current();
   };
 
@@ -127,6 +155,10 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
         event.preventDefault();
         event.stopPropagation();
         setGroupSearch('');
+        setAuthorSearch('');
+        setShowAllAuthors(false);
+        setAuthorsAllSelectedUI(false);
+        setEmojisAllSelectedUI(false);
         onCloseRef.current();
       }
     };
@@ -148,11 +180,55 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
     return filterEntries.filter((entry) => entry.label.toLowerCase().includes(q));
   }, [filterEntries, groupSearch]);
 
+  const authorSel = getAuthorSelectionState(filters);
+  const emojiSel = getEmojiSelectionState(filters);
+
+  const availableAuthorEntries = useMemo<FacetOption[]>(() => {
+    const known = new Set(facets.authors.map((a) => a.value));
+    const missing: FacetOption[] = [];
+    if (authorSel.mode === 'include' || authorSel.mode === 'exclude') {
+      for (const key of authorSel.values) {
+        if (!known.has(key)) {
+          missing.push({
+            value: key,
+            label: key.replace(/^(id|name):/, ''),
+            count: 0,
+          });
+        }
+      }
+    }
+    return missing.length > 0 ? [...facets.authors, ...missing] : [...facets.authors];
+  }, [facets.authors, authorSel]);
+
+  const filteredAuthorEntries = useMemo(() => {
+    const q = authorSearch.trim().toLowerCase();
+    const list = q
+      ? availableAuthorEntries.filter(
+          (a) =>
+            a.label.toLowerCase().includes(q) || a.value.toLowerCase().includes(q)
+        )
+      : availableAuthorEntries;
+    if (!q && !showAllAuthors && list.length > 10) {
+      const prioritySet = new Set(
+        authorSel.mode === 'include' || authorSel.mode === 'exclude'
+          ? authorSel.values
+          : []
+      );
+      const priority = list.filter((a) => prioritySet.has(a.value));
+      const rest = list.filter((a) => !prioritySet.has(a.value));
+      const limitCount = Math.max(10, priority.length);
+      return [...priority, ...rest].slice(0, limitCount);
+    }
+    return list;
+  }, [availableAuthorEntries, authorSearch, showAllAuthors, authorSel]);
+
   if (!isOpen) return null;
 
   const showGroupsSection = filterEntries.length > 0 || isGroupFilterActive;
   const showAuthorSection =
-    (isSignedIn && effectiveTab === 'nearby') || facets.authors.length > 1;
+    (isSignedIn && effectiveTab === 'nearby') ||
+    availableAuthorEntries.length > 1 ||
+    authorSel.mode !== 'all';
   const showPrivacySection =
     effectiveTab === 'my_notes' || isSignedIn || facets.privacies.length > 1;
   const showModerationSection =
@@ -166,6 +242,11 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
       resetGroupFilters();
     }
     setGroupSearch('');
+    setAuthorSearch('');
+    setShowAllAuthors(false);
+    setAuthorsAllSelectedUI(false);
+    setEmojisAllSelectedUI(false);
+    clearLimitFeedback();
   };
 
   const getColorAriaLabel = (hex: string) => {
@@ -277,6 +358,75 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
 
         {/* Scrollable Sections */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-5 py-5 space-y-6">
+          {/* Legacy overflow migration banner */}
+          {effectiveTab === 'nearby' && legacyOverflowIssues.length > 0 && (
+            <div
+              role="alert"
+              data-testid="legacy-overflow-banner"
+              className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 space-y-3"
+            >
+              <p className="text-xs font-black">
+                {t(
+                  'filters.legacy_overflow_title',
+                  'Saved filter selection exceeds current limit'
+                )}
+              </p>
+              {legacyOverflowIssues.map((issue) => {
+                const fieldLabel =
+                  issue.field === 'groups'
+                    ? t('groups.filter_button', 'Groups')
+                    : issue.field === 'emojis'
+                      ? t('filters.emoji_section', 'Pin emoji')
+                      : t('filters.author_section', 'Author');
+                return (
+                  <div
+                    key={issue.field}
+                    data-testid={`legacy-overflow-issue-${issue.field}`}
+                    className="space-y-2 border-t border-amber-200/70 pt-2 first:border-t-0 first:pt-0"
+                  >
+                    <p className="text-[11px] text-amber-900">
+                      {t('filters.legacy_overflow_desc', {
+                        field: fieldLabel,
+                        count: issue.count,
+                        limit: issue.limit,
+                        defaultValue: `${fieldLabel} currently has ${issue.count} saved items, above the ${issue.limit}-item limit. Choose how to continue:`,
+                      })}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        data-testid={`legacy-trim-${issue.field}`}
+                        onClick={() => resolveLegacyOverflow(issue.field, 'trim')}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#081e2b] text-white text-[11px] font-bold hover:bg-[#0e2a38] transition-colors"
+                      >
+                        {t('filters.legacy_trim', {
+                          limit: issue.limit,
+                          defaultValue: `Keep first ${issue.limit}`,
+                        })}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`legacy-select-all-${issue.field}`}
+                        onClick={() => resolveLegacyOverflow(issue.field, 'select_all')}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[11px] font-bold hover:bg-amber-100 transition-colors"
+                      >
+                        {t('filters.legacy_select_all', 'Select all')}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`legacy-clear-all-${issue.field}`}
+                        onClick={() => resolveLegacyOverflow(issue.field, 'clear_all')}
+                        className="px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 text-[11px] font-bold hover:bg-amber-100 transition-colors"
+                      >
+                        {t('filters.legacy_clear_all', 'Clear all')}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {/* Groups */}
           {showGroupsSection && (
             <section
@@ -284,10 +434,36 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
               data-testid="filters-groups-section"
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
-                  <Folder className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{t('groups.filter_button', 'Groups')}</span>
-                </h3>
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
+                    <Folder className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{t('groups.filter_button', 'Groups')}</span>
+                  </h3>
+                  <p
+                    data-testid="groups-selection-summary"
+                    className={`text-[11px] font-semibold mt-0.5 tabular-nums ${
+                      groupSelectionState.mode === 'exclude'
+                        ? 'text-amber-700'
+                        : 'text-stone-500'
+                    }`}
+                  >
+                    {groupSelectionState.mode === 'all'
+                      ? t('groups.selection_summary_all', 'All groups selected')
+                      : groupSelectionState.mode === 'none'
+                        ? t('groups.selection_summary_none', 'No groups selected')
+                        : groupSelectionState.mode === 'exclude'
+                          ? t('groups.selection_summary_exclude', {
+                              count: groupSelectionState.values.length,
+                              limit: MAX_GROUP_SELECTIONS,
+                              defaultValue: `All except ${groupSelectionState.values.length} of ${MAX_GROUP_SELECTIONS} excluded`,
+                            })
+                          : t('groups.selection_summary_include', {
+                              count: groupSelectionState.values.length,
+                              limit: MAX_GROUP_SELECTIONS,
+                              defaultValue: `${groupSelectionState.values.length} of ${MAX_GROUP_SELECTIONS} groups selected`,
+                            })}
+                  </p>
+                </div>
                 <div className="flex items-center gap-1.5 text-[11px] font-bold">
                   <button
                     type="button"
@@ -314,6 +490,25 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
                   )}
                 </div>
               </div>
+
+              {limitFeedback?.field === 'groups' && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-testid="groups-limit-warning"
+                  className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold"
+                >
+                  {limitFeedback.mode === 'exclude'
+                    ? t('groups.limit_reached_exclude', {
+                        limit: MAX_GROUP_SELECTIONS,
+                        defaultValue: `Maximum of ${MAX_GROUP_SELECTIONS} excluded groups reached. Re-select a group or use Select all.`,
+                      })
+                    : t('groups.limit_reached_include', {
+                        limit: MAX_GROUP_SELECTIONS,
+                        defaultValue: `Maximum of ${MAX_GROUP_SELECTIONS} selected groups reached. Remove a selection to pick another.`,
+                      })}
+                </div>
+              )}
 
               {(filterEntries.length > 4 || groupSearch.trim().length > 0) && (
                 <div className="relative">
@@ -436,26 +631,137 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
 
           {/* Author & Ownership */}
           {showAuthorSection && (
-            <section className="space-y-2.5 pt-5 border-t border-stone-100 first:pt-0 first:border-t-0">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
-                  <UserIcon className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{t('filters.author_section', 'Author')}</span>
-                </h3>
+            <section
+              className="space-y-2.5 pt-5 border-t border-stone-100 first:pt-0 first:border-t-0"
+              data-testid="filters-authors-section"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5">
+                    <UserIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{t('filters.author_section', 'Author')}</span>
+                  </h3>
+                  {(authorSel.mode === 'include' || authorSel.mode === 'exclude' || authorSel.mode === 'none' || authorsAllSelectedUI) && (
+                    <p
+                      data-testid="authors-selection-summary"
+                      className={`text-[11px] font-semibold mt-0.5 tabular-nums ${
+                        authorSel.mode === 'exclude'
+                          ? 'text-amber-700'
+                          : 'text-stone-500'
+                      }`}
+                    >
+                      {authorSel.mode === 'exclude'
+                        ? t('filters.author_counter_exclude', {
+                            count: authorSel.values.length,
+                            limit: MAX_AUTHOR_SELECTIONS,
+                            defaultValue: `All except ${authorSel.values.length} of ${MAX_AUTHOR_SELECTIONS} authors excluded`,
+                          })
+                        : authorSel.mode === 'include'
+                          ? t('filters.author_counter_include', {
+                              count: authorSel.values.length,
+                              limit: MAX_AUTHOR_SELECTIONS,
+                              defaultValue: `${authorSel.values.length} of ${MAX_AUTHOR_SELECTIONS} authors selected`,
+                            })
+                          : authorSel.mode === 'none'
+                            ? t('filters.none_selected_label', 'None')
+                            : t('filters.exclude_mode_hint', 'All selected — tap items to exclude')}
+                    </p>
+                  )}
+                </div>
+
+                {availableAuthorEntries.length > 0 && (
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      data-testid="select-all-authors-button"
+                      onClick={() => {
+                        setAuthorsAllSelectedUI(true);
+                        onChange((prev) => selectAllAuthorsInFilters(prev));
+                        clearLimitFeedback();
+                      }}
+                      className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors whitespace-nowrap"
+                    >
+                      {t('filters.select_all', 'Select all')}
+                    </button>
+                    {(authorSel.mode !== 'all' || authorsAllSelectedUI) && (
+                      <button
+                        type="button"
+                        data-testid="clear-all-authors-button"
+                        onClick={() => {
+                          setAuthorsAllSelectedUI(false);
+                          onChange((prev) => clearAllAuthorsInFilters(prev));
+                          clearLimitFeedback();
+                        }}
+                        className="px-2.5 py-1.5 min-h-[34px] rounded-lg text-[#0d9488] hover:bg-teal-50 transition-colors whitespace-nowrap"
+                      >
+                        {t('filters.emoji_clear_all', 'Clear all')}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
+
+              {limitFeedback?.field === 'authors' && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-testid="authors-limit-warning"
+                  className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold"
+                >
+                  {limitFeedback.mode === 'exclude'
+                    ? t('filters.author_limit_reached_exclude', {
+                        limit: MAX_AUTHOR_SELECTIONS,
+                        defaultValue: `Maximum of ${MAX_AUTHOR_SELECTIONS} excluded authors reached. Re-select an excluded author or use Select all.`,
+                      })
+                    : t('filters.author_limit_reached_include', {
+                        limit: MAX_AUTHOR_SELECTIONS,
+                        defaultValue: `Maximum of ${MAX_AUTHOR_SELECTIONS} selected authors reached. Remove one to pick another.`,
+                      })}
+                </div>
+              )}
+
+              {availableAuthorEntries.length > 6 && (
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    data-testid="author-search-input"
+                    value={authorSearch}
+                    onChange={(e) => setAuthorSearch(e.target.value)}
+                    placeholder={t('filters.author_search_placeholder', 'Search authors...')}
+                    aria-label={t('filters.author_search_placeholder', 'Search authors...')}
+                    className="w-full min-h-[38px] pl-8 pr-8 py-1.5 rounded-xl bg-stone-100 border border-stone-200/70 text-xs text-stone-800 placeholder:text-stone-400 outline-none focus:ring-2 focus:ring-[#0d9488]"
+                  />
+                  {authorSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setAuthorSearch('')}
+                      aria-label={t('creator.clear_text', 'Clear text')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 p-1"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-2">
                 {isSignedIn && effectiveTab === 'nearby' && (
                   <button
                     type="button"
                     aria-pressed={filters.onlyMine}
-                    onClick={() =>
+                    onClick={() => {
+                      setAuthorsAllSelectedUI(false);
                       onChange((prev) => ({
                         ...prev,
                         onlyMine: !prev.onlyMine,
                         authors: !prev.onlyMine ? [] : prev.authors,
-                      }))
-                    }
+                        ...(!prev.onlyMine ? { authorMode: undefined } : {}),
+                      }));
+                    }}
                     className={chipButtonClass(filters.onlyMine)}
                   >
                     <UserIcon className="w-3.5 h-3.5" aria-hidden="true" />
@@ -463,57 +769,62 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
                   </button>
                 )}
 
-                {facets.authors.length > 1 && facets.authors.length <= 6 && (
-                  <>
-                    {facets.authors.map((author) => {
-                      const active = filters.authors.includes(author.value);
-                      return (
-                        <button
-                          key={author.value}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() =>
-                            onChange((prev) => ({
-                              ...prev,
-                              onlyMine: false,
-                              authors: toggleArrayValue(prev.authors, author.value),
-                            }))
-                          }
-                          className={chipButtonClass(active)}
-                        >
-                          <span className="truncate max-w-[160px]">{author.label}</span>
-                          <span className={`tabular-nums text-[11px] ${active ? 'text-teal-200' : 'text-stone-400'}`}>
-                            {author.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </>
-                )}
+                {filteredAuthorEntries.map((author) => {
+                  const isExcludedItem =
+                    authorSel.mode === 'exclude' && authorSel.values.includes(author.value);
+                  const active =
+                    authorSel.mode === 'none'
+                      ? false
+                      : authorSel.mode === 'all'
+                        ? authorsAllSelectedUI
+                        : authorSel.mode === 'exclude'
+                          ? !authorSel.values.includes(author.value)
+                          : authorSel.values.includes(author.value);
 
-                {facets.authors.length > 6 && (
-                  <select
-                    aria-label={t('filters.author_section', 'Author')}
-                    value={filters.authors[0] || ''}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      onChange((prev) => ({
-                        ...prev,
-                        onlyMine: false,
-                        authors: val ? [val] : [],
-                      }));
-                    }}
-                    className="min-h-[40px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-800 outline-none focus:ring-2 focus:ring-[#0d9488]"
-                  >
-                    <option value="">{t('filters.all_authors', 'All authors')}</option>
-                    {facets.authors.map((author) => (
-                      <option key={author.value} value={author.value}>
-                        {author.label} ({author.count})
-                      </option>
-                    ))}
-                  </select>
-                )}
+                  return (
+                    <button
+                      key={author.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const res = toggleAuthorInFilters(filters, author.value, {
+                          allSelectedUI: authorsAllSelectedUI,
+                        });
+                        if (res.limitReached && res.limit) {
+                          reportLimitFeedback('authors', res.limit, res.limitMode);
+                          return;
+                        }
+                        setAuthorsAllSelectedUI(res.allSelectedUI);
+                        onChange(res.filters);
+                        clearLimitFeedback();
+                      }}
+                      className={`${chipButtonClass(active)} ${
+                        isExcludedItem ? 'line-through opacity-75' : ''
+                      }`}
+                    >
+                      <span className="truncate max-w-[160px]">{author.label}</span>
+                      <span className={`tabular-nums text-[11px] ${active ? 'text-teal-200' : 'text-stone-400'}`}>
+                        {author.count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+
+              {!authorSearch.trim() && availableAuthorEntries.length > 10 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllAuthors((prev) => !prev)}
+                  className="text-xs font-bold text-[#0d9488] hover:underline"
+                >
+                  {showAllAuthors
+                    ? t('filters.show_less', 'Show less')
+                    : t('filters.show_all_count', {
+                        count: availableAuthorEntries.length,
+                        defaultValue: `Show all (${availableAuthorEntries.length})`,
+                      })}
+                </button>
+              )}
             </section>
           )}
 
@@ -658,7 +969,7 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
           )}
 
           {/* Pin Color & Pin Emoji */}
-          {(facets.colors.length > 0 || facets.emojis.length > 0 || filters.emojis.length > 0) && (
+          {(facets.colors.length > 0 || facets.emojis.length > 0 || emojiSel.mode !== 'all') && (
             <div className="space-y-5 pt-5 border-t border-stone-100">
               {facets.colors.length > 0 && (
                 <section className="space-y-2.5">
@@ -700,22 +1011,47 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
                 </section>
               )}
 
-              {(facets.emojis.length > 0 || filters.emojis.length > 0) && (
+              {(facets.emojis.length > 0 || emojiSel.mode !== 'all') && (
                 <PinEmojiFilter
                   emojis={facets.emojis}
                   selectedEmojis={filters.emojis}
-                  onToggleEmoji={(emojiValue) =>
-                    onChange((prev) => ({
-                      ...prev,
-                      emojis: toggleArrayValue(prev.emojis, emojiValue),
-                    }))
+                  selectionMode={emojiSel.mode}
+                  isAllSelectedUI={emojisAllSelectedUI}
+                  limitWarning={
+                    limitFeedback?.field === 'emojis'
+                      ? limitFeedback.mode === 'exclude'
+                        ? t('filters.emoji_limit_reached_exclude', {
+                            limit: MAX_EMOJI_SELECTIONS,
+                            defaultValue: `Maximum of ${MAX_EMOJI_SELECTIONS} excluded emojis reached. Re-select an excluded emoji or use Select all.`,
+                          })
+                        : t('filters.emoji_limit_reached_include', {
+                            limit: MAX_EMOJI_SELECTIONS,
+                            defaultValue: `Maximum of ${MAX_EMOJI_SELECTIONS} selected emojis reached. Remove an emoji to pick another.`,
+                          })
+                      : null
                   }
-                  onClearAll={() =>
-                    onChange((prev) => ({
-                      ...prev,
-                      emojis: [],
-                    }))
-                  }
+                  onToggleEmoji={(emojiValue) => {
+                    const res = toggleEmojiInFilters(filters, emojiValue, {
+                      allSelectedUI: emojisAllSelectedUI,
+                    });
+                    if (res.limitReached && res.limit) {
+                      reportLimitFeedback('emojis', res.limit, res.limitMode);
+                      return;
+                    }
+                    setEmojisAllSelectedUI(res.allSelectedUI);
+                    onChange(res.filters);
+                    clearLimitFeedback();
+                  }}
+                  onSelectAll={() => {
+                    setEmojisAllSelectedUI(true);
+                    onChange((prev) => selectAllEmojisInFilters(prev));
+                    clearLimitFeedback();
+                  }}
+                  onClearAll={() => {
+                    setEmojisAllSelectedUI(false);
+                    onChange((prev) => clearAllEmojisInFilters(prev));
+                    clearLimitFeedback();
+                  }}
                   countsByEmoji={emojiCountsByValue}
                   isSmallScreen={isSmallScreen}
                 />
@@ -961,7 +1297,7 @@ export const NoteFiltersControl: React.FC<NoteFiltersControlProps> = ({
     const groupFiltered = filterNotes(baseNotes);
     const matchedIgnoringEmoji = applyNearbyNoteFilters(
       groupFiltered,
-      { ...resolvedFilters, emojis: [], searchTerm: '' },
+      { ...resolvedFilters, emojis: [], emojiMode: undefined, searchTerm: '' },
       { viewerUid: user?.uid }
     );
     const counts = new Map<string, number>();

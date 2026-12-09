@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useState, useMemo, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Settings, Cookie, CircleHelp, Sparkles, Mail } from 'lucide-react';
+import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Settings, Cookie, CircleHelp, Sparkles, Mail, Share2 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { useTranslation } from 'react-i18next';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
@@ -57,6 +57,8 @@ interface NavigationUIProps {
   onOpenReleaseNotes?: (triggerEl?: HTMLElement | null) => void;
   onOpenContact?: (triggerEl?: HTMLElement | null) => void;
   onHelpMenuOpenChange?: (isOpen: boolean) => void;
+  onOpenShareFilters?: () => void;
+  isSharedSession?: boolean;
 }
 
 export const NavigationUI = ({
@@ -103,6 +105,8 @@ export const NavigationUI = ({
   onOpenReleaseNotes,
   onOpenContact,
   onHelpMenuOpenChange,
+  onOpenShareFilters,
+  isSharedSession = false,
 }: NavigationUIProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
@@ -370,6 +374,28 @@ export const NavigationUI = ({
           </button>
 
           {canShowMapFilters && <NoteFiltersControl variant="map" user={user} />}
+          {canShowMapFilters && onOpenShareFilters && (
+            <button
+              type="button"
+              onClick={onOpenShareFilters}
+              data-testid="map-share-filters-button"
+              aria-label={t('shareFilters.button', 'Share filters')}
+              title={t('shareFilters.button', 'Share filters')}
+              className={`relative p-3 rounded-2xl shadow-lg border transition-all flex items-center justify-center ${
+                isSharedSession
+                  ? 'bg-teal-50 text-[#0d9488] border-teal-200 hover:bg-teal-100'
+                  : 'bg-white text-stone-600 border-stone-100 hover:bg-stone-50'
+              }`}
+            >
+              <Share2 className="w-5 h-5" aria-hidden="true" />
+              {isSharedSession && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#0d9488]"
+                />
+              )}
+            </button>
+          )}
         </div>
 
         <div className="flex gap-2 pointer-events-auto">

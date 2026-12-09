@@ -246,7 +246,7 @@ describe('AnchorView progressive multi-field filters and sorting', () => {
     expect(screen.queryByText('City park bench')).not.toBeInTheDocument();
 
     const strip = screen.getByTestId('nearby-active-filters-strip');
-    fireEvent.click(within(strip).getByRole('button', { name: /Groups: Events/i }));
+    fireEvent.click(within(strip).getByRole('button', { name: /Groups: All except Ungrouped/i }));
 
     expect(screen.getByText('Farmers market')).toBeInTheDocument();
     expect(screen.getByText('City park bench')).toBeInTheDocument();

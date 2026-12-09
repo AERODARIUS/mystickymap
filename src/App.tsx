@@ -5,6 +5,8 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { APIProvider, Map } from '@vis.gl/react-google-maps';
+import { useTranslation } from 'react-i18next';
+import { AlertTriangle, Globe, X } from 'lucide-react';
 import { auth, googleProvider, signInWithPopup, onAuthStateChanged, db, handleFirestoreError, OperationType, serverTimestamp, logAnalyticsEvent } from './firebase';
 import { collection, addDoc, updateDoc, doc, Timestamp, deleteField } from 'firebase/firestore';
 import { User } from 'firebase/auth';
@@ -28,7 +30,9 @@ import { ConsentBanner } from './components/ConsentBanner';
 import { ContactArea } from './components/ContactArea';
 import { ReleaseNotesDialog } from './components/ReleaseNotesDialog';
 import { WelcomeTour } from './components/WelcomeTour';
+import { ShareFiltersDialog } from './components/ShareFiltersDialog';
 import { GroupFilterProvider, useGroupFilter } from './context/GroupFilterContext';
+import type { FilterUrlDecodeErrorReason, SharedGeographicArea } from './lib/filterUrlCodec';
 
 // Hooks & Utils
 import { useNotes } from './hooks/useNotes';
@@ -237,6 +241,23 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
     helpMenuOpenState.ownerKey === identityKey &&
     helpMenuOpenState.open;
 
+  const { t } = useTranslation();
+  const {
+    availableGroups,
+    filterNotes,
+    sharedFilters,
+    isSharedSession,
+    sharedUrlStatus,
+    sharedUrlError,
+    sharedUrlBudgetExceeded,
+    sharedGeoArea,
+    exitSharedSession,
+    dismissSharedUrlError,
+  } = useGroupFilter();
+
+  const [mapViewport, setMapViewport] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
+  const [isMapShareDialogOpen, setIsMapShareDialogOpen] = useState(false);
+
   const hasUrlNoteParam =
     typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('noteId'));
 
@@ -260,6 +281,9 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
     !currentIdentityUiState.tourDismissed &&
     view === 'map' &&
     !hasUrlNoteParam &&
+    !isSharedSession &&
+    !sharedUrlError &&
+    sharedUrlStatus !== 'loading' &&
     !hasBlockingInteraction &&
     !isReleaseDialogOpen &&
     !isManualTourOpen &&
@@ -318,8 +342,6 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
     }));
   }, [currentUid, identityKey, currentIdentityUiState.seenReleaseVersion]);
 
-  const { availableGroups, filterNotes, sharedFilters } = useGroupFilter();
-
   const filteredMapNotes = useMemo(() => {
     const groupFiltered = filterNotes(notes);
     return applyNearbyNoteFilters(
@@ -360,15 +382,43 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
 
   const { userLocation, heading, isPermissionDenied, isLocationUnavailable } = useLocation(isTrackingLocation, handlePermissionDenied);
 
+  const mapCandidateGeoArea = useMemo<SharedGeographicArea | null>(() => {
+    if (mapViewport) {
+      return {
+        lat: Number(mapViewport.lat.toFixed(6)),
+        lng: Number(mapViewport.lng.toFixed(6)),
+        zoom: Math.round(mapViewport.zoom),
+      };
+    }
+    if (sharedGeoArea) {
+      return {
+        lat: Number(sharedGeoArea.lat.toFixed(6)),
+        lng: Number(sharedGeoArea.lng.toFixed(6)),
+        zoom: sharedGeoArea.zoom,
+      };
+    }
+    if (userLocation) {
+      return {
+        lat: Number(userLocation.lat.toFixed(6)),
+        lng: Number(userLocation.lng.toFixed(6)),
+        zoom: DEFAULT_USER_ZOOM,
+      };
+    }
+    return null;
+  }, [mapViewport, sharedGeoArea, userLocation]);
+
   const updateView = useCallback((nextView: AppView) => {
     setViewState(nextView);
     if (typeof window !== 'undefined') {
       const nextPath = getPathForView(nextView);
       if (window.location.pathname !== nextPath) {
-        window.history.pushState({ view: nextView }, '', nextPath);
+        const nextUrl = isSharedSession
+          ? buildViewUrl(nextView, { preserveSearch: window.location.search })
+          : nextPath;
+        window.history.pushState({ view: nextView }, '', nextUrl);
       }
     }
-  }, []);
+  }, [isSharedSession]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -927,8 +977,17 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
         <div className="absolute inset-0">
           {view === 'map' ? (
             <Map
-              defaultCenter={visibleSelectedNote?.location || userLocation || WORLD_VIEW_CENTER}
-              defaultZoom={visibleSelectedNote?.location || userLocation ? DEFAULT_USER_ZOOM : WORLD_VIEW_ZOOM}
+              defaultCenter={
+                visibleSelectedNote?.location ||
+                (sharedGeoArea ? { lat: sharedGeoArea.lat, lng: sharedGeoArea.lng } : null) ||
+                userLocation ||
+                WORLD_VIEW_CENTER
+              }
+              defaultZoom={
+                visibleSelectedNote?.location
+                  ? DEFAULT_USER_ZOOM
+                  : sharedGeoArea?.zoom ?? (sharedGeoArea || userLocation ? DEFAULT_USER_ZOOM : WORLD_VIEW_ZOOM)
+              }
               mapId={MAP_ID}
               clickableIcons={false}
               style={{ width: '100%', height: '100%' }}
@@ -949,6 +1008,8 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
                 hasInitiallyPositioned={hasInitiallyPositioned}
                 onInitialPositionComplete={handleInitialPositionComplete}
                 isLocationDenied={isPermissionDenied || isLocationUnavailable}
+                sharedGeoArea={sharedGeoArea}
+                onViewportChange={setMapViewport}
               />
               
               <MapMarkers 
@@ -1074,7 +1135,110 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
           onOpenReleaseNotes={handleOpenReleaseNotesFromHelp}
           onOpenContact={handleOpenContactFromHelp}
           onHelpMenuOpenChange={handleHelpMenuOpenChange}
+          onOpenShareFilters={() => setIsMapShareDialogOpen(true)}
+          isSharedSession={isSharedSession}
         />
+
+        {/* Map View Shared Filters Indicator */}
+        {view === 'map' && isSharedSession && !sharedUrlError && !isCreating && !editingNote && (
+          <div className="absolute bottom-28 left-1/2 -translate-x-1/2 z-20 px-4 max-w-sm w-full pointer-events-none flex justify-center">
+            <div
+              data-testid="map-shared-session-banner"
+              className="pointer-events-auto inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border border-teal-200 shadow-lg text-xs"
+            >
+              <Globe className="w-4 h-4 text-[#0d9488] shrink-0" aria-hidden="true" />
+              <span className="font-bold text-[#081e2b]">
+                {t('shareFilters.active_banner', 'Viewing shared filter link')}
+              </span>
+              <button
+                type="button"
+                onClick={exitSharedSession}
+                data-testid="map-exit-shared-button"
+                className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#0d9488] font-bold transition-colors"
+              >
+                {t('shareFilters.exit_shared', 'Exit shared filters')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Shared URL Budget Exceeded Warning */}
+        {sharedUrlBudgetExceeded && !sharedUrlError && (
+          <div className="absolute top-24 left-1/2 -translate-x-1/2 w-full max-w-sm px-4 z-[65] pointer-events-none">
+            <div
+              role="alert"
+              data-testid="shared-url-budget-warning"
+              className="pointer-events-auto bg-amber-50 border border-amber-200 text-amber-950 p-3.5 rounded-2xl shadow-xl flex items-start gap-2.5 text-xs"
+            >
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="font-semibold">
+                {t('shareFilters.budget_error', {
+                  budget: 1800,
+                  defaultValue:
+                    'This filter combination produces a URL larger than 1800 characters. Simplify your filters and try again.',
+                })}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Shared URL Decode Error Toast */}
+        {sharedUrlError && (
+          <div className="absolute top-24 left-1/2 -translate-x-1/2 w-full max-w-sm px-4 z-[70] pointer-events-none">
+            <div
+              role="alert"
+              data-testid="shared-url-error-banner"
+              className="pointer-events-auto bg-red-600 text-white p-4 rounded-2xl shadow-2xl flex items-start gap-3 text-xs"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="flex-1 min-w-0">
+                <p className="font-bold">
+                  {t('shareFilters.url_error_title', 'Invalid filter link')}
+                </p>
+                <p className="opacity-95 mt-1">
+                  {(() => {
+                    const messages: Record<FilterUrlDecodeErrorReason, string> = {
+                      unsupported_version: t(
+                        'shareFilters.url_error_version',
+                        'This shared filter link uses an unsupported format version. Default filters were loaded.'
+                      ),
+                      malformed_compressed_payload: t(
+                        'shareFilters.url_error_corrupt',
+                        'The compressed filter link is corrupted and could not be loaded.'
+                      ),
+                      decompressed_too_large: t(
+                        'shareFilters.url_error_too_large',
+                        'The shared filter link exceeds the maximum allowed payload size.'
+                      ),
+                      compression_unsupported: t(
+                        'shareFilters.url_error_corrupt',
+                        'The compressed filter link is corrupted and could not be loaded.'
+                      ),
+                      invalid_parameter: t(
+                        'shareFilters.url_error_invalid',
+                        'The shared filter link contains invalid parameters and could not be applied.'
+                      ),
+                      selection_limit_exceeded: t(
+                        'shareFilters.url_error_too_large',
+                        'The shared filter link exceeds the maximum allowed payload size.'
+                      ),
+                    };
+                    return messages[sharedUrlError];
+                  })()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissSharedUrlError}
+                data-testid="dismiss-shared-url-error-button"
+                aria-label={t('shareFilters.url_error_dismiss', 'Dismiss')}
+                className="p-1.5 hover:bg-white/15 rounded-lg transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Login Error Toast */}
         {loginError && (
@@ -1094,6 +1258,13 @@ function AppShellInner({ user, isAuthReady, notes, myNotes, refreshNotes }: AppS
           </div>
         )}
       </div>
+
+      <ShareFiltersDialog
+        isOpen={isMapShareDialogOpen}
+        onClose={() => setIsMapShareDialogOpen(false)}
+        view="map"
+        candidateGeoArea={mapCandidateGeoArea}
+      />
 
       <QRCodeDisplay 
         noteId={qrCodeNoteId || ''} 

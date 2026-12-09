@@ -1,6 +1,21 @@
 import { ModerationState, Note, NotePrivacy, SUPPORTED_LANGUAGES } from '../types';
 import { isNoteExpired, parseCalendarDate } from './expiration';
 import { compareEmojiCatalogOrder, NO_EMOJI_FILTER_KEY } from './emojiCatalog';
+import {
+  clearAllSelection,
+  getSelectionExplicitCount,
+  isValueSelected,
+  MAX_AUTHOR_SELECTIONS,
+  MAX_EMOJI_SELECTIONS,
+  MAX_SEARCH_TERM_CODE_POINTS,
+  normalizeSelectionState,
+  selectAllSelection,
+  type SelectionMode,
+  type SelectionState,
+  sliceUnicodeCodePoints,
+  toggleSelectionValue,
+  trimSelectionToLimit,
+} from './filterSelection';
 import { normalizeGroupName } from './groups';
 import { markdownToPlainText } from './richText';
 
@@ -36,12 +51,14 @@ export interface NearbyNoteFilters {
   searchTerm: string;
   onlyMine: boolean;
   authors: string[];
+  authorMode?: SelectionMode;
   privacies: NotePrivacy[];
   languages: string[];
   noteType: NoteTypeFilter;
   contentFormat: ContentFormatFilter;
   colors: string[];
   emojis: string[];
+  emojiMode?: SelectionMode;
   datePreset: DateRangePreset;
   dateFrom: string;
   dateTo: string;
@@ -135,6 +152,88 @@ function sanitizeStringList(value: unknown): string[] {
   return out;
 }
 
+const VALID_SELECTION_MODES: ReadonlySet<SelectionMode> = new Set([
+  'all',
+  'none',
+  'include',
+  'exclude',
+]);
+
+export function getAuthorSelectionState(
+  filters: Pick<NearbyNoteFilters, 'authors' | 'authorMode'>
+): SelectionState<string> {
+  if (filters.authorMode === 'exclude') {
+    return normalizeSelectionState({ mode: 'exclude', values: filters.authors }, 'all');
+  }
+  if (filters.authorMode === 'none') {
+    return { mode: 'none' };
+  }
+  if (filters.authors.length > 0) {
+    return normalizeSelectionState({ mode: 'include', values: filters.authors }, 'all');
+  }
+  return { mode: 'all' };
+}
+
+export function getEmojiSelectionState(
+  filters: Pick<NearbyNoteFilters, 'emojis' | 'emojiMode'>
+): SelectionState<string> {
+  if (filters.emojiMode === 'exclude') {
+    return normalizeSelectionState({ mode: 'exclude', values: filters.emojis }, 'all');
+  }
+  if (filters.emojiMode === 'none') {
+    return { mode: 'none' };
+  }
+  if (filters.emojis.length > 0) {
+    return normalizeSelectionState({ mode: 'include', values: filters.emojis }, 'all');
+  }
+  return { mode: 'all' };
+}
+
+export function withAuthorSelection(
+  filters: NearbyNoteFilters,
+  rawSelection: SelectionState<string>
+): NearbyNoteFilters {
+  const selection = normalizeSelectionState(rawSelection, 'all');
+  if (selection.mode === 'all') {
+    const next = { ...filters, authors: [] };
+    delete next.authorMode;
+    return next;
+  }
+  if (selection.mode === 'none') {
+    return { ...filters, authors: [], authorMode: 'none' };
+  }
+  return {
+    ...filters,
+    authors: [...selection.values],
+    authorMode: selection.mode,
+  };
+}
+
+export function withEmojiSelection(
+  filters: NearbyNoteFilters,
+  rawSelection: SelectionState<string>
+): NearbyNoteFilters {
+  const selection = normalizeSelectionState(rawSelection, 'all');
+  if (selection.mode === 'all') {
+    const next = { ...filters, emojis: [] };
+    delete next.emojiMode;
+    return next;
+  }
+  if (selection.mode === 'none') {
+    return { ...filters, emojis: [], emojiMode: 'none' };
+  }
+  return {
+    ...filters,
+    emojis: [...selection.values],
+    emojiMode: selection.mode,
+  };
+}
+
+export function sanitizeSearchTerm(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return sliceUnicodeCodePoints(value, MAX_SEARCH_TERM_CODE_POINTS);
+}
+
 export function loadSharedNoteFilters(
   storage: Storage | undefined = typeof window !== 'undefined' ? window.localStorage : undefined
 ): NearbyNoteFilters {
@@ -147,10 +246,20 @@ export function loadSharedNoteFilters(
     const parsed = JSON.parse(raw) as Partial<NearbyNoteFilters> | null;
     if (!parsed || typeof parsed !== 'object') return defaults;
 
-    return {
+    const authors = sanitizeStringList(parsed.authors);
+    const authorMode = VALID_SELECTION_MODES.has(parsed.authorMode as SelectionMode)
+      ? (parsed.authorMode as SelectionMode)
+      : undefined;
+    const emojis = sanitizeStringList(parsed.emojis);
+    const emojiMode = VALID_SELECTION_MODES.has(parsed.emojiMode as SelectionMode)
+      ? (parsed.emojiMode as SelectionMode)
+      : undefined;
+
+    const base: NearbyNoteFilters = {
       searchTerm: '',
       onlyMine: Boolean(parsed.onlyMine),
-      authors: sanitizeStringList(parsed.authors),
+      authors,
+      ...(authorMode && authorMode !== 'all' ? { authorMode } : {}),
       privacies: sanitizeStringList(parsed.privacies).filter((p): p is NotePrivacy =>
         VALID_PRIVACIES.has(p as NotePrivacy)
       ),
@@ -162,7 +271,8 @@ export function loadSharedNoteFilters(
         ? (parsed.contentFormat as ContentFormatFilter)
         : 'all',
       colors: sanitizeStringList(parsed.colors),
-      emojis: sanitizeStringList(parsed.emojis),
+      emojis,
+      ...(emojiMode && emojiMode !== 'all' ? { emojiMode } : {}),
       datePreset: VALID_DATE_PRESETS.has(parsed.datePreset as DateRangePreset)
         ? (parsed.datePreset as DateRangePreset)
         : 'all',
@@ -181,6 +291,10 @@ export function loadSharedNoteFilters(
         ? (parsed.sortBy as NoteSortOption)
         : 'nearest',
     };
+
+    // Normalize selection states consistently while preserving legacy overflowing arrays
+    const withAuth = withAuthorSelection(base, getAuthorSelectionState(base));
+    return withEmojiSelection(withAuth, getEmojiSelectionState(withAuth));
   } catch {
     return defaults;
   }
@@ -420,11 +534,19 @@ export function applyNearbyNoteFilters<T extends Note>(
   const nowMs = now instanceof Date ? now.getTime() : now;
 
   const lowerSearch = filters.searchTerm.trim().toLowerCase();
-  const authorSet = filters.authors.length > 0 ? new Set(filters.authors) : null;
+  const authorSelection = getAuthorSelectionState(filters);
+  const authorSet =
+    authorSelection.mode === 'include' || authorSelection.mode === 'exclude'
+      ? new Set(authorSelection.values)
+      : undefined;
   const privacySet = filters.privacies.length > 0 ? new Set(filters.privacies) : null;
   const languageSet = filters.languages.length > 0 ? new Set(filters.languages) : null;
   const colorSet = filters.colors.length > 0 ? new Set(filters.colors.map((c) => c.toLowerCase())) : null;
-  const emojiSet = filters.emojis.length > 0 ? new Set(filters.emojis) : null;
+  const emojiSelection = getEmojiSelectionState(filters);
+  const emojiSet =
+    emojiSelection.mode === 'include' || emojiSelection.mode === 'exclude'
+      ? new Set(emojiSelection.values)
+      : undefined;
   const moderationSet =
     filters.moderationStates.length > 0 ? new Set(filters.moderationStates) : null;
 
@@ -460,8 +582,10 @@ export function applyNearbyNoteFilters<T extends Note>(
       return false;
     }
 
-    if (authorSet && !authorSet.has(getAuthorFilterKey(note))) {
-      return false;
+    if (authorSelection.mode !== 'all') {
+      if (!isValueSelected(authorSelection, getAuthorFilterKey(note), authorSet)) {
+        return false;
+      }
     }
 
     if (privacySet && !privacySet.has(note.privacy || 'public')) {
@@ -490,9 +614,9 @@ export function applyNearbyNoteFilters<T extends Note>(
       return false;
     }
 
-    if (emojiSet) {
+    if (emojiSelection.mode !== 'all') {
       const emojiKey = (note.emoji || '').trim() || NO_EMOJI_FILTER_KEY;
-      if (!emojiSet.has(emojiKey)) {
+      if (!isValueSelected(emojiSelection, emojiKey, emojiSet)) {
         return false;
       }
     }
@@ -568,13 +692,20 @@ export function sortNearbyNotes<T extends Note & { distance?: number }>(
 export function countActiveExtraFilters(filters: NearbyNoteFilters): number {
   let count = 0;
   if (filters.onlyMine) count += 1;
-  count += filters.authors.length;
+  const authorSel = getAuthorSelectionState(filters);
+  if (authorSel.mode === 'none') count += 1;
+  else if (authorSel.mode === 'include' || authorSel.mode === 'exclude') count += authorSel.values.length;
+
   count += filters.privacies.length;
   count += filters.languages.length;
   if (filters.noteType !== 'all') count += 1;
   if (filters.contentFormat !== 'all') count += 1;
   count += filters.colors.length;
-  count += filters.emojis.length;
+
+  const emojiSel = getEmojiSelectionState(filters);
+  if (emojiSel.mode === 'none') count += 1;
+  else if (emojiSel.mode === 'include' || emojiSel.mode === 'exclude') count += emojiSel.values.length;
+
   if (
     filters.datePreset !== 'all' &&
     (filters.datePreset !== 'custom' || Boolean(filters.dateFrom || filters.dateTo))
@@ -592,3 +723,125 @@ export function toggleArrayValue<T extends string>(items: ReadonlyArray<T>, valu
     ? items.filter((item) => item !== value)
     : [...items, value];
 }
+
+export interface MultiSelectTransitionResult {
+  filters: NearbyNoteFilters;
+  changed: boolean;
+  limitReached: boolean;
+  limit?: number;
+  limitMode?: 'include' | 'exclude';
+  /**
+   * Indicates whether all items should appear visually selected (exclude or all-checked UI state).
+   */
+  allSelectedUI: boolean;
+}
+
+export function toggleAuthorInFilters(
+  filters: NearbyNoteFilters,
+  authorKey: string,
+  options: { allSelectedUI?: boolean } = {}
+): MultiSelectTransitionResult {
+  const current = getAuthorSelectionState(filters);
+  const allMeansChecked =
+    current.mode === 'exclude' || Boolean(options.allSelectedUI);
+
+  const result = toggleSelectionValue(current, authorKey, {
+    limit: MAX_AUTHOR_SELECTIONS,
+    emptyBehavior: 'all',
+    allMeansChecked,
+  });
+
+  if (!result.changed) {
+    return {
+      filters,
+      changed: false,
+      limitReached: result.limitReached,
+      limit: result.limit,
+      limitMode: result.limitMode,
+      allSelectedUI: current.mode === 'exclude' || (current.mode === 'all' && allMeansChecked),
+    };
+  }
+
+  const nextFilters = withAuthorSelection(
+    { ...filters, onlyMine: false },
+    result.state
+  );
+
+  // Preserve visual all-selected state if user just removed the last exclusion (`exclude` -> `all`)
+  const staysAllSelected =
+    current.mode === 'exclude' && result.state.mode === 'all';
+
+  return {
+    filters: nextFilters,
+    changed: true,
+    limitReached: false,
+    allSelectedUI: result.state.mode === 'exclude' || staysAllSelected,
+  };
+}
+
+export function toggleEmojiInFilters(
+  filters: NearbyNoteFilters,
+  emojiKey: string,
+  options: { allSelectedUI?: boolean } = {}
+): MultiSelectTransitionResult {
+  const current = getEmojiSelectionState(filters);
+  const allMeansChecked =
+    current.mode === 'exclude' || Boolean(options.allSelectedUI);
+
+  const result = toggleSelectionValue(current, emojiKey, {
+    limit: MAX_EMOJI_SELECTIONS,
+    emptyBehavior: 'all',
+    allMeansChecked,
+  });
+
+  if (!result.changed) {
+    return {
+      filters,
+      changed: false,
+      limitReached: result.limitReached,
+      limit: result.limit,
+      limitMode: result.limitMode,
+      allSelectedUI: current.mode === 'exclude' || (current.mode === 'all' && allMeansChecked),
+    };
+  }
+
+  const nextFilters = withEmojiSelection(filters, result.state);
+  const staysAllSelected =
+    current.mode === 'exclude' && result.state.mode === 'all';
+
+  return {
+    filters: nextFilters,
+    changed: true,
+    limitReached: false,
+    allSelectedUI: result.state.mode === 'exclude' || staysAllSelected,
+  };
+}
+
+export function selectAllAuthorsInFilters(filters: NearbyNoteFilters): NearbyNoteFilters {
+  return withAuthorSelection({ ...filters, onlyMine: false }, selectAllSelection());
+}
+
+export function clearAllAuthorsInFilters(filters: NearbyNoteFilters): NearbyNoteFilters {
+  return withAuthorSelection(filters, clearAllSelection('all'));
+}
+
+export function selectAllEmojisInFilters(filters: NearbyNoteFilters): NearbyNoteFilters {
+  return withEmojiSelection(filters, selectAllSelection());
+}
+
+export function clearAllEmojisInFilters(filters: NearbyNoteFilters): NearbyNoteFilters {
+  return withEmojiSelection(filters, clearAllSelection('all'));
+}
+
+export function trimOverflowingAuthorFilters(filters: NearbyNoteFilters): NearbyNoteFilters {
+  const sel = getAuthorSelectionState(filters);
+  if (getSelectionExplicitCount(sel) <= MAX_AUTHOR_SELECTIONS) return filters;
+  return withAuthorSelection(filters, trimSelectionToLimit(sel, MAX_AUTHOR_SELECTIONS));
+}
+
+export function trimOverflowingEmojiFilters(filters: NearbyNoteFilters): NearbyNoteFilters {
+  const sel = getEmojiSelectionState(filters);
+  if (getSelectionExplicitCount(sel) <= MAX_EMOJI_SELECTIONS) return filters;
+  return withEmojiSelection(filters, trimSelectionToLimit(sel, MAX_EMOJI_SELECTIONS));
+}
+

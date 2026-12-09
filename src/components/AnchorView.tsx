@@ -34,6 +34,8 @@ import {
   countActiveExtraFilters,
   createDefaultNearbyFilters,
   extractNoteFilterFacets,
+  getAuthorSelectionState,
+  getEmojiSelectionState,
   getLanguageLabel,
   KNOWN_COLOR_KEYS,
   NearbyNoteFilters,
@@ -42,9 +44,17 @@ import {
   NoteSortOption,
   sortNearbyNotes,
   UNSPECIFIED_LANGUAGE_KEY,
+  withAuthorSelection,
+  withEmojiSelection,
 } from '../lib/noteFilters';
+import {
+  countUnicodeCodePoints,
+  MAX_SEARCH_TERM_CODE_POINTS,
+  sliceUnicodeCodePoints,
+} from '../lib/filterSelection';
 import { useGroupFilter } from '../context/GroupFilterContext';
 import { NoteFiltersControl } from './NearbyFiltersSheet';
+import { ShareFiltersDialog } from './ShareFiltersDialog';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { db, handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { doc, deleteDoc } from 'firebase/firestore';
@@ -91,18 +101,28 @@ export const AnchorView = ({
     filterEntries,
     isFilterActive,
     includeUngrouped,
-    selectedGroupKeys,
+    groupSelectionState,
     resetFilters: resetGroupFilters,
     sharedFilters,
     setSharedFilters,
+    setSharedSearchTerm,
     activeSharedFiltersCount,
+    sharedGeoArea,
+    setSharedGeoArea,
+    isSharedSession,
+    sharedUrlBudgetExceeded,
+    exitSharedSession,
+    limitFeedback,
+    clearLimitFeedback,
   } = useGroupFilter();
 
   const [activeTab, setActiveTab] = useState<NearbyTab>('nearby');
-  const [radius, setRadius] = useState<number>(1000); // meters
+  const [localRadius, setLocalRadius] = useState<number>(() => sharedGeoArea?.radius ?? 1000);
   const [myNotesFilters, setMyNotesFilters] = useState<NearbyNoteFilters>(() =>
     createDefaultNearbyFilters('my_notes')
   );
+  const [myNotesSearchLimitReached, setMyNotesSearchLimitReached] = useState(false);
+  const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -126,6 +146,20 @@ export const AnchorView = ({
 
   const effectiveTab: NearbyTab = user ? activeTab : 'nearby';
   const currentFilters = effectiveTab === 'nearby' ? sharedFilters : myNotesFilters;
+  const radius =
+    effectiveTab === 'nearby' && sharedGeoArea?.radius
+      ? sharedGeoArea.radius
+      : localRadius;
+
+  const handleRadiusChange = useCallback(
+    (nextRadius: number) => {
+      setLocalRadius(nextRadius);
+      if (effectiveTab === 'nearby' && sharedGeoArea) {
+        setSharedGeoArea((prev) => (prev ? { ...prev, radius: nextRadius } : prev));
+      }
+    },
+    [effectiveTab, setSharedGeoArea, sharedGeoArea]
+  );
 
   const updateCurrentFilters = useCallback<
     React.Dispatch<React.SetStateAction<NearbyNoteFilters>>
@@ -145,15 +179,31 @@ export const AnchorView = ({
     [myNotes]
   );
 
+  const effectiveOrigin = useMemo(() => {
+    if (effectiveTab === 'nearby' && sharedGeoArea) {
+      return { lat: sharedGeoArea.lat, lng: sharedGeoArea.lng };
+    }
+    return userLocation;
+  }, [effectiveTab, sharedGeoArea, userLocation]);
+
+  const candidateGeoArea = useMemo(() => {
+    if (!effectiveOrigin) return null;
+    return {
+      lat: Number(effectiveOrigin.lat.toFixed(6)),
+      lng: Number(effectiveOrigin.lng.toFixed(6)),
+      radius,
+    };
+  }, [effectiveOrigin, radius]);
+
   // Base notes within tab (+ radius on nearby) before group & field filters
   const preGroupScopeNotes = useMemo(() => {
     const source = effectiveTab === 'my_notes' ? myNotes : notes;
     const withDistance = source.map((note) => ({
       ...note,
-      distance: userLocation
+      distance: effectiveOrigin
         ? calculateDistance(
-            userLocation.lat,
-            userLocation.lng,
+            effectiveOrigin.lat,
+            effectiveOrigin.lng,
             note.location.lat,
             note.location.lng
           )
@@ -164,7 +214,7 @@ export const AnchorView = ({
       return withDistance.filter((n) => n.distance <= radius);
     }
     return withDistance;
-  }, [effectiveTab, myNotes, notes, userLocation, radius]);
+  }, [effectiveTab, myNotes, notes, effectiveOrigin, radius]);
 
   // Share the exact same discovery facets with Map View on Nearby tab; compute per-tab facets for My Notes
   const facets = useMemo(
@@ -219,20 +269,44 @@ export const AnchorView = ({
 
     if (isFilterActive) {
       let groupLabel: string;
-      if (selectedGroupKeys.size === 0 && !includeUngrouped) {
+      if (groupSelectionState.mode === 'all') {
+        groupLabel = `${t('groups.filter_button', 'Groups')}: ${t(
+          'groups.all_except_ungrouped',
+          'All except Ungrouped'
+        )}`;
+      } else if (groupSelectionState.mode === 'none' && !includeUngrouped) {
         groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.none_selected', 'None')}`;
-      } else if (selectedGroupKeys.size === 0 && includeUngrouped) {
+      } else if (groupSelectionState.mode === 'none') {
         groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.ungrouped', 'Ungrouped')}`;
-      } else if (selectedGroupKeys.size === 1 && !includeUngrouped) {
-        const [onlyKey] = Array.from(selectedGroupKeys);
-        const entry = filterEntries.find((item) => item.key === onlyKey);
-        groupLabel = `${t('groups.filter_button', 'Groups')}: ${entry?.label || onlyKey}`;
+      } else if (groupSelectionState.mode === 'exclude') {
+        const values = groupSelectionState.values;
+        if (values.length === 1 && includeUngrouped) {
+          const onlyKey = values[0];
+          const entry = filterEntries.find((item) => item.key === onlyKey);
+          groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.all_except_one', {
+            label: entry?.label || onlyKey,
+            defaultValue: `All except ${entry?.label || onlyKey}`,
+          })}`;
+        } else {
+          const exclCount = values.length + (includeUngrouped ? 0 : 1);
+          groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.all_except_count', {
+            count: exclCount,
+            defaultValue: `All except ${exclCount}`,
+          })}`;
+        }
       } else {
-        const count = selectedGroupKeys.size + (includeUngrouped ? 1 : 0);
-        groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.selected_count', {
-          count,
-          defaultValue: `${count} active`,
-        })}`;
+        const values = groupSelectionState.values;
+        if (values.length === 1 && !includeUngrouped) {
+          const [onlyKey] = values;
+          const entry = filterEntries.find((item) => item.key === onlyKey);
+          groupLabel = `${t('groups.filter_button', 'Groups')}: ${entry?.label || onlyKey}`;
+        } else {
+          const count = values.length + (includeUngrouped ? 1 : 0);
+          groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.selected_count', {
+            count,
+            defaultValue: `${count} active`,
+          })}`;
+        }
       }
 
       chips.push({
@@ -251,17 +325,36 @@ export const AnchorView = ({
       });
     }
 
-    for (const authorKey of currentFilters.authors) {
-      const found = facets.authors.find((a) => a.value === authorKey);
+    const authorSel = getAuthorSelectionState(currentFilters);
+    if (authorSel.mode === 'none') {
       chips.push({
-        key: `author-${authorKey}`,
-        label: `${t('filters.author_section', 'Author')}: ${found?.label || authorKey}`,
+        key: 'author-none',
+        label: `${t('filters.author_section', 'Author')}: ${t('filters.none_selected', 'None')}`,
         onClear: () =>
-          updateCurrentFilters((prev) => ({
-            ...prev,
-            authors: prev.authors.filter((a) => a !== authorKey),
-          })),
+          updateCurrentFilters((prev) => withAuthorSelection(prev, { mode: 'all' })),
       });
+    } else if (authorSel.mode === 'include' || authorSel.mode === 'exclude') {
+      for (const authorKey of authorSel.values) {
+        const found = facets.authors.find((a) => a.value === authorKey);
+        const prefix =
+          authorSel.mode === 'exclude'
+            ? `${t('filters.author_section', 'Author')} (${t('filters.excluded_prefix', 'Excluded')})`
+            : t('filters.author_section', 'Author');
+        chips.push({
+          key: `author-${authorSel.mode}-${authorKey}`,
+          label: `${prefix}: ${found?.label || authorKey}`,
+          onClear: () =>
+            updateCurrentFilters((prev) => {
+              const curr = getAuthorSelectionState(prev);
+              if (curr.mode !== authorSel.mode) return prev;
+              const nextValues = curr.values.filter((a) => a !== authorKey);
+              return withAuthorSelection(
+                prev,
+                nextValues.length > 0 ? { mode: authorSel.mode, values: nextValues } : { mode: 'all' }
+              );
+            }),
+        });
+      }
     }
 
     for (const priv of currentFilters.privacies) {
@@ -347,19 +440,39 @@ export const AnchorView = ({
       });
     }
 
-    for (const emoji of currentFilters.emojis) {
+    const emojiSel = getEmojiSelectionState(currentFilters);
+    if (emojiSel.mode === 'none') {
       chips.push({
-        key: `emoji-${emoji}`,
-        label:
-          emoji === NO_EMOJI_FILTER_KEY
-            ? t('filters.emoji_none', 'No emoji')
-            : `${t('filters.emoji_section', 'Pin emoji')}: ${emoji}`,
+        key: 'emoji-none',
+        label: `${t('filters.emoji_section', 'Pin emoji')}: ${t('filters.none_selected', 'None')}`,
         onClear: () =>
-          updateCurrentFilters((prev) => ({
-            ...prev,
-            emojis: prev.emojis.filter((e) => e !== emoji),
-          })),
+          updateCurrentFilters((prev) => withEmojiSelection(prev, { mode: 'all' })),
       });
+    } else if (emojiSel.mode === 'include' || emojiSel.mode === 'exclude') {
+      for (const emoji of emojiSel.values) {
+        const emojiValueLabel =
+          emoji === NO_EMOJI_FILTER_KEY ? t('filters.emoji_none', 'No emoji') : emoji;
+        const label =
+          emojiSel.mode === 'exclude'
+            ? `${t('filters.emoji_section', 'Pin emoji')} (${t('filters.excluded_prefix', 'Excluded')}): ${emojiValueLabel}`
+            : emoji === NO_EMOJI_FILTER_KEY
+              ? emojiValueLabel
+              : `${t('filters.emoji_section', 'Pin emoji')}: ${emojiValueLabel}`;
+        chips.push({
+          key: `emoji-${emojiSel.mode}-${emoji}`,
+          label,
+          onClear: () =>
+            updateCurrentFilters((prev) => {
+              const curr = getEmojiSelectionState(prev);
+              if (curr.mode !== emojiSel.mode) return prev;
+              const nextValues = curr.values.filter((e) => e !== emoji);
+              return withEmojiSelection(
+                prev,
+                nextValues.length > 0 ? { mode: emojiSel.mode, values: nextValues } : { mode: 'all' }
+              );
+            }),
+        });
+      }
     }
 
     if (currentFilters.noteType !== 'all') {
@@ -437,13 +550,19 @@ export const AnchorView = ({
     currentFilters,
     facets.authors,
     filterEntries,
+    groupSelectionState,
     includeUngrouped,
     isFilterActive,
     resetGroupFilters,
-    selectedGroupKeys,
     t,
     updateCurrentFilters,
   ]);
+
+  const searchCodePoints = countUnicodeCodePoints(currentFilters.searchTerm);
+  const showSearchLimitWarning =
+    effectiveTab === 'nearby'
+      ? limitFeedback?.field === 'search_term'
+      : myNotesSearchLimitReached;
 
   return (
     <div className="h-full bg-stone-50 overflow-y-auto overscroll-y-contain touch-pan-y scrollbar-thin px-4 sm:px-6 pt-24 pb-32">
@@ -452,6 +571,14 @@ export const AnchorView = ({
         onClose={() => setDeleteId(null)}
         onConfirm={handleDelete}
         isLoading={isDeleting}
+      />
+      <ShareFiltersDialog
+        isOpen={isShareDialogOpen}
+        onClose={() => setIsShareDialogOpen(false)}
+        view="anchor"
+        effectiveTab={effectiveTab}
+        candidateGeoArea={candidateGeoArea}
+        filtersOverride={effectiveTab === 'my_notes' ? myNotesFilters : undefined}
       />
 
       <div className="max-w-3xl mx-auto space-y-6">
@@ -502,43 +629,142 @@ export const AnchorView = ({
             )}
           </div>
 
+          {effectiveTab === 'nearby' && isSharedSession && (
+            <div
+              data-testid="nearby-shared-session-banner"
+              className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-teal-50 border border-teal-200 text-xs"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Globe className="w-4 h-4 text-[#0d9488] shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="font-bold text-[#081e2b]">
+                    {t('shareFilters.active_banner', 'Viewing shared filter link')}
+                  </p>
+                  {sharedUrlBudgetExceeded && (
+                    <p
+                      role="alert"
+                      className="text-[11px] font-semibold text-red-700 mt-0.5"
+                    >
+                      {t('shareFilters.budget_error', {
+                        budget: 1800,
+                        defaultValue:
+                          'This filter combination produces a URL larger than 1800 characters. Simplify your filters and try again.',
+                      })}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={exitSharedSession}
+                data-testid="nearby-exit-shared-button"
+                className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-100 text-[#0d9488] border border-teal-200 font-bold transition-colors shrink-0"
+              >
+                {t('shareFilters.exit_shared', 'Exit shared filters')}
+              </button>
+            </div>
+          )}
+
           <div className="space-y-4">
             {/* Search */}
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 pointer-events-none" />
-              <input
-                type="search"
-                placeholder={t('anchor.search_placeholder')}
-                aria-label={t('anchor.search_placeholder')}
-                value={currentFilters.searchTerm}
-                onChange={(e) =>
-                  updateCurrentFilters((prev) => ({
-                    ...prev,
-                    searchTerm: e.target.value,
-                  }))
-                }
-                className="w-full pl-10 pr-10 py-3 bg-stone-100 border-none rounded-2xl text-sm text-stone-900 placeholder:text-stone-400 focus:ring-2 focus:ring-[#0d9488] outline-none"
-              />
-              {hasSearch && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateCurrentFilters((prev) => ({ ...prev, searchTerm: '' }))
-                  }
-                  aria-label={t('creator.clear_text', 'Clear text')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full text-stone-400 hover:text-stone-700 hover:bg-stone-200/70 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            <div className="space-y-1.5">
+              <div className="relative">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 pointer-events-none" />
+                <input
+                  type="search"
+                  placeholder={t('anchor.search_placeholder')}
+                  aria-label={t('anchor.search_placeholder')}
+                  value={currentFilters.searchTerm}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    if (effectiveTab === 'nearby') {
+                      setSharedSearchTerm(nextVal);
+                    } else {
+                      const cpCount = countUnicodeCodePoints(nextVal);
+                      const bounded =
+                        cpCount > MAX_SEARCH_TERM_CODE_POINTS
+                          ? sliceUnicodeCodePoints(nextVal, MAX_SEARCH_TERM_CODE_POINTS)
+                          : nextVal;
+                      setMyNotesSearchLimitReached(cpCount > MAX_SEARCH_TERM_CODE_POINTS);
+                      setMyNotesFilters((prev) => ({
+                        ...prev,
+                        searchTerm: bounded,
+                      }));
+                    }
+                  }}
+                  className="w-full pl-10 pr-10 py-3 bg-stone-100 border-none rounded-2xl text-sm text-stone-900 placeholder:text-stone-400 focus:ring-2 focus:ring-[#0d9488] outline-none"
+                />
+                {hasSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (effectiveTab === 'nearby') {
+                        setSharedSearchTerm('');
+                        clearLimitFeedback();
+                      } else {
+                        setMyNotesSearchLimitReached(false);
+                        setMyNotesFilters((prev) => ({ ...prev, searchTerm: '' }));
+                      }
+                    }}
+                    aria-label={t('creator.clear_text', 'Clear text')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full text-stone-400 hover:text-stone-700 hover:bg-stone-200/70 transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {(showSearchLimitWarning || searchCodePoints >= 80) && (
+                <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
+                  <span
+                    role={showSearchLimitWarning ? 'status' : undefined}
+                    data-testid="search-limit-warning"
+                    className={
+                      showSearchLimitWarning
+                        ? 'text-amber-800 font-semibold'
+                        : 'text-stone-400'
+                    }
+                  >
+                    {showSearchLimitWarning
+                      ? t('filters.limit_search_reached', {
+                          max: MAX_SEARCH_TERM_CODE_POINTS,
+                          defaultValue: `Search terms are limited to ${MAX_SEARCH_TERM_CODE_POINTS} characters.`,
+                        })
+                      : ''}
+                  </span>
+                  <span className="text-stone-400 tabular-nums shrink-0">
+                    {searchCodePoints}/{MAX_SEARCH_TERM_CODE_POINTS}
+                  </span>
+                </div>
               )}
             </div>
 
             {/* Radius Slider (Nearby tab) */}
             {effectiveTab === 'nearby' && (
               <div className="space-y-2 pt-1">
-                <div className="flex justify-between text-xs font-bold text-stone-500 uppercase tracking-wider">
+                <div className="flex justify-between items-center gap-2 text-xs font-bold text-stone-500 uppercase tracking-wider flex-wrap">
                   <span>{t('anchor.radius_label')}</span>
-                  <span className="text-stone-900 tabular-nums">
+                  {sharedGeoArea && (
+                    <div className="flex items-center gap-2 normal-case tracking-normal text-[11px] font-semibold text-[#0d9488]">
+                      <span data-testid="nearby-shared-area-indicator">
+                        {t('shareFilters.shared_area_badge', {
+                          lat: sharedGeoArea.lat.toFixed(3),
+                          lng: sharedGeoArea.lng.toFixed(3),
+                          defaultValue: `Area: ${sharedGeoArea.lat.toFixed(3)}, ${sharedGeoArea.lng.toFixed(3)}`,
+                        })}
+                      </span>
+                      {userLocation && (
+                        <button
+                          type="button"
+                          onClick={() => setSharedGeoArea(null)}
+                          data-testid="use-my-location-button"
+                          className="underline hover:text-[#081e2b]"
+                        >
+                          {t('shareFilters.use_my_location', 'Use my location')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <span className="text-stone-900 tabular-nums ml-auto">
                     {radius >= 1000 ? `${(radius / 1000).toFixed(1)}km` : `${radius}m`}
                   </span>
                 </div>
@@ -549,7 +775,7 @@ export const AnchorView = ({
                   step="100"
                   aria-label={t('anchor.radius_label')}
                   value={radius}
-                  onChange={(e) => setRadius(parseInt(e.target.value, 10))}
+                  onChange={(e) => handleRadiusChange(parseInt(e.target.value, 10))}
                   className="w-full accent-[#0d9488] h-1.5 bg-stone-100 rounded-lg appearance-none cursor-pointer"
                   style={{
                     background: `linear-gradient(to right, #0d9488 0%, #0d9488 ${((radius - 100) / 9900) * 100}%, #f5f5f4 ${((radius - 100) / 9900) * 100}%, #f5f5f4 100%)`,
@@ -558,7 +784,7 @@ export const AnchorView = ({
               </div>
             )}
 
-            {/* Compact Action Toolbar: Filters + Sort + Count */}
+            {/* Compact Action Toolbar: Filters + Sort + Share + Count */}
             <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 flex-wrap">
                 <NoteFiltersControl
@@ -608,6 +834,16 @@ export const AnchorView = ({
                     </option>
                   </select>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsShareDialogOpen(true)}
+                  data-testid="nearby-share-filters-button"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-100 border border-stone-200 hover:bg-stone-200/60 text-stone-700 text-xs font-bold transition-colors whitespace-nowrap"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#0d9488]" aria-hidden="true" />
+                  <span>{t('shareFilters.button', 'Share filters')}</span>
+                </button>
               </div>
 
               <div className="flex items-center gap-2 ml-auto">

@@ -7,12 +7,17 @@ import {
   getEmojiLabel,
   getPopulatedEmojiCategories,
 } from '../lib/emojiCatalog';
+import { MAX_EMOJI_SELECTIONS, type SelectionMode } from '../lib/filterSelection';
 import { FacetOption, NO_EMOJI_FILTER_KEY } from '../lib/noteFilters';
 
 export interface PinEmojiFilterProps {
   emojis: ReadonlyArray<FacetOption>;
   selectedEmojis: ReadonlyArray<string>;
+  selectionMode?: SelectionMode;
+  isAllSelectedUI?: boolean;
+  limitWarning?: string | null;
   onToggleEmoji: (emojiValue: string) => void;
+  onSelectAll?: () => void;
   onClearAll: () => void;
   countsByEmoji?: ReadonlyMap<string, number>;
   isSmallScreen: boolean;
@@ -32,13 +37,23 @@ function resolveGridColumns(width: number, isSmallScreen: boolean): number {
 export const PinEmojiFilter: React.FC<PinEmojiFilterProps> = ({
   emojis,
   selectedEmojis,
+  selectionMode,
+  isAllSelectedUI = false,
+  limitWarning = null,
   onToggleEmoji,
+  onSelectAll,
   onClearAll,
   countsByEmoji,
   isSmallScreen,
 }) => {
   const { t, i18n } = useTranslation();
   const locale = i18n?.language;
+
+  const effectiveMode: SelectionMode =
+    selectionMode ?? (selectedEmojis.length > 0 ? 'include' : 'all');
+  const isExclusionActive = effectiveMode === 'exclude';
+  const showAllVisualChecked =
+    isExclusionActive || (effectiveMode === 'all' && isAllSelectedUI);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<EmojiCategoryId>('all');
@@ -74,7 +89,7 @@ export const PinEmojiFilter: React.FC<PinEmojiFilterProps> = ({
     return () => observer.disconnect();
   }, [isSmallScreen]);
 
-  // Ensure any previously selected emojis remain manageable even if temporarily absent from facets
+  // Ensure any previously selected/excluded emojis remain manageable even if temporarily absent from facets
   const catalogEmojis = useMemo<FacetOption[]>(() => {
     const known = new Set(emojis.map((e) => e.value));
     const missingSelected: FacetOption[] = [];
@@ -138,73 +153,143 @@ export const PinEmojiFilter: React.FC<PinEmojiFilterProps> = ({
 
   if (catalogEmojis.length === 0) return null;
 
+  const canShowClearAll =
+    effectiveMode !== 'all' || isAllSelectedUI;
+
   return (
       <section className="space-y-3 min-w-0" data-testid="pin-emoji-section">
-        {/* Header with selected count and Clear all */}
+        {/* Header with selected count, limit counter, Select all & Clear all */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5 min-w-0">
+          <h3 className="text-xs font-bold text-stone-500 uppercase tracking-wider flex items-center gap-1.5 min-w-0 flex-wrap">
             <span>{t('filters.emoji_section', 'Pin emoji')}</span>
-            {selectedEmojis.length > 0 && (
+            {effectiveMode === 'include' && selectedEmojis.length > 0 && (
+              <>
+                <span
+                  data-testid="emoji-selected-count"
+                  className="text-xs font-semibold text-[#0d9488] normal-case tracking-normal tabular-nums whitespace-nowrap"
+                >
+                  {t('filters.selected_inline', {
+                    count: selectedEmojis.length,
+                    defaultValue: `· ${selectedEmojis.length} selected`,
+                  })}
+                </span>
+                <span
+                  data-testid="emoji-limit-counter"
+                  className="text-[11px] font-medium text-stone-400 normal-case tracking-normal tabular-nums whitespace-nowrap"
+                >
+                  ({selectedEmojis.length}/{MAX_EMOJI_SELECTIONS})
+                </span>
+              </>
+            )}
+            {effectiveMode === 'exclude' && selectedEmojis.length > 0 && (
               <span
                 data-testid="emoji-selected-count"
-                className="text-xs font-semibold text-[#0d9488] normal-case tracking-normal tabular-nums whitespace-nowrap"
+                className="text-xs font-semibold text-amber-700 normal-case tracking-normal tabular-nums whitespace-nowrap"
               >
-                {t('filters.selected_inline', {
+                {t('filters.emoji_counter_exclude', {
                   count: selectedEmojis.length,
-                  defaultValue: `· ${selectedEmojis.length} selected`,
+                  limit: MAX_EMOJI_SELECTIONS,
+                  defaultValue: `All except ${selectedEmojis.length} of ${MAX_EMOJI_SELECTIONS} emojis excluded`,
                 })}
+              </span>
+            )}
+            {effectiveMode === 'none' && (
+              <span
+                data-testid="emoji-selected-count"
+                className="text-xs font-semibold text-stone-600 normal-case tracking-normal whitespace-nowrap"
+              >
+                {t('filters.none_selected_label', 'None')}
+              </span>
+            )}
+            {effectiveMode === 'all' && isAllSelectedUI && (
+              <span className="text-[11px] font-medium text-[#0d9488] normal-case tracking-normal">
+                {t('filters.exclude_mode_hint', 'All selected — tap items to exclude')}
               </span>
             )}
           </h3>
 
-          {selectedEmojis.length > 0 && (
-            <button
-              type="button"
-              data-testid="clear-all-emojis-button"
-              onClick={onClearAll}
-              className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold text-[#0d9488] hover:bg-teal-50 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#0d9488]"
-            >
-              {t('filters.emoji_clear_all', 'Clear all')}
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onSelectAll && (
+              <button
+                type="button"
+                data-testid="select-all-emojis-button"
+                onClick={onSelectAll}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-xs font-bold text-stone-700 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#0d9488]"
+              >
+                {t('filters.select_all', 'Select all')}
+              </button>
+            )}
+            {canShowClearAll && (
+              <button
+                type="button"
+                data-testid="clear-all-emojis-button"
+                onClick={onClearAll}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold text-[#0d9488] hover:bg-teal-50 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#0d9488]"
+              >
+                {t('filters.emoji_clear_all', 'Clear all')}
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Independent selected emoji chips area */}
-        {selectedEmojis.length > 0 && (
+        {/* Accessible limit feedback */}
+        {limitWarning && (
           <div
-            data-testid="selected-emojis-list"
-            aria-label={t('filters.selected_emojis_aria', 'Selected pin emojis')}
-            className="flex flex-wrap items-center gap-1.5 pb-1 border-b border-stone-100"
+            role="status"
+            aria-live="polite"
+            data-testid="emoji-limit-warning"
+            className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold"
           >
-            {selectedEmojis.map((emojiVal) => {
-              const isNone = emojiVal === NO_EMOJI_FILTER_KEY;
-              const label = getEmojiLabel(emojiVal, locale, noEmojiLabel);
-              const chipDisplay = isNone ? label : `${emojiVal} ${label}`;
-              return (
-                <button
-                  key={emojiVal}
-                  type="button"
-                  onClick={() => onToggleEmoji(emojiVal)}
-                  aria-label={t('filters.clear_filter', {
-                    label: chipDisplay,
-                    defaultValue: `Remove ${chipDisplay} filter`,
-                  })}
-                  className="px-2.5 py-1.5 min-h-[36px] rounded-xl border border-teal-200 bg-teal-50/90 hover:bg-teal-100/80 text-[#081e2b] text-xs font-semibold flex items-center gap-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488]"
-                >
-                  {isNone ? (
-                    <Ban className="w-3.5 h-3.5 text-stone-500 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <span className="text-sm leading-none shrink-0" aria-hidden="true">
-                      {emojiVal}
-                    </span>
-                  )}
-                  <span className="truncate max-w-[140px]">{label}</span>
-                  <X className="w-3.5 h-3.5 text-stone-500 shrink-0" aria-hidden="true" />
-                </button>
-              );
-            })}
+            {limitWarning}
           </div>
         )}
+
+        {/* Independent selected/excluded emoji chips area */}
+        {(effectiveMode === 'include' || effectiveMode === 'exclude') &&
+          selectedEmojis.length > 0 && (
+            <div
+              data-testid="selected-emojis-list"
+              aria-label={t('filters.selected_emojis_aria', 'Selected pin emojis')}
+              className="flex flex-wrap items-center gap-1.5 pb-1 border-b border-stone-100"
+            >
+              {selectedEmojis.map((emojiVal) => {
+                const isNone = emojiVal === NO_EMOJI_FILTER_KEY;
+                const label = getEmojiLabel(emojiVal, locale, noEmojiLabel);
+                const chipDisplay = isNone ? label : `${emojiVal} ${label}`;
+                return (
+                  <button
+                    key={emojiVal}
+                    type="button"
+                    onClick={() => onToggleEmoji(emojiVal)}
+                    aria-label={t('filters.clear_filter', {
+                      label: chipDisplay,
+                      defaultValue: `Remove ${chipDisplay} filter`,
+                    })}
+                    className={`px-2.5 py-1.5 min-h-[36px] rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488] ${
+                      isExclusionActive
+                        ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950'
+                        : 'border-teal-200 bg-teal-50/90 hover:bg-teal-100/80 text-[#081e2b]'
+                    }`}
+                  >
+                    {isExclusionActive && (
+                      <span className="text-[10px] font-black uppercase text-amber-700">
+                        ×
+                      </span>
+                    )}
+                    {isNone ? (
+                      <Ban className="w-3.5 h-3.5 text-stone-500 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <span className="text-sm leading-none shrink-0" aria-hidden="true">
+                        {emojiVal}
+                      </span>
+                    )}
+                    <span className="truncate max-w-[140px]">{label}</span>
+                    <X className="w-3.5 h-3.5 text-stone-500 shrink-0" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
         {/* Semantic Search Input */}
         <div className="relative">
@@ -323,7 +408,12 @@ export const PinEmojiFilter: React.FC<PinEmojiFilterProps> = ({
             className="grid grid-cols-4 min-[440px]:grid-cols-5 sm:grid-cols-6 gap-2"
           >
             {displayedEmojis.map((emojiOpt) => {
-              const active = selectedSet.has(emojiOpt.value);
+              const active =
+                effectiveMode === 'none'
+                  ? false
+                  : showAllVisualChecked
+                    ? !selectedSet.has(emojiOpt.value)
+                    : selectedSet.has(emojiOpt.value);
               const isNone = emojiOpt.value === NO_EMOJI_FILTER_KEY;
               const label = getEmojiLabel(emojiOpt.value, locale, noEmojiLabel);
               const displayCount = countsByEmoji
