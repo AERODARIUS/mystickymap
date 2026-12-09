@@ -783,7 +783,7 @@ describe('Synchronized GroupFilter across MapMarkers and AnchorView', () => {
       expect(within(dialog).getByTestId('nearby-filters-apply-button')).toHaveTextContent('Show 1 note');
 
       // Close button has 44x44 touch target and closes sheet
-      const closeBtn = within(dialog).getByRole('button', { name: 'Close' });
+      const closeBtn = within(dialog).getByRole('button', { name: 'Close filters' });
       expect(closeBtn).toHaveClass('min-w-[44px]', 'min-h-[44px]');
       fireEvent.click(closeBtn);
       expect(screen.queryByTestId('nearby-filters-dialog')).not.toBeInTheDocument();

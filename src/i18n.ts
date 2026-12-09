@@ -133,6 +133,7 @@ const resources = {
       filters: {
         button: "Filters",
         title: "Filter notes",
+        close: "Close filters",
         reset_all: "Reset all",
         show_results_one: "Show {{count}} note",
         show_results_other: "Show {{count}} notes",
@@ -424,6 +425,7 @@ const resources = {
       filters: {
         button: "Filtros",
         title: "Filtrar notas",
+        close: "Cerrar filtros",
         reset_all: "Restablecer",
         show_results_one: "Mostrar {{count}} nota",
         show_results_other: "Mostrar {{count}} notas",
@@ -714,6 +716,7 @@ const resources = {
       filters: {
         button: "Filtros",
         title: "Filtrar notas",
+        close: "Fechar filtros",
         reset_all: "Redefinir",
         show_results_one: "Mostrar {{count}} nota",
         show_results_other: "Mostrar {{count}} notas",
@@ -992,6 +995,7 @@ const resources = {
       filters: {
         button: "Filtres",
         title: "Filtrer les notes",
+        close: "Fermer les filtres",
         reset_all: "Réinitialiser",
         show_results_one: "Afficher {{count}} note",
         show_results_other: "Afficher {{count}} notes",

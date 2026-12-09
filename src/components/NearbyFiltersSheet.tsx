@@ -104,10 +104,15 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
   const titleId = useId();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   const handleClose = () => {
     setGroupSearch('');
-    onClose();
+    onCloseRef.current();
   };
 
   useEffect(() => {
@@ -115,22 +120,19 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
-    const timer = setTimeout(() => {
-      closeButtonRef.current?.focus();
-    }, 0);
+    closeButtonRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
         setGroupSearch('');
-        onClose();
+        onCloseRef.current();
       }
     };
 
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      clearTimeout(timer);
       document.removeEventListener('keydown', handleKeyDown);
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;
@@ -138,7 +140,7 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
         prev.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const filteredGroupEntries = useMemo(() => {
     const q = groupSearch.trim().toLowerCase();
@@ -265,10 +267,10 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
               ref={closeButtonRef}
               type="button"
               onClick={handleClose}
-              aria-label={t('cluster.close', 'Close')}
+              aria-label={t('filters.close', 'Close filters')}
               className="min-w-[44px] min-h-[44px] rounded-full text-stone-500 hover:text-stone-800 hover:bg-stone-100 flex items-center justify-center transition-colors focus-visible:outline-2 focus-visible:outline-[#0d9488]"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
         </div>

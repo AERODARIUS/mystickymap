@@ -335,5 +335,33 @@ describe('AnchorView progressive multi-field filters and sorting', () => {
     expect(within(dialog).queryByTestId('selected-emojis-list')).not.toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Text' })).toHaveAttribute('aria-pressed', 'true');
   });
+
+  it('exposes descriptive close button name on Filter notes dialog, preserves focus while open, and restores focus to Filters trigger on close', () => {
+    const notes: Note[] = [makeNote('n1', { content: 'Sample note' })];
+    renderAnchor(notes);
+
+    const trigger = screen.getByTestId('nearby-more-filters-button');
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'Filter notes' });
+    const closeButton = within(dialog).getByRole('button', { name: 'Close filters' });
+    expect(within(dialog).queryByRole('button', { name: 'Close group list' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(closeButton);
+
+    // Interacting with a filter control while open should not steal focus back to closeButton
+    const textBtn = within(dialog).getByRole('button', { name: 'Text' });
+    textBtn.focus();
+    fireEvent.click(textBtn);
+    expect(document.activeElement).toBe(textBtn);
+
+    // Closing the dialog returns focus to the Filters trigger
+    closeButton.focus();
+    fireEvent.click(closeButton);
+    expect(screen.queryByRole('dialog', { name: 'Filter notes' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
 });
 
