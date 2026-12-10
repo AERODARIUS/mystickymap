@@ -4,6 +4,7 @@ import path from 'path';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
+import { verifyFraudDefenseAssessment } from './server/fraudDefenseVerify';
 
 dotenv.config();
 
@@ -48,6 +49,11 @@ async function startServer() {
   // API routes
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', serverTimeMs: Date.now() });
+  });
+
+  app.post('/api/fraud-defense/verify', async (req, res) => {
+    const result = await verifyFraudDefenseAssessment(req.body ?? {});
+    res.status(result.statusCode).json(result.body);
   });
 
   // Vite middleware for development

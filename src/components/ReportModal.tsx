@@ -4,7 +4,7 @@ import { User } from 'firebase/auth';
 import { Note, NoteReport, Comment } from '../types';
 import { db, serverTimestamp, handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { collection, doc, setDoc, getDoc } from 'firebase/firestore';
-import { executeFraudDefense } from '../lib/fraudDefense';
+import { verifyProtectedAction } from '../lib/fraudDefense';
 
 interface ReportModalProps {
   note: Note | null;
@@ -74,7 +74,7 @@ export const ReportModal = ({ note, comment, user, onClose }: ReportModalProps) 
     
     setIsSubmitting(true);
     try {
-      await executeFraudDefense('REPORT_ABUSE');
+      await verifyProtectedAction('REPORT_ABUSE');
       const itemId = comment ? comment.id : note?.id;
       if (!itemId) throw new Error("Missing item ID");
 

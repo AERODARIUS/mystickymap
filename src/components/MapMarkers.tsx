@@ -44,6 +44,7 @@ import { RichTextViewer } from './RichTextViewer';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { db, handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { doc, deleteDoc } from 'firebase/firestore';
+import { MapOverlayErrorBoundary } from './MapOverlayErrorBoundary';
 
 interface MapMarkersProps {
   user: User | null;
@@ -64,6 +65,7 @@ interface MapMarkersProps {
   onGenerateQRCode: (id: string) => void;
   onShowComments: (note: Note) => void;
   onReportNote: (note: Note) => void;
+  isMapUnavailable?: boolean;
 }
 
 interface GroupContext {
@@ -72,6 +74,11 @@ interface GroupContext {
   noteIds?: string[];
   position: LatLngLiteral;
   triggerElement?: HTMLElement | null;
+}
+
+interface RealGoogleMapLike {
+  getDiv?: () => { isConnected?: boolean } | null;
+  getProjection?: () => unknown;
 }
 
 export const MapMarkers = ({
@@ -93,12 +100,68 @@ export const MapMarkers = ({
   onGenerateQRCode,
   onShowComments,
   onReportNote,
+  isMapUnavailable = false,
 }: MapMarkersProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
   const isSmallScreen = useIsSmallScreen();
   const map = useMap();
   const viewport = useMapViewport(15);
+
+  const isRealMap = Boolean(map && typeof (map as { getDiv?: unknown }).getDiv === 'function');
+  const [readyMap, setReadyMap] = useState<unknown>(null);
+  const areMapOverlaysReady = Boolean(
+    map && (isRealMap ? readyMap === map : !isMapUnavailable)
+  );
+
+  useEffect(() => {
+    if (!isRealMap || !map || isMapUnavailable) return;
+
+    let cancelled = false;
+    let rafId = 0;
+    const listeners: Array<{ remove?: () => void }> = [];
+
+    const checkAndMarkReady = () => {
+      if (cancelled) return;
+      const realMap = map as unknown as RealGoogleMapLike;
+      const div = typeof realMap.getDiv === 'function' ? realMap.getDiv() : null;
+      const hasProjection =
+        typeof realMap.getProjection !== 'function' || Boolean(realMap.getProjection());
+
+      if (div && div.isConnected && hasProjection) {
+        if (rafId && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafId);
+        }
+        if (typeof requestAnimationFrame === 'function') {
+          rafId = requestAnimationFrame(() => {
+            if (!cancelled) {
+              setReadyMap(map);
+            }
+          });
+        } else {
+          setReadyMap(map);
+        }
+      }
+    };
+
+    if (typeof map.addListener === 'function') {
+      listeners.push(map.addListener('tilesloaded', checkAndMarkReady));
+      listeners.push(map.addListener('idle', checkAndMarkReady));
+      listeners.push(map.addListener('projection_changed', checkAndMarkReady));
+    }
+
+    checkAndMarkReady();
+
+    return () => {
+      cancelled = true;
+      if (rafId && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+      for (const listener of listeners) {
+        listener?.remove?.();
+      }
+    };
+  }, [isRealMap, map, isMapUnavailable]);
 
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -582,45 +645,47 @@ export const MapMarkers = ({
           ? createPortal(fullScreenNoteDialog, document.body)
           : fullScreenNoteDialog)}
 
-      {userLocation && (
-        <AdvancedMarker position={userLocation}>
-          <div className="relative" aria-hidden="true">
-            <div className="absolute inset-0 bg-blue-500 rounded-full animate-ping opacity-20" />
-            <div className="w-4 h-4 bg-blue-600 rounded-full border-2 border-white shadow-lg" />
-          </div>
-        </AdvancedMarker>
-      )}
+      {areMapOverlaysReady && (
+        <MapOverlayErrorBoundary resetKey={map}>
+          {userLocation && (
+            <AdvancedMarker position={userLocation}>
+              <div className="relative" aria-hidden="true">
+                <div className="absolute inset-0 bg-blue-500 rounded-full animate-ping opacity-20" />
+                <div className="w-4 h-4 bg-blue-600 rounded-full border-2 border-white shadow-lg" />
+              </div>
+            </AdvancedMarker>
+          )}
 
-      {(isCreating || editingNote) && draftLocation && placementStep === 'editing_content' && (
-        <AdvancedMarker
-          position={draftLocation}
-          draggable={true}
-          onDragEnd={(e) => {
-            if (e.latLng) {
-              setDraftLocation({ lat: e.latLng.lat(), lng: e.latLng.lng() });
-            }
-          }}
-        >
-          <motion.div
-            initial={{ scale: 0, y: 20 }}
-            animate={{ scale: 1, y: 0 }}
-            className="flex items-center justify-center w-12 h-12 rounded-full shadow-2xl border-4 border-white z-50 cursor-grab active:cursor-grabbing"
-            style={{ backgroundColor: draftColor }}
-          >
-            <span className="text-2xl">{draftEmoji}</span>
-            <div
-              className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 border-r-4 border-b-4 border-white"
-              style={{ backgroundColor: draftColor }}
-            />
-            <div
-              className="absolute -inset-4 border-2 border-dashed rounded-full animate-[spin_4s_linear_infinite]"
-              style={{ borderColor: draftColor, opacity: 0.5 }}
-            />
-          </motion.div>
-        </AdvancedMarker>
-      )}
+          {(isCreating || editingNote) && draftLocation && placementStep === 'editing_content' && (
+            <AdvancedMarker
+              position={draftLocation}
+              draggable={true}
+              onDragEnd={(e) => {
+                if (e.latLng) {
+                  setDraftLocation({ lat: e.latLng.lat(), lng: e.latLng.lng() });
+                }
+              }}
+            >
+              <motion.div
+                initial={{ scale: 0, y: 20 }}
+                animate={{ scale: 1, y: 0 }}
+                className="flex items-center justify-center w-12 h-12 rounded-full shadow-2xl border-4 border-white z-50 cursor-grab active:cursor-grabbing"
+                style={{ backgroundColor: draftColor }}
+              >
+                <span className="text-2xl">{draftEmoji}</span>
+                <div
+                  className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-3 h-3 rotate-45 border-r-4 border-b-4 border-white"
+                  style={{ backgroundColor: draftColor }}
+                />
+                <div
+                  className="absolute -inset-4 border-2 border-dashed rounded-full animate-[spin_4s_linear_infinite]"
+                  style={{ borderColor: draftColor, opacity: 0.5 }}
+                />
+              </motion.div>
+            </AdvancedMarker>
+          )}
 
-      {clusters.map((item) => {
+          {clusters.map((item) => {
         if (item.kind === 'single') {
           const { note } = item;
           const excerpt =
@@ -750,6 +815,8 @@ export const MapMarkers = ({
           </AdvancedMarker>
         );
       })}
+        </MapOverlayErrorBoundary>
+      )}
 
       <ClusterNotesSheet
         isOpen={isGroupSheetOpen}
@@ -760,7 +827,8 @@ export const MapMarkers = ({
         returnFocusElement={activeGroup?.triggerElement ?? null}
       />
 
-      {resolvedSelectedNote && !isCreating && !editingNote && !isSmallScreen && (
+      {areMapOverlaysReady && resolvedSelectedNote && !isCreating && !editingNote && !isSmallScreen && (
+        <MapOverlayErrorBoundary resetKey={resolvedSelectedNote.id}>
         <InfoWindow
           position={resolvedSelectedNote.location}
           onCloseClick={() => {
@@ -928,6 +996,7 @@ export const MapMarkers = ({
             </div>
           </div>
         </InfoWindow>
+        </MapOverlayErrorBoundary>
       )}
     </>
   );

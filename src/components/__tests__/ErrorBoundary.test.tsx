@@ -97,4 +97,97 @@ describe('ErrorBoundary', () => {
     );
     consoleErrorSpy.mockRestore();
   });
+
+  it('suppresses third-party reCAPTCHA script ErrorEvents without crashing the app UI', () => {
+    const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(
+      <ErrorBoundary>
+        <div data-testid="app-content">App OK</div>
+      </ErrorBoundary>
+    );
+
+    const recaptchaErr = new Error(
+      'Invalid site key or not loaded in api.js: 6Levx-ksAAAAAMlJHQAXAhFQixPSqJhosYhLjSTA'
+    );
+    const event = new ErrorEvent('error', {
+      message: recaptchaErr.message,
+      filename: 'https://www.gstatic.com/recaptcha/releases/test/recaptcha__en.js',
+      error: recaptchaErr,
+      cancelable: true,
+    });
+
+    window.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(screen.getByTestId('app-content')).toBeInTheDocument();
+    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+    expect(logger.critical).not.toHaveBeenCalled();
+    consoleWarnSpy.mockRestore();
+  });
+
+  it('suppresses non-fatal Google Maps marker getRootNode teardown ErrorEvents', () => {
+    const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(
+      <ErrorBoundary>
+        <div data-testid="app-content">App OK</div>
+      </ErrorBoundary>
+    );
+
+    const mapsErr = new TypeError("Cannot read properties of undefined (reading 'getRootNode')");
+    mapsErr.stack =
+      "TypeError: Cannot read properties of undefined (reading 'getRootNode')\n    at _.im (https://maps.googleapis.com/maps-api-v3/api/js/67/4d/main.js:214:39)";
+    const event = new ErrorEvent('error', {
+      message: mapsErr.message,
+      filename: 'https://maps.googleapis.com/maps-api-v3/api/js/67/4d/main.js',
+      error: mapsErr,
+      cancelable: true,
+    });
+
+    window.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(screen.getByTestId('app-content')).toBeInTheDocument();
+    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+    expect(logger.critical).not.toHaveBeenCalled();
+    consoleWarnSpy.mockRestore();
+  });
+
+  it('suppresses React commit/unmount getRootNode errors in ErrorBoundary without showing the crash screen', () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const MarkerTeardownThrower = ({ mounted }: { mounted: boolean }) => {
+      React.useEffect(() => {
+        return () => {
+          const mapsErr = new TypeError("Cannot read properties of undefined (reading 'getRootNode')");
+          mapsErr.stack =
+            "TypeError: Cannot read properties of undefined (reading 'getRootNode')\n    at _.im (https://maps.googleapis.com/maps-api-v3/api/js/67/4d/main.js:214:39)";
+          throw mapsErr;
+        };
+      }, []);
+
+      return mounted ? <div data-testid="marker-child" /> : null;
+    };
+
+    const { rerender } = render(
+      <ErrorBoundary>
+        <div data-testid="app-shell">Shell OK</div>
+        <MarkerTeardownThrower mounted={true} />
+      </ErrorBoundary>
+    );
+
+    rerender(
+      <ErrorBoundary>
+        <div data-testid="app-shell">Shell OK</div>
+      </ErrorBoundary>
+    );
+
+    expect(screen.getByTestId('app-shell')).toBeInTheDocument();
+    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+    expect(logger.critical).not.toHaveBeenCalled();
+    expect(consoleWarnSpy).toHaveBeenCalled();
+
+    consoleWarnSpy.mockRestore();
+    consoleErrorSpy.mockRestore();
+  });
 });

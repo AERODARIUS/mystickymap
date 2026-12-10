@@ -33,7 +33,7 @@ import {
   sanitizeDisplayName,
   type PasswordComplianceStatus,
 } from '../lib/authCompliance';
-import { executeFraudDefense } from '../lib/fraudDefense';
+import { verifyProtectedAction } from '../lib/fraudDefense';
 
 export type AuthModalMode = 'signin' | 'signup' | 'reset' | 'verify-email';
 
@@ -153,7 +153,7 @@ const AuthModalContent: React.FC<Omit<AuthModalProps, 'isOpen'>> = ({
     setInfoMsg(null);
     setIsSubmitting(true);
     try {
-      await executeFraudDefense('LOGIN');
+      await verifyProtectedAction('LOGIN');
       await signInWithPopup(auth, googleProvider);
       logAnalyticsEvent('login', { method: 'google' });
       onClose();
@@ -181,7 +181,7 @@ const AuthModalContent: React.FC<Omit<AuthModalProps, 'isOpen'>> = ({
 
     setIsSubmitting(true);
     try {
-      await executeFraudDefense('LOGIN');
+      await verifyProtectedAction('LOGIN');
       const credential = await signInWithEmailAndPassword(auth, normalizedEmail, password);
       logAnalyticsEvent('login', { method: 'password' });
       if (credential.user.emailVerified === false) {
@@ -223,7 +223,7 @@ const AuthModalContent: React.FC<Omit<AuthModalProps, 'isOpen'>> = ({
 
     setIsSubmitting(true);
     try {
-      await executeFraudDefense('SIGNUP');
+      await verifyProtectedAction('SIGNUP');
       const credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
       const cleanName = sanitizeDisplayName(displayName);
       if (cleanName) {
@@ -257,7 +257,7 @@ const AuthModalContent: React.FC<Omit<AuthModalProps, 'isOpen'>> = ({
 
     setIsSubmitting(true);
     try {
-      await executeFraudDefense('PASSWORD_RESET');
+      await verifyProtectedAction('PASSWORD_RESET');
       await sendPasswordResetEmail(auth, normalizedEmail);
       // Neutral notice regardless of account existence (Email Enumeration Protection compliant)
       setInfoMsg(t('auth.reset_sent'));
@@ -305,7 +305,7 @@ const AuthModalContent: React.FC<Omit<AuthModalProps, 'isOpen'>> = ({
     setInfoMsg(null);
     setIsSubmitting(true);
     try {
-      await executeFraudDefense('VERIFY_EMAIL');
+      await verifyProtectedAction('VERIFY_EMAIL');
       await sendEmailVerification(activeUser);
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
       setInfoMsg(t('auth.verify_resent_notice'));

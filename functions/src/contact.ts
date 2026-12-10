@@ -96,6 +96,7 @@ async function verifyFraudDefenseTokenIfConfigured(
 
   const projectId =
     process.env.RECAPTCHA_ENTERPRISE_PROJECT_ID ||
+    process.env.GOOGLE_CLOUD_PROJECT ||
     process.env.GCLOUD_PROJECT ||
     'mystickymap';
   const siteKey =

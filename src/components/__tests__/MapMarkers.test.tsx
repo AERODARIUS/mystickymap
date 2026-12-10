@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Timestamp } from 'firebase/firestore';
 import { MapMarkers } from '../MapMarkers';
+import { MapOverlayErrorBoundary } from '../MapOverlayErrorBoundary';
 import { MapController } from '../MapController';
 import { AnchorView } from '../AnchorView';
 import { Note } from '../../types';
@@ -949,4 +950,56 @@ describe('MapMarkers clustering, coincident coordinates, and InfoWindow preserva
       });
     }
   });
+
+  it('skips rendering AdvancedMarkers when isMapUnavailable is true', () => {
+    render(
+      <MapMarkers
+        user={null}
+        notes={[buildNote('hidden-when-unavailable', -34.9, -56.1)]}
+        userLocation={{ lat: -34.9, lng: -56.1 }}
+        isCreating={false}
+        editingNote={null}
+        draftLocation={null}
+        draftColor="#10b981"
+        draftEmoji="📝"
+        selectedNote={null}
+        copyStatus={null}
+        setDraftLocation={vi.fn()}
+        setSelectedNote={vi.fn()}
+        setEditingNote={vi.fn()}
+        copyToClipboard={vi.fn()}
+        onGenerateQRCode={vi.fn()}
+        onShowComments={vi.fn()}
+        onReportNote={vi.fn()}
+        isMapUnavailable={true}
+      />
+    );
+
+    expect(screen.queryByTestId('advanced-marker')).not.toBeInTheDocument();
+  });
+
+  it('isolates marker overlay crashes inside MapOverlayErrorBoundary without breaking sibling UI', () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const CrashingOverlay = (): React.ReactNode => {
+      throw new TypeError("Cannot read properties of undefined (reading 'getRootNode')");
+    };
+
+    render(
+      <div>
+        <div data-testid="app-shell-controls">Navigation Controls</div>
+        <MapOverlayErrorBoundary resetKey="map-1">
+          <CrashingOverlay />
+        </MapOverlayErrorBoundary>
+      </div>
+    );
+
+    expect(screen.getByTestId('app-shell-controls')).toBeInTheDocument();
+    expect(consoleWarnSpy).toHaveBeenCalled();
+
+    consoleWarnSpy.mockRestore();
+    consoleErrorSpy.mockRestore();
+  });
 });
+

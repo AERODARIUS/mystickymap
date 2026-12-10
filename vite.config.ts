@@ -103,6 +103,17 @@ export default defineConfig(({mode}) => {
           process.env.GOOGLE_MAPS_PLATFORM_MAP_ID ||
           ''
       ),
+      'process.env.RECAPTCHA_ENTERPRISE_SITE_KEY': JSON.stringify(
+        env.RECAPTCHA_ENTERPRISE_SITE_KEY ||
+          process.env.RECAPTCHA_ENTERPRISE_SITE_KEY ||
+          env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY ||
+          process.env.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY ||
+          env.APP_CHECK_SITE_KEY ||
+          process.env.APP_CHECK_SITE_KEY ||
+          env.VITE_APP_CHECK_SITE_KEY ||
+          process.env.VITE_APP_CHECK_SITE_KEY ||
+          ''
+      ),
     },
     resolve: {
       alias: {

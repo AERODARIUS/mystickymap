@@ -1,6 +1,10 @@
 import React from 'react';
 import { logger } from '../services/logger';
-import { isExternalExtensionError } from '../lib/externalErrors';
+import {
+  isExternalExtensionError,
+  isNonFatalMapsError,
+  isNonFatalRecaptchaError,
+} from '../lib/externalErrors';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -23,7 +27,11 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
-    if (isExternalExtensionError(error)) {
+    if (
+      isExternalExtensionError(error) ||
+      isNonFatalRecaptchaError(error) ||
+      isNonFatalMapsError(error)
+    ) {
       return {};
     }
     return {
@@ -34,6 +42,14 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
     if (isExternalExtensionError(error)) {
+      return;
+    }
+    if (isNonFatalRecaptchaError(error)) {
+      console.warn('Non-fatal reCAPTCHA React error suppressed:', error);
+      return;
+    }
+    if (isNonFatalMapsError(error)) {
+      console.warn('Non-fatal Google Maps marker teardown error suppressed:', error);
       return;
     }
     logger.critical('Uncaught React render error in ErrorBoundary', error, {
@@ -52,6 +68,18 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   private handleWindowError = (event: ErrorEvent) => {
     if (isExternalExtensionError(event.error ?? event.message, event.filename)) {
       event.preventDefault();
+      return;
+    }
+
+    if (isNonFatalRecaptchaError(event.error ?? event.message, event.filename)) {
+      event.preventDefault();
+      console.warn('Non-fatal reCAPTCHA script error suppressed:', event.message || event.error);
+      return;
+    }
+
+    if (isNonFatalMapsError(event.error ?? event.message, event.filename)) {
+      event.preventDefault();
+      console.warn('Non-fatal Google Maps marker teardown error suppressed:', event.message || event.error);
       return;
     }
 

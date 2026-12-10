@@ -15,7 +15,7 @@ import { RichTextViewer } from './RichTextViewer';
 import type { RichTextEditorChangeMeta, RichTextEditorHandle } from './RichTextEditor';
 import { validateContentLimits } from '../lib/richText';
 import { isNoteExpired } from '../lib/expiration';
-import { executeFraudDefense } from '../lib/fraudDefense';
+import { verifyProtectedAction } from '../lib/fraudDefense';
 
 const LazyRichTextEditor = lazy(() => import('./RichTextEditor'));
 
@@ -69,7 +69,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
 
     setIsSubmitting(true);
     try {
-      await executeFraudDefense('CREATE_COMMENT');
+      await verifyProtectedAction('CREATE_COMMENT');
       await addComment(commentMarkdown.trim(), 'markdown');
       editorRef.current?.clear();
       setCommentMarkdown('');

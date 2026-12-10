@@ -107,6 +107,7 @@ async function verifyFraudDefenseTokenIfConfigured(token, expectedAction) {
         throw new https_1.HttpsError('failed-precondition', 'Security verification failed.');
     }
     const projectId = process.env.RECAPTCHA_ENTERPRISE_PROJECT_ID ||
+        process.env.GOOGLE_CLOUD_PROJECT ||
         process.env.GCLOUD_PROJECT ||
         'mystickymap';
     const siteKey = process.env.RECAPTCHA_ENTERPRISE_SITE_KEY ||

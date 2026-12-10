@@ -18,6 +18,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ARView } from './components/ARView';
 import { MapController } from './components/MapController';
 import { MapMarkers } from './components/MapMarkers';
+import { MapOverlayErrorBoundary } from './components/MapOverlayErrorBoundary';
 import { NavigationUI } from './components/NavigationUI';
 import { LocationPlacement } from './components/LocationPlacement';
 import { AnchorView } from './components/AnchorView';
@@ -36,7 +37,7 @@ import { AuthModal, AuthModalMode } from './components/AuthModal';
 import { GroupFilterProvider, useGroupFilter } from './context/GroupFilterContext';
 import type { FilterUrlDecodeErrorReason, SharedGeographicArea } from './lib/filterUrlCodec';
 import { attachMapsAppCheck } from './lib/mapsAppCheck';
-import { executeFraudDefense } from './lib/fraudDefense';
+import { verifyProtectedAction } from './lib/fraudDefense';
 
 // Hooks & Utils
 import { useNotes } from './hooks/useNotes';
@@ -98,6 +99,7 @@ interface AppShellProps {
   refreshNotes: () => void;
   authRefreshTick?: number;
   onUserProfileRefresh?: () => void;
+  isMapUnavailable?: boolean;
 }
 
 const useFeatureFlags = FeatureFlagsModule.useFeatureFlags;
@@ -123,6 +125,7 @@ function AppShellInner({
   refreshNotes,
   authRefreshTick = 0,
   onUserProfileRefresh,
+  isMapUnavailable = false,
 }: AppShellProps) {
   const [view, setViewState] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
@@ -590,7 +593,7 @@ function AppShellInner({
 
     setIsSubmitting(true);
     try {
-      await executeFraudDefense('CREATE_NOTE');
+      await verifyProtectedAction('CREATE_NOTE');
       const saveAction = editingNote ? 'update' : 'create';
       logger.addBreadcrumb('notes', `Submitting note (${saveAction})`, {
         privacy: draftPrivacy,
@@ -1045,26 +1048,29 @@ function AppShellInner({
                 onViewportChange={setMapViewport}
               />
               
-              <MapMarkers 
-                user={user}
-                notes={filteredMapNotes}
-                userLocation={userLocation}
-                isCreating={isCreating}
-                editingNote={editingNote}
-                placementStep={placementStep}
-                draftLocation={candidateLocation}
-                draftColor={draftColor}
-                draftEmoji={draftEmoji}
-                selectedNote={visibleSelectedNote}
-                copyStatus={copyStatus}
-                setDraftLocation={setCandidateLocation}
-                setSelectedNote={setSelectedNote}
-                setEditingNote={handleEditNote}
-                copyToClipboard={copyToClipboard}
-                onGenerateQRCode={(id) => setQrCodeNoteId(id)}
-                onShowComments={setCommentNote}
-                onReportNote={setReportingNote}
-              />
+              <MapOverlayErrorBoundary resetKey={view}>
+                <MapMarkers 
+                  user={user}
+                  notes={filteredMapNotes}
+                  userLocation={userLocation}
+                  isCreating={isCreating}
+                  editingNote={editingNote}
+                  placementStep={placementStep}
+                  draftLocation={candidateLocation}
+                  draftColor={draftColor}
+                  draftEmoji={draftEmoji}
+                  selectedNote={visibleSelectedNote}
+                  copyStatus={copyStatus}
+                  setDraftLocation={setCandidateLocation}
+                  setSelectedNote={setSelectedNote}
+                  setEditingNote={handleEditNote}
+                  copyToClipboard={copyToClipboard}
+                  onGenerateQRCode={(id) => setQrCodeNoteId(id)}
+                  onShowComments={setCommentNote}
+                  onReportNote={setReportingNote}
+                  isMapUnavailable={isMapUnavailable}
+                />
+              </MapOverlayErrorBoundary>
             </Map>
           ) : view === 'ar' ? (
             <ARView 
@@ -1418,8 +1424,64 @@ export default function App() {
   ).fetchAppCheckTokenResult;
 
   const [isMapsAppCheckReady, setIsMapsAppCheckReady] = useState(!isAppCheckConfigured);
+  const [isMapUnavailable, setIsMapUnavailable] = useState(false);
 
   const { notes, myNotes, refresh: refreshNotes } = useNotes(user, isAuthReady);
+
+  const installGmAuthFailureTap = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const win = window as unknown as {
+      gm_authFailure?: (() => void) & { __spotheonWrapped?: boolean };
+    };
+    const current = win.gm_authFailure;
+    if (current?.__spotheonWrapped) return;
+    const wrapped = (() => {
+      setIsMapUnavailable(true);
+      if (typeof current === 'function') {
+        current();
+      }
+    }) as (() => void) & { __spotheonWrapped?: boolean };
+    wrapped.__spotheonWrapped = true;
+    win.gm_authFailure = wrapped;
+  }, []);
+
+  // Detect Google Maps SDK fatal auth/App Check errors so marker overlays detach cleanly
+  // without triggering AdvancedMarkerElement getRootNode teardown crashes.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    installGmAuthFailureTap();
+
+    const originalConsoleError = console.error;
+    console.error = (...args: unknown[]) => {
+      originalConsoleError(...args);
+      const joined = args
+        .map((item) =>
+          typeof item === 'string'
+            ? item
+            : item instanceof Error
+              ? item.message
+              : String(item ?? '')
+        )
+        .join(' ');
+      if (
+        joined.includes('InvalidAppCheckTokenMapError') ||
+        joined.includes('InvalidKeyMapError') ||
+        joined.includes('RefererNotAllowedMapError') ||
+        joined.includes('ApiNotActivatedMapError')
+      ) {
+        window.setTimeout(() => {
+          setIsMapUnavailable(true);
+        }, 0);
+      }
+    };
+
+    return () => {
+      if (console.error) {
+        console.error = originalConsoleError;
+      }
+    };
+  }, [installGmAuthFailureTap]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (userProfile) => {
@@ -1439,18 +1501,30 @@ export default function App() {
     if (isMapsAppCheckReady) return;
     const timer = window.setTimeout(() => {
       setIsMapsAppCheckReady(true);
-    }, 4000);
+    }, 6500);
     return () => window.clearTimeout(timer);
   }, [isMapsAppCheckReady]);
 
   const handleMapsApiLoad = useCallback(async () => {
-    if (isAppCheckConfigured && typeof fetchAppCheckTokenResult === 'function') {
-      await attachMapsAppCheck(fetchAppCheckTokenResult);
+    try {
+      installGmAuthFailureTap();
+      if (isAppCheckConfigured && typeof fetchAppCheckTokenResult === 'function') {
+        const initial = await fetchAppCheckTokenResult();
+        if (initial.token) {
+          await attachMapsAppCheck(fetchAppCheckTokenResult);
+        } else {
+          console.warn('Google Maps App Check token unavailable; skipping Settings.fetchAppCheckToken attachment.');
+        }
+      }
+    } catch (error) {
+      console.warn('Google Maps App Check attachment skipped due to load error:', error);
+    } finally {
+      setIsMapsAppCheckReady(true);
     }
-    setIsMapsAppCheckReady(true);
-  }, [isAppCheckConfigured, fetchAppCheckTokenResult]);
+  }, [installGmAuthFailureTap, isAppCheckConfigured, fetchAppCheckTokenResult]);
 
   const handleMapsApiError = useCallback(() => {
+    setIsMapUnavailable(true);
     setIsMapsAppCheckReady(true);
   }, []);
 
@@ -1487,6 +1561,7 @@ export default function App() {
               refreshNotes={refreshNotes}
               authRefreshTick={authRefreshTick}
               onUserProfileRefresh={handleUserProfileRefresh}
+              isMapUnavailable={isMapUnavailable}
             />
           </GroupFilterProvider>
         ) : (

@@ -5,7 +5,11 @@ import './index.css';
 import './i18n';
 import { logger } from './services/logger';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { isExternalExtensionError } from './lib/externalErrors';
+import {
+  isExternalExtensionError,
+  isNonFatalMapsError,
+  isNonFatalRecaptchaError,
+} from './lib/externalErrors';
 import { registerAppUpdates } from './lib/registerAppUpdates';
 
 // Clean up any stale or poisoned Google Maps caches created by previous Service Worker configurations
@@ -23,6 +27,21 @@ if (typeof window !== 'undefined' && 'caches' in window) {
 window.addEventListener('unhandledrejection', (event) => {
   if (isExternalExtensionError(event.reason)) {
     event.preventDefault();
+    return;
+  }
+  if (event.reason === null || event.reason === undefined) {
+    event.preventDefault();
+    console.warn('Non-fatal empty third-party promise rejection suppressed:', event.reason);
+    return;
+  }
+  if (isNonFatalRecaptchaError(event.reason)) {
+    event.preventDefault();
+    console.warn('Non-fatal reCAPTCHA promise rejection suppressed:', event.reason);
+    return;
+  }
+  if (isNonFatalMapsError(event.reason)) {
+    event.preventDefault();
+    console.warn('Non-fatal Google Maps promise rejection suppressed:', event.reason);
     return;
   }
   logger.error('Unhandled Promise Rejection', event.reason);
