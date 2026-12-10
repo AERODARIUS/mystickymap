@@ -270,7 +270,7 @@ describe('Help menu, Remote Config announcements, and account-switching regressi
     expect(screen.queryByRole('dialog', { name: 'What’s new in Spotheon' })).not.toBeInTheDocument();
 
     // Advance and complete walkthrough
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       fireEvent.click(within(tourDialog).getByRole('button', { name: 'Next' }));
     }
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -473,7 +473,7 @@ describe('Help menu, Remote Config announcements, and account-switching regressi
 
     const tour = await screen.findByRole('dialog', { name: 'Welcome to Spotheon' });
     expect(screen.getByTestId('map-view-canvas')).toBeInTheDocument();
-    expect(within(tour).getByText('1 of 5')).toBeInTheDocument();
+    expect(within(tour).getByText('1 of 7')).toBeInTheDocument();
     fireEvent.click(within(tour).getByRole('button', { name: 'Skip tour' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

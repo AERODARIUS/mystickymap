@@ -263,7 +263,8 @@ describe('AppShell welcome tour', () => {
     window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ analytics: false, marketing: false }));
     const { unmount } = renderAppShell('/map', user);
 
-    for (const step of ['views', 'location', 'groups', finalStep]) {
+    for (const step of ['views', 'location', 'groups', 'shareFilters', 'help', finalStep]) {
+      expect(document.querySelector(`[data-tour-target="${step}"]`)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'tour.next' }));
       expect(screen.getByRole('dialog', { name: `tour.${step}.title` })).toBeInTheDocument();
     }

@@ -804,7 +804,9 @@ function AppShellInner({
       const hasTargets = Boolean(
         app?.querySelector('[data-tour-target="views"]') &&
         app?.querySelector('[data-tour-target="location"]') &&
-        app?.querySelector('[data-tour-target="groups"]')
+        app?.querySelector('[data-tour-target="groups"]') &&
+        app?.querySelector('[data-tour-target="shareFilters"]') &&
+        app?.querySelector('[data-tour-target="help"]')
       );
 
       if (hasTargets) {

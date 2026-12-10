@@ -1,5 +1,5 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowRight, Compass, Filter, Locate, LogIn, Map, Plus } from 'lucide-react';
+import { ArrowRight, CircleHelp, Compass, Locate, LogIn, Map, Plus, Share2, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import './WelcomeTour.css';
 
@@ -7,7 +7,9 @@ const STEP_ICONS = {
   welcome: Compass,
   views: Map,
   location: Locate,
-  groups: Filter,
+  groups: SlidersHorizontal,
+  shareFilters: Share2,
+  help: CircleHelp,
   signIn: LogIn,
   create: Plus,
 };
@@ -29,7 +31,7 @@ export function WelcomeTour({ appContentRef, isSignedIn, onDismiss }: WelcomeTou
   const nextRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const descriptionId = useId();
-  const steps = ['welcome', 'views', 'location', 'groups', isSignedIn ? 'create' : 'signIn'] as const;
+  const steps = ['welcome', 'views', 'location', 'groups', 'shareFilters', 'help', isSignedIn ? 'create' : 'signIn'] as const;
   const step = steps[index];
   const Icon = STEP_ICONS[step];
   const isLast = index === steps.length - 1;

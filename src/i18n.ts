@@ -35,12 +35,14 @@ const resources = {
         skip: "Skip tour",
         next: "Next",
         done: "Done",
-        welcome: { title: "Welcome to Spotheon", description: "Explore notes tied to real places and leave your own. Here’s a quick tour of the map." },
-        views: { title: "Explore the map", description: "Tap a pin to read its note. Open this menu to switch between the map and Nearby Notes." },
-        location: { title: "Find your location", description: "Use this button to center the map on your location. Your browser may ask for permission." },
-        groups: { title: "Filter map notes", description: "Filter notes on the map by group, date, type, formatting, and more." },
-        signIn: { title: "Sign in to drop a note", description: "Sign in with Google or email to unlock Drop a Note. Write your note, pick a spot on the map, and confirm the location." },
-        create: { title: "Drop your first note", description: "Tap Drop a Note, write your note, then pick a spot on the map and confirm the location." }
+        welcome: { title: "Welcome to Spotheon", description: "Explore notes tied to real places, read clusters and replies, and leave your own. Here’s a quick tour of the map." },
+        views: { title: "Explore pins & switch views", description: "Tap a pin or cluster to read notes, listen, or join the comments. Open this menu to switch between Map, AR, QR Notes, and Nearby Notes." },
+        location: { title: "Find your location", description: "Center the map on your location and toggle live tracking. Your browser may ask for permission." },
+        groups: { title: "Filter map notes", description: "Filter notes on the map by group, pin emoji, author, date, visibility, formatting, and more." },
+        shareFilters: { title: "Share filtered views", description: "Copy or share a link with your active map filters and current area so others see the exact same spots." },
+        help: { title: "Help & updates", description: "Open Help anytime to replay this walkthrough, see what’s new in Spotheon, or send us a message." },
+        signIn: { title: "Sign in to drop a note", description: "Sign in with Google or email to unlock Drop a Note and comments. Customize notes with rich formatting, pin emojis, groups, privacy, and optional expiration." },
+        create: { title: "Drop your first note", description: "Tap Drop a Note to write with rich formatting or voice, pick a pin emoji, group, privacy, or expiration date, then confirm its spot on the map." }
       },
       nav: {
         map_view: "Map View",
@@ -456,12 +458,14 @@ const resources = {
         skip: "Omitir recorrido",
         next: "Siguiente",
         done: "Listo",
-        welcome: { title: "Te damos la bienvenida a Spotheon", description: "Explora notas vinculadas a lugares reales y deja las tuyas. Conoce el mapa en este breve recorrido." },
-        views: { title: "Explora el mapa", description: "Toca un marcador para leer su nota. Abre este menú para alternar entre el mapa y las notas cercanas." },
-        location: { title: "Encuentra tu ubicación", description: "Usa este botón para centrar el mapa en tu ubicación. El navegador puede pedirte permiso." },
-        groups: { title: "Filtra las notas del mapa", description: "Filtra las notas del mapa por grupo, fecha, tipo, formato y más." },
-        signIn: { title: "Inicia sesión para dejar una nota", description: "Inicia sesión con Google o con tu correo para poder dejar notas. Escribe tu nota, elige un punto en el mapa y confirma la ubicación." },
-        create: { title: "Deja tu primera nota", description: "Toca el botón para dejar una nota, escribe el contenido y luego elige y confirma un punto en el mapa." }
+        welcome: { title: "Te damos la bienvenida a Spotheon", description: "Explora notas vinculadas a lugares reales, lee grupos de marcadores y comentarios, y deja las tuyas. Conoce el mapa en este breve recorrido." },
+        views: { title: "Explora marcadores y vistas", description: "Toca un marcador o grupo para leer notas, escucharlas o comentar. Abre este menú para cambiar entre Mapa, AR, Notas QR y Notas Cercanas." },
+        location: { title: "Encuentra tu ubicación", description: "Centra el mapa en tu ubicación y activa o pausa el seguimiento en vivo. El navegador puede pedirte permiso." },
+        groups: { title: "Filtra las notas del mapa", description: "Filtra las notas del mapa por grupo, emoji del marcador, autor, fecha, visibilidad, formato y más." },
+        shareFilters: { title: "Comparte vistas filtradas", description: "Copia o comparte un enlace con tus filtros activos y la zona actual del mapa para mostrar exactamente los mismos puntos." },
+        help: { title: "Ayuda y novedades", description: "Abre Ayuda en cualquier momento para volver a ver este recorrido, consultar las novedades o enviarnos un mensaje." },
+        signIn: { title: "Inicia sesión para dejar una nota", description: "Inicia sesión con Google o con tu correo para dejar notas y comentar. Personalízalas con formato enriquecido, emojis, grupos, privacidad y vencimiento opcional." },
+        create: { title: "Deja tu primera nota", description: "Toca Dejar una Nota para escribir con formato o voz, elegir emoji, grupo, privacidad o vencimiento y confirmar su punto en el mapa." }
       },
       nav: {
         map_view: "Vista de Mapa",
@@ -877,12 +881,14 @@ const resources = {
         skip: "Pular tutorial",
         next: "Avançar",
         done: "Concluir",
-        welcome: { title: "Boas-vindas ao Spotheon", description: "Explore notas ligadas a lugares reais e deixe as suas. Conheça o mapa neste breve tutorial." },
-        views: { title: "Explore o mapa", description: "Toque em um marcador para ler a nota. Abra este menu para alternar entre o mapa e as notas próximas." },
-        location: { title: "Encontre sua localização", description: "Use este botão para centralizar o mapa na sua localização. O navegador pode pedir permissão." },
-        groups: { title: "Filtre as notas do mapa", description: "Filtre as notas do mapa por grupo, data, tipo, formatação e mais." },
-        signIn: { title: "Entre para deixar uma nota", description: "Entre com o Google ou e-mail para poder deixar notas. Escreva sua nota, escolha um ponto no mapa e confirme a localização." },
-        create: { title: "Deixe sua primeira nota", description: "Toque no botão para deixar uma nota, escreva o conteúdo e então escolha e confirme um ponto no mapa." }
+        welcome: { title: "Boas-vindas ao Spotheon", description: "Explore notas ligadas a lugares reais, veja agrupamentos e comentários e deixe as suas. Conheça o mapa neste breve tutorial." },
+        views: { title: "Explore marcadores e visualizações", description: "Toque em um marcador ou grupo para ler notas, ouvir ou comentar. Abra este menu para alternar entre Mapa, AR, Notas QR e Notas Próximas." },
+        location: { title: "Encontre sua localização", description: "Centralize o mapa na sua localização e ative ou pause o rastreamento em tempo real. O navegador pode pedir permissão." },
+        groups: { title: "Filtre as notas do mapa", description: "Filtre as notas do mapa por grupo, emoji do marcador, autor, data, visibilidade, formatação e mais." },
+        shareFilters: { title: "Compartilhe visualizações filtradas", description: "Copie ou compartilhe um link com seus filtros ativos e a área atual do mapa para que outros vejam os mesmos pontos." },
+        help: { title: "Ajuda e novidades", description: "Abra Ajuda a qualquer momento para rever este tutorial, conferir as novidades ou enviar uma mensagem." },
+        signIn: { title: "Entre para deixar uma nota", description: "Entre com Google ou e-mail para criar notas e comentar. Personalize com formatação rica, emojis, grupos, privacidade e validade opcional." },
+        create: { title: "Deixe sua primeira nota", description: "Toque em Deixar uma Nota para escrever com formatação ou voz, escolher emoji, grupo, privacidade ou validade e confirmar o ponto no mapa." }
       },
       nav: {
         map_view: "Vista de Mapa",
@@ -1285,12 +1291,14 @@ const resources = {
         skip: "Passer la visite",
         next: "Suivant",
         done: "Terminer",
-        welcome: { title: "Bienvenue sur Spotheon", description: "Explorez les notes liées à des lieux réels et laissez les vôtres. Découvrez la carte en quelques étapes." },
-        views: { title: "Explorez la carte", description: "Touchez un repère pour lire sa note. Ouvrez ce menu pour passer de la carte aux notes à proximité." },
-        location: { title: "Trouvez votre position", description: "Utilisez ce bouton pour centrer la carte sur votre position. Votre navigateur peut vous demander l’autorisation." },
-        groups: { title: "Filtrez les notes sur la carte", description: "Filtrez les notes de la carte par groupe, date, type, mise en forme et plus." },
-        signIn: { title: "Connectez-vous pour laisser une note", description: "Connectez-vous avec Google ou votre e-mail pour pouvoir laisser des notes. Rédigez votre note, choisissez un point sur la carte et confirmez l’emplacement." },
-        create: { title: "Laissez votre première note", description: "Touchez le bouton pour laisser une note, rédigez-la, puis choisissez et confirmez un point sur la carte." }
+        welcome: { title: "Bienvenue sur Spotheon", description: "Explorez les notes liées à des lieux réels, consultez les groupes de repères et commentaires, et laissez les vôtres. Découvrez la carte en quelques étapes." },
+        views: { title: "Explorez les repères et vues", description: "Touchez un repère ou un groupe pour lire, écouter ou commenter les notes. Ouvrez ce menu pour passer de la Carte à la RA, aux Notes QR ou aux Notes à proximité." },
+        location: { title: "Trouvez votre position", description: "Centrez la carte sur votre position et activez ou mettez en pause le suivi en direct. Votre navigateur peut vous demander l’autorisation." },
+        groups: { title: "Filtrez les notes sur la carte", description: "Filtrez les notes de la carte par groupe, émoji de repère, auteur, date, visibilité, mise en forme et plus." },
+        shareFilters: { title: "Partagez vos vues filtrées", description: "Copiez ou partagez un lien incluant vos filtres actifs et la zone affichée pour faire découvrir exactement les mêmes lieux." },
+        help: { title: "Aide et nouveautés", description: "Ouvrez l’aide à tout moment pour revoir cette visite guidée, découvrir les nouveautés ou nous envoyer un message." },
+        signIn: { title: "Connectez-vous pour laisser une note", description: "Connectez-vous avec Google ou par e-mail pour créer des notes et commenter, avec mise en forme, émojis, groupes, confidentialité et expiration optionnelle." },
+        create: { title: "Laissez votre première note", description: "Touchez Laisser une note pour écrire avec mise en forme ou dictée vocale, choisir un émoji, un groupe, la confidentialité ou une expiration, puis placer le repère." }
       },
       nav: {
         map_view: "Vue Carte",
