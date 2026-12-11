@@ -83,9 +83,139 @@
           "type": "string",
           "format": "date-time",
           "description": "Optional UTC expiration timestamp. Null or omitted means the note never expires."
+        },
+        "publishToPublic": {
+          "type": "boolean",
+          "description": "Whether the note is eligible for the main public Spotheon discovery experience. Defaults to true when omitted."
+        },
+        "intendedPrivacy": {
+          "type": "string",
+          "enum": ["public", "unlisted", "private"],
+          "description": "The author's chosen privacy level independent of public Spotheon discovery."
+        },
+        "customMapIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of custom map IDs where this note is included."
         }
       },
       "required": ["type", "location", "authorId", "createdAt"]
+    },
+    "customMaps": {
+      "title": "Custom Map",
+      "description": "Owner-managed custom interactive map configuration for third-party website embedding.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["draft", "published", "disabled"] },
+        "adminDisabled": { "type": "boolean" },
+        "adminDisableReason": { "type": "string" },
+        "externalAccessPaused": { "type": "boolean" },
+        "initialCenter": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          },
+          "required": ["lat", "lng"]
+        },
+        "initialZoom": { "type": "number" },
+        "autoFitBounds": { "type": "boolean" },
+        "appearance": {
+          "type": "object",
+          "properties": {
+            "theme": { "type": "string", "enum": ["light", "dark"] },
+            "accentColor": { "type": "string" }
+          },
+          "required": ["theme", "accentColor"]
+        },
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "search": { "type": "boolean" },
+            "groupFilters": { "type": "boolean" },
+            "notesList": { "type": "boolean" },
+            "geolocation": { "type": "boolean" },
+            "zoomControls": { "type": "boolean" }
+          },
+          "required": ["search", "groupFilters", "notesList", "geolocation", "zoomControls"]
+        },
+        "includeCustomNotes": { "type": "boolean" },
+        "includePublicNotes": { "type": "boolean" },
+        "publicFilter": { "type": "object" },
+        "authorizedWebsites": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "noteCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "name", "status", "initialCenter", "initialZoom", "autoFitBounds", "appearance", "capabilities", "includeCustomNotes", "includePublicNotes", "authorizedWebsites", "noteCount", "createdAt", "updatedAt"]
+    },
+    "publishedMapNotes": {
+      "title": "Published Map Note",
+      "description": "Publicly readable projection of an eligible note assigned to a published custom map.",
+      "type": "object",
+      "properties": {
+        "mapId": { "type": "string" },
+        "noteId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "type": { "type": "string", "enum": ["text", "audio"] },
+        "content": { "type": "string" },
+        "contentFormat": { "type": "string", "enum": ["plain", "markdown"] },
+        "location": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          },
+          "required": ["lat", "lng"]
+        },
+        "privacy": { "type": "string", "enum": ["public"] },
+        "color": { "type": "string" },
+        "emoji": { "type": "string" },
+        "language": { "type": "string" },
+        "group": { "type": "string" },
+        "moderationState": { "type": "string", "enum": ["visible", "pending_review", "removed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mapId", "noteId", "authorId", "authorName", "type", "location", "privacy", "moderationState", "createdAt"]
+    },
+    "customMapSettings": {
+      "title": "Custom Map Global Settings",
+      "description": "Admin-configurable global enablement and default usage limits for custom maps.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "maxMapsPerUser": { "type": "number" },
+        "maxNotesPerMap": { "type": "number" },
+        "maxAuthorizedWebsitesPerMap": { "type": "number" },
+        "monthlyLoadsPerUser": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["enabled", "maxMapsPerUser", "maxNotesPerMap", "maxAuthorizedWebsitesPerMap", "monthlyLoadsPerUser"]
+    },
+    "userCustomMapUsage": {
+      "title": "User Custom Map Usage",
+      "description": "Per-user monthly embedded map loads and optional admin-configured quota overrides.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "loadsCount": { "type": "number" },
+        "limitsOverride": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "monthKey", "loadsCount"]
     },
     "users": {
       "title": "User",
@@ -187,6 +317,22 @@
     "/notes/{noteId}/comments/{commentId}": {
       "schema": "comments",
       "description": "Comments attached to a specific note."
+    },
+    "/customMaps/{mapId}": {
+      "schema": "customMaps",
+      "description": "Owner-managed custom interactive maps."
+    },
+    "/customMaps/{mapId}/publishedNotes/{noteId}": {
+      "schema": "publishedMapNotes",
+      "description": "Eligible published note projections for a custom map."
+    },
+    "/customMapSettings/{settingId}": {
+      "schema": "customMapSettings",
+      "description": "Global settings and quota defaults for custom maps."
+    },
+    "/userCustomMapUsage/{userId}": {
+      "schema": "userCustomMapUsage",
+      "description": "Monthly embed usage counters and admin limit overrides."
     },
     "/reports/{reportId}": {
       "schema": "reports",

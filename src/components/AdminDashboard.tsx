@@ -23,10 +23,13 @@ import {
   FileSpreadsheet,
   Notebook,
   Flag,
+  Layers,
 } from 'lucide-react';
 import { AdminCsvImporter } from './AdminCsvImporter';
 import { AdminNotesManager } from './AdminNotesManager';
+import { AdminCustomMapsManager } from './AdminCustomMapsManager';
 import { RichTextViewer } from './RichTextViewer';
+import { syncAdminModerationToCustomMaps } from '../services/customMapsService';
 
 interface AdminDashboardProps {
   onClose: () => void;
@@ -34,7 +37,7 @@ interface AdminDashboardProps {
   onFocusNote?: (note: Note) => void;
 }
 
-type AdminSection = 'moderation' | 'notes' | 'import_csv';
+type AdminSection = 'moderation' | 'notes' | 'custom_maps' | 'import_csv';
 
 export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardProps) => {
   const [activeSection, setActiveSection] = useState<AdminSection>('moderation');
@@ -111,6 +114,10 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
         } else if (report.noteId) {
           const noteRef = doc(db, 'notes', report.noteId);
           await updateDoc(noteRef, { moderationState: 'removed' as ModerationState });
+          const affectedNote = adminNotes.find((n) => n.id === report.noteId);
+          if (affectedNote) {
+            await syncAdminModerationToCustomMaps(affectedNote, 'removed');
+          }
         }
         await updateDoc(doc(db, 'reports', report.id), { status: 'resolved' });
       } else {
@@ -190,6 +197,21 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
             </span>
             <span className="font-mono tabular-nums text-[11px] opacity-80">
               {adminNotes.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSection('custom_maps')}
+            className={`px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-3 transition-colors whitespace-nowrap shrink-0 ${
+              activeSection === 'custom_maps'
+                ? 'bg-[#081e2b] text-white'
+                : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Layers className="w-4 h-4" />
+              Mapas personalizados
             </span>
           </button>
 
@@ -278,6 +300,10 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
                 error={notesError}
                 onFocusNote={onFocusNote}
               />
+            )}
+
+            {activeSection === 'custom_maps' && (
+              <AdminCustomMapsManager user={user} />
             )}
 
             {activeSection === 'import_csv' && (

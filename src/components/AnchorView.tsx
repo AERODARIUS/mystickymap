@@ -56,9 +56,10 @@ import { useGroupFilter } from '../context/GroupFilterContext';
 import { NoteFiltersControl } from './NearbyFiltersSheet';
 import { ShareFiltersDialog } from './ShareFiltersDialog';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
-import { db, handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
-import { doc, deleteDoc } from 'firebase/firestore';
+import { handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
+import { getEffectiveNotePrivacy, isNotePublishedToPublic } from '../lib/customMaps';
+import { deleteNoteAndPublishedCopies } from '../services/customMapsService';
 
 interface AnchorViewProps {
   notes: Note[];
@@ -133,7 +134,16 @@ export const AnchorView = ({
     if (!deleteId) return;
     setIsDeleting(true);
     try {
-      await deleteDoc(doc(db, 'notes', deleteId));
+      const targetNote =
+        myNotes.find((n) => n.id === deleteId) || notes.find((n) => n.id === deleteId);
+      if (targetNote) {
+        await deleteNoteAndPublishedCopies(targetNote, myNotes);
+      } else {
+        await deleteNoteAndPublishedCopies(
+          { id: deleteId, customMapIds: [] } as unknown as Note,
+          myNotes
+        );
+      }
       logAnalyticsEvent('note_delete', { note_id: deleteId });
       setDeleteId(null);
     } catch (error) {
@@ -988,12 +998,12 @@ export const AnchorView = ({
                         style={{ borderLeft: `4px solid ${note.color}` }}
                       >
                         <div className="flex flex-wrap items-center gap-2 mb-2">
-                          {note.privacy === 'private' ? (
+                          {getEffectiveNotePrivacy(note) === 'private' ? (
                             <div className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-rose-50 text-rose-600 rounded text-[8px] font-bold">
                               <Lock className="w-2.5 h-2.5" />
                               {t('creator.private')}
                             </div>
-                          ) : note.privacy === 'unlisted' ? (
+                          ) : getEffectiveNotePrivacy(note) === 'unlisted' ? (
                             <div className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-50 text-amber-600 rounded text-[8px] font-bold">
                               <Link className="w-2.5 h-2.5" />
                               UNLISTED
@@ -1003,6 +1013,19 @@ export const AnchorView = ({
                               <Globe className="w-2.5 h-2.5" />
                               {t('creator.public')}
                             </div>
+                          )}
+                          {!isNotePublishedToPublic(note) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-stone-200/80 text-stone-700 text-[10px] font-bold">
+                              {t('creator.embed_exclusive_badge', 'Embed-exclusive')}
+                            </span>
+                          )}
+                          {Array.isArray(note.customMapIds) && note.customMapIds.length > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-50 text-[#0d9488] border border-teal-100 text-[10px] font-bold">
+                              {t('customMaps.assigned_maps_count', {
+                                count: note.customMapIds.length,
+                                defaultValue: `${note.customMapIds.length} custom map${note.customMapIds.length === 1 ? '' : 's'}`,
+                              })}
+                            </span>
                           )}
                           {noteGroup && (
                             <span
@@ -1039,7 +1062,7 @@ export const AnchorView = ({
                             </div>
                           )}
                           <div className="flex items-center gap-2 flex-wrap justify-start">
-                            {!expired && (
+                            {!expired && isNotePublishedToPublic(note) && (
                               <button
                                 onClick={() => onFocusNote(note)}
                                 className="p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"

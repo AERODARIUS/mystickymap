@@ -1,12 +1,12 @@
 import React, { Suspense, lazy, useState, useMemo, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Settings, Cookie, CircleHelp, Sparkles, Mail, Share2 } from 'lucide-react';
+import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Settings, Cookie, CircleHelp, Sparkles, Mail, Share2, Layers } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { useTranslation } from 'react-i18next';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
-import { ContentFormat, Note, NotePrivacy } from '../types';
+import { ContentFormat, CustomMap, Note, NotePrivacy } from '../types';
 import { AppView } from '../lib/viewRouting';
 import { Logo } from './Logo';
 import { NoteFiltersControl } from './NearbyFiltersSheet';
@@ -32,6 +32,10 @@ interface NavigationUIProps {
   draftExpirationDate?: string;
   draftGroup?: string;
   availableGroups?: string[];
+  draftPublishToPublic?: boolean;
+  draftCustomMapIds?: string[];
+  customMaps?: CustomMap[];
+  maxNotesPerMap?: number;
   setView: (view: AppView) => void;
   setIsTrackingLocation: (tracking: boolean) => void;
   onStartCreate: () => void;
@@ -45,6 +49,8 @@ interface NavigationUIProps {
   setDraftHasExpiration?: (hasExpiration: boolean) => void;
   setDraftExpirationDate?: (date: string) => void;
   setDraftGroup?: (group: string) => void;
+  setDraftPublishToPublic?: (publish: boolean) => void;
+  setDraftCustomMapIds?: (mapIds: string[]) => void;
   onProceedToPlacement: () => void;
   handleLogin: () => void;
   handleLogout: () => void;
@@ -60,6 +66,9 @@ interface NavigationUIProps {
   onOpenShareFilters?: () => void;
   shareFiltersButtonRef?: React.Ref<HTMLButtonElement>;
   isSharedSession?: boolean;
+  isMyMapsActive?: boolean;
+  showMyMapsNav?: boolean;
+  onOpenMyMaps?: () => void;
 }
 
 export const NavigationUI = ({
@@ -81,6 +90,10 @@ export const NavigationUI = ({
   draftExpirationDate,
   draftGroup,
   availableGroups,
+  draftPublishToPublic,
+  draftCustomMapIds,
+  customMaps,
+  maxNotesPerMap,
   setView,
   setIsTrackingLocation,
   onStartCreate,
@@ -94,6 +107,8 @@ export const NavigationUI = ({
   setDraftHasExpiration,
   setDraftExpirationDate,
   setDraftGroup,
+  setDraftPublishToPublic,
+  setDraftCustomMapIds,
   onProceedToPlacement,
   handleLogin,
   handleLogout,
@@ -109,6 +124,9 @@ export const NavigationUI = ({
   onOpenShareFilters,
   shareFiltersButtonRef,
   isSharedSession = false,
+  isMyMapsActive = false,
+  showMyMapsNav = false,
+  onOpenMyMaps,
 }: NavigationUIProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
@@ -237,7 +255,7 @@ export const NavigationUI = ({
   }, [t, flags.enableARView, flags.enableQRScanner]);
 
   const isEditingNoteContent = Boolean((isCreating || editingNote) && placementStep === 'editing_content');
-  const canShowMapFilters = view === 'map' && !isCreating && !editingNote;
+  const canShowMapFilters = !isMyMapsActive && view === 'map' && !isCreating && !editingNote;
 
   const noteCreatorContent = (
     <motion.div
@@ -288,6 +306,12 @@ export const NavigationUI = ({
           group={draftGroup}
           setGroup={setDraftGroup}
           availableGroups={availableGroups}
+          publishToPublic={draftPublishToPublic}
+          setPublishToPublic={setDraftPublishToPublic}
+          selectedCustomMapIds={draftCustomMapIds}
+          setSelectedCustomMapIds={setDraftCustomMapIds}
+          customMaps={customMaps}
+          maxNotesPerMap={maxNotesPerMap}
           onProceedToPlacement={onProceedToPlacement}
           onCancel={onCancelNoteFlow}
         />
@@ -310,7 +334,9 @@ export const NavigationUI = ({
             >
               <Logo variant="icon" className="w-8 h-8" />
               <span className="text-xs font-black uppercase tracking-tight hidden sm:inline">
-                {viewOptions.find(opt => opt.id === view)?.label}
+                {isMyMapsActive
+                  ? t('nav.my_maps', 'My Maps')
+                  : viewOptions.find(opt => opt.id === view)?.label}
               </span>
               <ChevronDown className={`w-4 h-4 transition-transform ${isMenuOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -330,15 +356,32 @@ export const NavigationUI = ({
                         setView(opt.id);
                         setIsMenuOpen(false);
                       }}
-                      aria-current={view === opt.id ? 'page' : undefined}
+                      aria-current={!isMyMapsActive && view === opt.id ? 'page' : undefined}
                       className={`w-full px-4 py-3 flex items-center gap-3 hover:bg-[#f0fdfa] transition-colors ${
-                        view === opt.id ? 'text-[#0d9488] bg-[#f0fdfa] font-black' : 'text-stone-600'
+                        !isMyMapsActive && view === opt.id ? 'text-[#0d9488] bg-[#f0fdfa] font-black' : 'text-stone-600'
                       }`}
                     >
                       <opt.icon className="w-4 h-4 text-[#0d9488]" />
                       <span className="text-xs font-bold">{opt.label}</span>
                     </button>
                   ))}
+                  {user && showMyMapsNav && onOpenMyMaps && (
+                    <button
+                      type="button"
+                      data-testid="nav-my-maps-button"
+                      onClick={() => {
+                        onOpenMyMaps();
+                        setIsMenuOpen(false);
+                      }}
+                      aria-current={isMyMapsActive ? 'page' : undefined}
+                      className={`w-full px-4 py-3 flex items-center gap-3 hover:bg-[#f0fdfa] transition-colors ${
+                        isMyMapsActive ? 'text-[#0d9488] bg-[#f0fdfa] font-black' : 'text-stone-600'
+                      }`}
+                    >
+                      <Layers className="w-4 h-4 text-[#0d9488]" />
+                      <span className="text-xs font-bold">{t('nav.my_maps', 'My Maps')}</span>
+                    </button>
+                  )}
                   <div className="border-t border-stone-100 my-1" />
                   <button
                     onClick={() => {
@@ -638,7 +681,7 @@ export const NavigationUI = ({
         <AnimatePresence mode="wait">
           {!isSmallScreen && isEditingNoteContent ? (
             noteCreatorContent
-          ) : (!isCreating && !editingNote && user && view !== 'qr') ? (
+          ) : (!isCreating && !editingNote && user && view !== 'qr' && !isMyMapsActive) ? (
             <motion.div 
               key="drop-note-btn"
               initial={{ scale: 0.8, opacity: 0 }}

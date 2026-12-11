@@ -42,9 +42,9 @@ import { ClusterNotesSheet } from './ClusterNotesSheet';
 import { SpeechButton } from './SpeechButton';
 import { RichTextViewer } from './RichTextViewer';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
-import { db, handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
-import { doc, deleteDoc } from 'firebase/firestore';
+import { handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { MapOverlayErrorBoundary } from './MapOverlayErrorBoundary';
+import { deleteNoteAndPublishedCopies } from '../services/customMapsService';
 
 interface MapMarkersProps {
   user: User | null;
@@ -307,7 +307,12 @@ export const MapMarkers = ({
     if (!deleteId) return;
     setIsDeleting(true);
     try {
-      await deleteDoc(doc(db, 'notes', deleteId));
+      const targetNote = notes.find((n) => n.id === deleteId);
+      if (targetNote) {
+        await deleteNoteAndPublishedCopies(targetNote);
+      } else {
+        await deleteNoteAndPublishedCopies({ id: deleteId, customMapIds: [] } as unknown as Note);
+      }
       logAnalyticsEvent('note_delete', { note_id: deleteId });
       setSelectedNote(null);
       setDeleteId(null);

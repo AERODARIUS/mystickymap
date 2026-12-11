@@ -92,7 +92,13 @@ export default defineConfig(({mode}) => {
     ],
     define: {
       'process.env.GOOGLE_MAPS_PLATFORM_KEY': JSON.stringify(
-        env.GOOGLE_MAPS_PLATFORM_KEY || env.VITE_GOOGLE_MAPS_API_KEY || env.GOOGLE_MAPS_API_KEY || ''
+        env.GOOGLE_MAPS_PLATFORM_KEY ||
+          process.env.GOOGLE_MAPS_PLATFORM_KEY ||
+          env.VITE_GOOGLE_MAPS_API_KEY ||
+          process.env.VITE_GOOGLE_MAPS_API_KEY ||
+          env.GOOGLE_MAPS_API_KEY ||
+          process.env.GOOGLE_MAPS_API_KEY ||
+          ''
       ),
       'process.env.GOOGLE_MAPS_MAP_ID': JSON.stringify(
         env.GOOGLE_MAPS_MAP_ID ||
@@ -112,6 +118,13 @@ export default defineConfig(({mode}) => {
           process.env.APP_CHECK_SITE_KEY ||
           env.VITE_APP_CHECK_SITE_KEY ||
           process.env.VITE_APP_CHECK_SITE_KEY ||
+          ''
+      ),
+      'process.env.APP_CHECK_PROVIDER': JSON.stringify(
+        env.APP_CHECK_PROVIDER ||
+          process.env.APP_CHECK_PROVIDER ||
+          env.VITE_APP_CHECK_PROVIDER ||
+          process.env.VITE_APP_CHECK_PROVIDER ||
           ''
       ),
     },

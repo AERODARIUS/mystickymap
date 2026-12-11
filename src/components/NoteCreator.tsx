@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useState, useRef, useCallback } from 'react';
-import { X, Languages, Mic, Square, Send, Smile, Info, Globe, Link, Lock, Calendar, AlertCircle } from 'lucide-react';
+import { X, Languages, Mic, Square, Send, Smile, Info, Globe, Link, Lock, Calendar, AlertCircle, Map as MapIcon, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
-import { db, auth, handleFirestoreError, OperationType, serverTimestamp, logAnalyticsEvent } from '../firebase';
-import { collection, addDoc, updateDoc, doc, Timestamp, deleteField } from 'firebase/firestore';
+import { auth, handleFirestoreError, logAnalyticsEvent, OperationType } from '../firebase';
+import { Timestamp } from 'firebase/firestore';
 import {
   ContentFormat,
+  CustomMap,
   MAX_NOTE_LENGTH,
   MAX_NOTE_STORAGE_LENGTH,
   Note,
@@ -22,7 +23,13 @@ import {
   timestampToCalendarDate,
   validateExpirationDateInput,
 } from '../lib/expiration';
-import { normalizeGroupName, resolveGroupSpelling, validateGroupName } from '../lib/groups';
+import { normalizeGroupName, validateGroupName } from '../lib/groups';
+import {
+  DEFAULT_CUSTOM_MAP_LIMITS,
+  getEffectiveNotePrivacy,
+  isNotePublishedToPublic,
+} from '../lib/customMaps';
+import { saveNoteWithDestinations } from '../services/customMapsService';
 import { useGroupFilter } from '../context/GroupFilterContext';
 import { GroupCombobox } from './GroupCombobox';
 
@@ -55,6 +62,15 @@ export const NoteCreator = ({
   group: propGroup,
   setGroup: propSetGroup,
   availableGroups: propAvailableGroups,
+  publishToPublic: propPublishToPublic,
+  setPublishToPublic: propSetPublishToPublic,
+  selectedCustomMapIds: propSelectedCustomMapIds,
+  setSelectedCustomMapIds: propSetSelectedCustomMapIds,
+  customMaps = [],
+  defaultExclusiveMapId = null,
+  maxNotesPerMap = DEFAULT_CUSTOM_MAP_LIMITS.maxNotesPerMap,
+  ownerNotes = [],
+  submitLabel,
   onProceedToPlacement,
   onCancel
 }: {
@@ -80,6 +96,15 @@ export const NoteCreator = ({
   group?: string,
   setGroup?: (group: string) => void,
   availableGroups?: string[],
+  publishToPublic?: boolean,
+  setPublishToPublic?: (publish: boolean) => void,
+  selectedCustomMapIds?: string[],
+  setSelectedCustomMapIds?: (mapIds: string[]) => void,
+  customMaps?: CustomMap[],
+  defaultExclusiveMapId?: string | null,
+  maxNotesPerMap?: number,
+  ownerNotes?: Note[],
+  submitLabel?: string,
   onProceedToPlacement?: () => void,
   onCancel?: () => void
 }) => {
@@ -92,7 +117,9 @@ export const NoteCreator = ({
     editingNote ? (editingNote.contentFormat || 'plain') : 'markdown'
   );
   const [localLanguage, setLocalLanguage] = useState(editingNote?.language || navigator.language || 'en-US');
-  const [localPrivacy, setLocalPrivacy] = useState<NotePrivacy>(editingNote?.privacy || 'public');
+  const [localPrivacy, setLocalPrivacy] = useState<NotePrivacy>(() =>
+    editingNote ? getEffectiveNotePrivacy(editingNote) : 'public'
+  );
   const [localHasExpiration, setLocalHasExpiration] = useState<boolean>(
     () => editingNote?.expiresAt !== null && editingNote?.expiresAt !== undefined
   );
@@ -102,6 +129,16 @@ export const NoteCreator = ({
   const [localGroup, setLocalGroup] = useState<string>(
     () => normalizeGroupName(editingNote?.group) || ''
   );
+  const [localPublishToPublic, setLocalPublishToPublic] = useState<boolean>(() => {
+    if (editingNote) return isNotePublishedToPublic(editingNote);
+    return defaultExclusiveMapId ? false : true;
+  });
+  const [localCustomMapIds, setLocalCustomMapIds] = useState<string[]>(() => {
+    if (editingNote && Array.isArray(editingNote.customMapIds)) {
+      return editingNote.customMapIds;
+    }
+    return defaultExclusiveMapId ? [defaultExclusiveMapId] : [];
+  });
   const [expirationTouched, setExpirationTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -152,6 +189,20 @@ export const NoteCreator = ({
   const setGroup = (val: string) => {
     if (propSetGroup) propSetGroup(val);
     else setLocalGroup(val);
+  };
+
+  const publishToPublic =
+    propPublishToPublic !== undefined ? propPublishToPublic : localPublishToPublic;
+  const setPublishToPublic = (val: boolean) => {
+    if (propSetPublishToPublic) propSetPublishToPublic(val);
+    else setLocalPublishToPublic(val);
+  };
+
+  const selectedCustomMapIds =
+    propSelectedCustomMapIds !== undefined ? propSelectedCustomMapIds : localCustomMapIds;
+  const setSelectedCustomMapIds = (ids: string[]) => {
+    if (propSetSelectedCustomMapIds) propSetSelectedCustomMapIds(ids);
+    else setLocalCustomMapIds(ids);
   };
 
   const maxNoteLength = flags.maxNoteLength >= MAX_NOTE_LENGTH ? flags.maxNoteLength : MAX_NOTE_LENGTH;
@@ -322,45 +373,26 @@ export const NoteCreator = ({
     const expiresAtValue = expirationValidation.expiresAtDate
       ? Timestamp.fromDate(expirationValidation.expiresAtDate)
       : null;
-    const resolvedGroup = resolveGroupSpelling(group, availableGroups);
 
     setIsSubmitting(true);
     try {
-      if (editingNote) {
-        const updates = {
-          content: content.trim(),
-          contentFormat,
-          privacy,
-          updatedAt: serverTimestamp(),
-          expiresAt: expiresAtValue,
-          color,
-          emoji,
-          language,
-          group: resolvedGroup ?? deleteField(),
-          authorName: (auth.currentUser.displayName || 'Explorer').substring(0, 100),
-          location: draftLocation
-        };
-        await updateDoc(doc(db, 'notes', editingNote.id), updates);
-      } else {
-        const noteData = {
-          type: 'text',
-          content: content.trim(),
-          contentFormat,
-          location: draftLocation,
-          authorId: auth.currentUser.uid,
-          authorName: (auth.currentUser.displayName || 'Explorer').substring(0, 100),
-          privacy,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          expiresAt: expiresAtValue,
-          color,
-          emoji,
-          language,
-          moderationState: 'visible',
-          ...(resolvedGroup ? { group: resolvedGroup } : {}),
-        };
-        await addDoc(collection(db, 'notes'), noteData);
-      }
+      await saveNoteWithDestinations({
+        user: auth.currentUser,
+        editingNote,
+        content,
+        contentFormat,
+        location: draftLocation,
+        privacy,
+        publishToPublic,
+        customMapIds: selectedCustomMapIds,
+        color,
+        emoji,
+        language,
+        group,
+        availableGroups,
+        expiresAt: expiresAtValue,
+        allOwnerNotes: ownerNotes,
+      });
 
       if (onNoteCreated) onNoteCreated();
     } catch (error) {
@@ -636,6 +668,90 @@ export const NoteCreator = ({
             {getPrivacyConfig(privacy).desc}
           </p>
 
+          {/* Row 2.4: Publish Destinations */}
+          {auth.currentUser && (customMaps.length > 0 || Boolean(defaultExclusiveMapId)) && (
+            <div className="px-1 pt-2 border-t border-stone-100 space-y-2" data-testid="publish-destinations-section">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-stone-700">
+                  {t('creator.publish_to', 'Publish to')}
+                </span>
+                {!publishToPublic && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0d9488]">
+                    <EyeOff className="w-3 h-3" aria-hidden="true" />
+                    {t('creator.embed_exclusive_badge', 'Embed-exclusive')}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1.5 bg-stone-50 border border-stone-200/80 rounded-2xl p-3">
+                <label className="flex items-center gap-2.5 text-xs font-semibold text-stone-800 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={publishToPublic}
+                    onChange={(e) => setPublishToPublic(e.target.checked)}
+                    className="w-4 h-4 accent-[#0d9488] rounded cursor-pointer"
+                  />
+                  <Globe className="w-3.5 h-3.5 text-[#0d9488] shrink-0" aria-hidden="true" />
+                  <span>{t('creator.publish_to_public', 'Public Spotheon map')}</span>
+                </label>
+
+                {customMaps.map((customMap) => {
+                  const isChecked = selectedCustomMapIds.includes(customMap.id);
+                  const currentCount = customMap.noteCount ?? 0;
+                  const atNoteLimit = !isChecked && currentCount >= maxNotesPerMap;
+                  return (
+                    <label
+                      key={customMap.id}
+                      className={`flex items-center justify-between gap-2 text-xs select-none ${
+                        atNoteLimit ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0 font-semibold text-stone-700">
+                        <input
+                          type="checkbox"
+                          disabled={atNoteLimit}
+                          checked={isChecked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedCustomMapIds([...selectedCustomMapIds, customMap.id]);
+                            } else {
+                              setSelectedCustomMapIds(
+                                selectedCustomMapIds.filter((id) => id !== customMap.id)
+                              );
+                            }
+                          }}
+                          className="w-4 h-4 accent-[#0d9488] rounded cursor-pointer shrink-0"
+                        />
+                        <MapIcon className="w-3.5 h-3.5 text-stone-500 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{customMap.name}</span>
+                      </span>
+                      <span className="text-[10px] font-mono tabular-nums text-stone-400 shrink-0">
+                        {currentCount}/{maxNotesPerMap}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {!publishToPublic && (
+                <p className="text-[11px] text-stone-500 leading-relaxed">
+                  {t(
+                    'creator.embed_exclusive_hint',
+                    'Hidden from the main Spotheon public map, search, Nearby, AR, and QR sharing.'
+                  )}
+                </p>
+              )}
+              {selectedCustomMapIds.length > 0 && privacy !== 'public' && (
+                <p className="text-[11px] text-amber-700 font-medium leading-relaxed">
+                  {t(
+                    'creator.private_embed_hint',
+                    'Notes marked Private or Unlisted remain hidden from external visitors on embedded maps.'
+                  )}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Row 2.5: Optional Group */}
           <div className="px-1 pt-2 border-t border-stone-100">
             <GroupCombobox
@@ -740,7 +856,7 @@ export const NoteCreator = ({
             className="w-full sm:w-fit px-10 py-3.5 bg-[#081e2b] text-white rounded-2xl font-black flex items-center justify-center gap-2 hover:bg-[#0e2a38] disabled:opacity-50 disabled:cursor-not-allowed transition-all mx-auto shadow-lg active:scale-95 border border-[#0d9488]/40"
           >
             {isSubmitting ? <div className="w-5 h-5 border-2 border-white/30 border-t-[#00a88f] rounded-full animate-spin" /> : <Send className="w-5 h-5 text-[#00a88f]" />}
-            Place Note
+            {submitLabel || 'Place Note'}
           </button>
         </div>
       </form>

@@ -65,6 +65,7 @@ export function isNotePubliclyDiscoverable(
   note: Note,
   now: number | Date = Date.now()
 ): boolean {
+  if (note.publishToPublic === false) return false;
   if (note.privacy !== 'public') return false;
   if (note.moderationState === 'removed' || note.moderationState === 'pending_review') {
     return false;
@@ -74,8 +75,8 @@ export function isNotePubliclyDiscoverable(
 
 /**
  * Access check for direct note retrieval (e.g., ?noteId= URLs and QR scans).
- * Owners and admins retain access to their expired, private, and moderated notes;
- * all other viewers are blocked from private, moderated, or expired notes.
+ * Owners and admins retain access to their expired, private, embed-only, and moderated notes;
+ * all other viewers are blocked from private, embed-exclusive, moderated, or expired notes.
  */
 export function canUserAccessNote(
   note: Note,
@@ -86,6 +87,9 @@ export function canUserAccessNote(
   if (isAdmin) return true;
   if (viewerUid && note.authorId === viewerUid) return true;
 
+  if (note.publishToPublic === false) {
+    return false;
+  }
   if (note.privacy !== 'public' && note.privacy !== 'unlisted') {
     return false;
   }
@@ -109,8 +113,9 @@ function getCreatedAtMillis(note: Note): number {
 
 /**
  * Merges public active query results and owner management query results into:
- * - `activeNotes`: active discovery notes (public active + owner's non-expired notes), excluding all expired notes
- * - `myNotes`: all notes authored by `viewerUid` (active + expired + private + unlisted) for owner management
+ * - `activeNotes`: active discovery notes (public active + owner's non-expired public/unlisted/private Spotheon notes),
+ *    strictly excluding all expired and embed-exclusive (`publishToPublic === false`) notes
+ * - `myNotes`: all notes authored by `viewerUid` (active + expired + private + unlisted + embed-exclusive) for owner management
  */
 export function partitionNotesForViewer(
   publicDocs: Note[],
@@ -132,7 +137,13 @@ export function partitionNotesForViewer(
       if (note.authorId !== viewerUid) continue;
       myNotesMap.set(note.id, note);
 
-      // Owner's non-expired notes stay visible on their own map/nearby views
+      // Embed-exclusive notes never appear on the main public Spotheon map, AR, or public Nearby discovery
+      if (note.publishToPublic === false) {
+        activeMap.delete(note.id);
+        continue;
+      }
+
+      // Owner's non-expired Spotheon notes stay visible on their own map/nearby views
       // (including private/unlisted), while expired notes are excluded from public views.
       if (!isNoteExpired(note, now)) {
         activeMap.set(note.id, note);

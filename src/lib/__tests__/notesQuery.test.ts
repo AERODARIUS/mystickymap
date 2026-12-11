@@ -23,8 +23,12 @@ vi.mock('firebase/firestore', async () => {
 
 import {
   buildPublicActiveNotesQuery,
+  canUserAccessNote,
   DEFAULT_PUBLIC_QUERY_SKEW_BUFFER_MS,
+  isNotePubliclyDiscoverable,
+  partitionNotesForViewer,
 } from '../notesQuery';
+import { Note } from '../../types';
 
 describe('buildPublicActiveNotesQuery', () => {
   beforeEach(() => {
@@ -82,5 +86,44 @@ describe('buildPublicActiveNotesQuery', () => {
       '>',
       Timestamp.fromMillis(explicitAnchor)
     );
+  });
+});
+
+describe('embed-exclusive note isolation', () => {
+  const now = 1_700_000_000_000;
+  const makeNote = (overrides: Partial<Note> = {}): Note => ({
+    id: 'n-1',
+    type: 'text',
+    content: 'Test note',
+    location: { lat: 0, lng: 0 },
+    authorId: 'owner-1',
+    authorName: 'Owner',
+    privacy: 'public',
+    moderationState: 'visible',
+    expiresAt: null,
+    createdAt: Timestamp.fromMillis(now - 5_000),
+    ...overrides,
+  });
+
+  it('excludes publishToPublic === false notes from public discovery and non-owner access', () => {
+    const embedOnly = makeNote({ id: 'embed-only', publishToPublic: false, customMapIds: ['map-1'] });
+    const publicNote = makeNote({ id: 'public-note', publishToPublic: true });
+
+    expect(isNotePubliclyDiscoverable(embedOnly, now)).toBe(false);
+    expect(isNotePubliclyDiscoverable(publicNote, now)).toBe(true);
+
+    expect(canUserAccessNote(embedOnly, null, now, false)).toBe(false);
+    expect(canUserAccessNote(embedOnly, 'other-user', now, false)).toBe(false);
+    expect(canUserAccessNote(embedOnly, 'owner-1', now, false)).toBe(true);
+    expect(canUserAccessNote(embedOnly, null, now, true)).toBe(true);
+  });
+
+  it('keeps embed-exclusive notes out of activeNotes while keeping them in owner myNotes', () => {
+    const embedOnly = makeNote({ id: 'embed-only', publishToPublic: false, customMapIds: ['map-1'] });
+    const publicBoth = makeNote({ id: 'public-both', publishToPublic: true, customMapIds: ['map-1'] });
+
+    const partitioned = partitionNotesForViewer([publicBoth, embedOnly], [embedOnly, publicBoth], 'owner-1', now);
+    expect(partitioned.activeNotes.map((n) => n.id)).toEqual(['public-both']);
+    expect(partitioned.myNotes.map((n) => n.id)).toEqual(['embed-only', 'public-both']);
   });
 });

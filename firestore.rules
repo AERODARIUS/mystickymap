@@ -53,8 +53,8 @@ service cloud.firestore {
     
     function isValidNote(data) {
       return data.keys().hasAll(['type', 'location', 'authorId', 'createdAt', 'authorName', 'content', 'privacy']) &&
-             data.keys().hasOnly(['type', 'location', 'authorId', 'createdAt', 'authorName', 'content', 'contentFormat', 'privacy', 'audioUrl', 'updatedAt', 'color', 'emoji', 'language', 'group', 'moderationState', 'expiresAt']) &&
-             data.keys().size() <= 16 && 
+             data.keys().hasOnly(['type', 'location', 'authorId', 'createdAt', 'authorName', 'content', 'contentFormat', 'privacy', 'audioUrl', 'updatedAt', 'color', 'emoji', 'language', 'group', 'moderationState', 'expiresAt', 'publishToPublic', 'intendedPrivacy', 'customMapIds']) &&
+             data.keys().size() <= 19 &&
              data.type in ['text', 'audio'] &&
              data.authorId is string && (data.authorId == request.auth.uid || isAdmin()) &&
              data.authorName is string && data.authorName.size() <= 100 &&
@@ -70,7 +70,114 @@ service cloud.firestore {
              (!('language' in data) || (data.language is string && data.language.size() <= 20)) &&
              (!('group' in data) || (data.group is string && data.group.size() >= 1 && data.group.size() <= 60 && data.group.matches('^\\S(.*\\S)?$'))) &&
              (!('moderationState' in data) || (data.moderationState is string && data.moderationState in ['visible', 'pending_review', 'removed'])) &&
+             (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+             (!('publishToPublic' in data) || data.publishToPublic is bool) &&
+             (!('intendedPrivacy' in data) || (data.intendedPrivacy is string && data.intendedPrivacy in ['public', 'unlisted', 'private'])) &&
+             (!('customMapIds' in data) || (data.customMapIds is list && data.customMapIds.size() <= 25)) &&
+             (!('publishToPublic' in data) || data.publishToPublic == true || data.privacy == 'private');
+    }
+
+    function isValidCustomMap(data) {
+      return data.keys().hasAll([
+               'ownerId', 'ownerName', 'name', 'status', 'initialCenter', 'initialZoom',
+               'autoFitBounds', 'appearance', 'capabilities', 'includeCustomNotes',
+               'includePublicNotes', 'authorizedWebsites', 'noteCount', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerId', 'ownerName', 'name', 'description', 'status', 'adminDisabled',
+               'adminDisableReason', 'externalAccessPaused', 'initialCenter', 'initialZoom',
+               'autoFitBounds', 'appearance', 'capabilities', 'includeCustomNotes',
+               'includePublicNotes', 'publicFilter', 'authorizedWebsites', 'noteCount',
+               'createdAt', 'updatedAt', 'publishedAt'
+             ]) &&
+             data.keys().size() <= 21 &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() <= 100 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             data.status is string && data.status in ['draft', 'published', 'disabled'] &&
+             (!('adminDisabled' in data) || data.adminDisabled is bool) &&
+             (!('adminDisableReason' in data) || (data.adminDisableReason is string && data.adminDisableReason.size() <= 300)) &&
+             (!('externalAccessPaused' in data) || data.externalAccessPaused is bool) &&
+             data.initialCenter is map && data.initialCenter.lat is number && data.initialCenter.lng is number &&
+             data.initialZoom is number && data.initialZoom >= 1 && data.initialZoom <= 21 &&
+             data.autoFitBounds is bool &&
+             data.appearance is map &&
+             data.appearance.theme is string && data.appearance.theme in ['light', 'dark'] &&
+             data.appearance.accentColor is string && data.appearance.accentColor.matches("^#[0-9a-fA-F]{6}$") &&
+             data.capabilities is map &&
+             data.capabilities.search is bool &&
+             data.capabilities.groupFilters is bool &&
+             data.capabilities.notesList is bool &&
+             data.capabilities.geolocation is bool &&
+             data.capabilities.zoomControls is bool &&
+             data.includeCustomNotes is bool &&
+             data.includePublicNotes is bool &&
+             (!('publicFilter' in data) || data.publicFilter is map) &&
+             data.authorizedWebsites is list && data.authorizedWebsites.size() <= 20 &&
+             data.noteCount is number && data.noteCount >= 0 && data.noteCount <= 500 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             (!('publishedAt' in data) || data.publishedAt == null || data.publishedAt is timestamp);
+    }
+
+    function isValidPublishedMapNote(data, mapId, noteId) {
+      return data.keys().hasAll([
+               'mapId', 'noteId', 'authorId', 'authorName', 'type', 'location',
+               'privacy', 'moderationState', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'mapId', 'noteId', 'authorId', 'authorName', 'type', 'content',
+               'contentFormat', 'location', 'privacy', 'color', 'emoji', 'language',
+               'group', 'moderationState', 'createdAt', 'updatedAt', 'expiresAt'
+             ]) &&
+             data.keys().size() <= 17 &&
+             data.mapId == mapId &&
+             data.noteId == noteId &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() <= 100 &&
+             data.type in ['text', 'audio'] &&
+             data.location is map && data.location.lat is number && data.location.lng is number &&
+             data.privacy == 'public' &&
+             data.moderationState is string && data.moderationState in ['visible', 'pending_review', 'removed'] &&
+             data.createdAt is timestamp &&
+             (!('content' in data) || (data.content is string && data.content.size() <= 4000)) &&
+             (!('contentFormat' in data) || (data.contentFormat is string && data.contentFormat in ['plain', 'markdown'])) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             (!('color' in data) || (data.color is string && data.color.matches("^#[0-9a-fA-F]{6}$"))) &&
+             (!('emoji' in data) || (data.emoji is string && data.emoji.size() <= 10)) &&
+             (!('language' in data) || (data.language is string && data.language.size() <= 20)) &&
+             (!('group' in data) || (data.group is string && data.group.size() >= 1 && data.group.size() <= 60 && data.group.matches('^\\S(.*\\S)?$'))) &&
              (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp);
+    }
+
+    function isValidCustomMapSettings(data) {
+      return data.keys().hasAll([
+               'enabled', 'maxMapsPerUser', 'maxNotesPerMap',
+               'maxAuthorizedWebsitesPerMap', 'monthlyLoadsPerUser'
+             ]) &&
+             data.keys().hasOnly([
+               'enabled', 'maxMapsPerUser', 'maxNotesPerMap',
+               'maxAuthorizedWebsitesPerMap', 'monthlyLoadsPerUser',
+               'updatedAt', 'updatedBy'
+             ]) &&
+             data.enabled is bool &&
+             data.maxMapsPerUser is int && data.maxMapsPerUser >= 0 && data.maxMapsPerUser <= 1000 &&
+             data.maxNotesPerMap is int && data.maxNotesPerMap >= 1 && data.maxNotesPerMap <= 1000 &&
+             data.maxAuthorizedWebsitesPerMap is int && data.maxAuthorizedWebsitesPerMap >= 1 && data.maxAuthorizedWebsitesPerMap <= 100 &&
+             data.monthlyLoadsPerUser is int && data.monthlyLoadsPerUser >= 0 && data.monthlyLoadsPerUser <= 1000000 &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    function isValidUsageDoc(data, userId) {
+      return data.keys().hasAll(['userId', 'monthKey', 'loadsCount']) &&
+             data.keys().hasOnly(['userId', 'monthKey', 'loadsCount', 'limitsOverride', 'updatedAt']) &&
+             data.userId == userId &&
+             data.monthKey is string && data.monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+             data.loadsCount is int && data.loadsCount >= 0 && data.loadsCount <= 10000000 &&
+             (!('limitsOverride' in data) || data.limitsOverride is map) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidUser(data) {
@@ -113,40 +220,41 @@ service cloud.firestore {
     match /notes/{noteId} {
       allow get: if isValidId(noteId) && (
         (existing().privacy in ['public', 'unlisted'] &&
+         (!('publishToPublic' in existing()) || existing().publishToPublic == true) &&
          (!('moderationState' in existing()) || existing().moderationState == 'visible') &&
-         isNotExpired(existing())) || 
-        isOwner(existing().authorId) || 
+         isNotExpired(existing())) ||
+        isOwner(existing().authorId) ||
         isAdmin()
       );
       allow list: if (
         (resource.data.privacy == 'public' &&
          (!('moderationState' in resource.data) || resource.data.moderationState == 'visible') &&
-         isNotExpired(resource.data)) || 
+         isNotExpired(resource.data)) ||
         (isSignedIn() && resource.data.authorId == request.auth.uid) ||
         isAdmin()
       );
       
-      allow create: if isVerifiedUser() && 
+      allow create: if isVerifiedUser() &&
                        isValidId(noteId) &&
-                       isValidNote(incoming()) && 
+                       isValidNote(incoming()) &&
                        incoming().createdAt == request.time &&
                        (!('moderationState' in incoming()) || incoming().moderationState == 'visible') &&
                        (!('expiresAt' in incoming()) || incoming().expiresAt == null || incoming().expiresAt > request.time);
       
-      allow update: if isVerifiedUser() && 
+      allow update: if isVerifiedUser() &&
                        isValidId(noteId) &&
-                       (isOwner(existing().authorId) || isAdmin()) && 
+                       (isOwner(existing().authorId) || isAdmin()) &&
                        isValidNote(incoming()) &&
                        (isAdmin() || (
-                         incoming().authorId == existing().authorId && 
-                         incoming().createdAt == existing().createdAt && 
+                         incoming().authorId == existing().authorId &&
+                         incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt == request.time &&
                          (!('moderationState' in incoming()) || incoming().moderationState == existing().moderationState) &&
                          (!('expiresAt' in incoming()) ||
                           incoming().expiresAt == null ||
                           (('expiresAt' in existing()) && incoming().expiresAt == existing().expiresAt) ||
                           incoming().expiresAt > request.time) &&
-                         affectedKeys().hasOnly(['content', 'contentFormat', 'audioUrl', 'location', 'updatedAt', 'color', 'emoji', 'language', 'group', 'authorName', 'privacy', 'expiresAt'])
+                         affectedKeys().hasOnly(['content', 'contentFormat', 'audioUrl', 'location', 'updatedAt', 'color', 'emoji', 'language', 'group', 'authorName', 'privacy', 'expiresAt', 'publishToPublic', 'intendedPrivacy', 'customMapIds'])
                        ));
       
       allow delete: if isValidId(noteId) && (isOwner(existing().authorId) || isAdmin());
@@ -158,6 +266,7 @@ service cloud.firestore {
         function canInteractWithNote() {
           let note = getParentNote();
           return (note.privacy in ['public', 'unlisted'] &&
+                  (!('publishToPublic' in note) || note.publishToPublic == true) &&
                   (!('moderationState' in note) || note.moderationState == 'visible') &&
                   isNotExpired(note)) ||
                  isOwner(note.authorId) ||
@@ -167,18 +276,119 @@ service cloud.firestore {
         allow get: if isValidId(commentId) && canInteractWithNote();
         allow list: if canInteractWithNote();
         
-        allow create: if isVerifiedUser() && 
+        allow create: if isVerifiedUser() &&
                          isValidId(commentId) &&
                          isValidComment(incoming(), noteId) &&
                          incoming().createdAt == request.time &&
                          canInteractWithNote();
         
         allow delete: if isValidId(commentId) && (
-          isOwner(existing().authorId) || 
+          isOwner(existing().authorId) ||
           isOwner(getParentNote().authorId) ||
           isAdmin()
         );
       }
+    }
+
+    match /customMaps/{mapId} {
+      allow get: if isValidId(mapId) && (
+        (existing().status == 'published' &&
+         (!('adminDisabled' in existing()) || existing().adminDisabled != true) &&
+         (!('externalAccessPaused' in existing()) || existing().externalAccessPaused != true)) ||
+        isOwner(existing().ownerId) ||
+        isAdmin()
+      );
+      allow list: if (isSignedIn() && resource.data.ownerId == request.auth.uid) || isAdmin();
+
+      allow create: if isVerifiedUser() &&
+                       isValidId(mapId) &&
+                       isValidCustomMap(incoming()) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time &&
+                       (!('adminDisabled' in incoming()) || incoming().adminDisabled == false) &&
+                       (incoming().status != 'published' || incoming().authorizedWebsites.size() >= 1);
+
+      allow update: if isVerifiedUser() &&
+                       isValidId(mapId) &&
+                       isValidCustomMap(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isAdmin() || (
+                         isOwner(existing().ownerId) &&
+                         incoming().updatedAt == request.time &&
+                         (!('adminDisabled' in incoming()) || incoming().adminDisabled == existing().adminDisabled) &&
+                         (!('adminDisableReason' in incoming()) || incoming().adminDisableReason == existing().adminDisableReason) &&
+                         (!('adminDisabled' in existing()) || existing().adminDisabled != true || incoming().status != 'published') &&
+                         (incoming().status != 'published' || incoming().authorizedWebsites.size() >= 1)
+                       ));
+
+      allow delete: if isValidId(mapId) && (isOwner(existing().ownerId) || isAdmin());
+
+      match /publishedNotes/{noteId} {
+        function getParentMap() {
+          return get(/databases/$(database)/documents/customMaps/$(mapId)).data;
+        }
+        function isMapPubliclyReadable() {
+          let m = getParentMap();
+          return m.status == 'published' &&
+                 (!('adminDisabled' in m) || m.adminDisabled != true) &&
+                 (!('externalAccessPaused' in m) || m.externalAccessPaused != true) &&
+                 m.includeCustomNotes == true;
+        }
+
+        allow get: if isValidId(noteId) && (
+          isOwner(getParentMap().ownerId) ||
+          isAdmin() ||
+          (isMapPubliclyReadable() &&
+           existing().privacy == 'public' &&
+           existing().moderationState == 'visible' &&
+           isNotExpired(existing()))
+        );
+        allow list: if isOwner(getParentMap().ownerId) ||
+                       isAdmin() ||
+                       (isMapPubliclyReadable() &&
+                        resource.data.privacy == 'public' &&
+                        resource.data.moderationState == 'visible' &&
+                        isNotExpired(resource.data));
+
+        allow create, update: if isVerifiedUser() &&
+                                 isValidId(noteId) &&
+                                 (isOwner(getParentMap().ownerId) || isAdmin()) &&
+                                 isValidPublishedMapNote(incoming(), mapId, noteId);
+
+        allow delete: if isValidId(noteId) && (isOwner(getParentMap().ownerId) || isAdmin());
+      }
+    }
+
+    match /customMapSettings/{settingId} {
+      allow get: if settingId == 'global' || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && settingId == 'global' && isValidCustomMapSettings(incoming());
+      allow delete: if false;
+    }
+
+    match /userCustomMapUsage/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && (
+        (isAdmin() && isValidUsageDoc(incoming(), userId)) ||
+        (incoming().keys().hasOnly(['userId', 'monthKey', 'loadsCount', 'updatedAt']) &&
+         incoming().userId == userId &&
+         incoming().monthKey is string && incoming().monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+         incoming().loadsCount == 1 &&
+         incoming().updatedAt == request.time)
+      );
+      allow update: if isValidId(userId) && (
+        (isAdmin() && isValidUsageDoc(incoming(), userId) && incoming().userId == existing().userId) ||
+        (incoming().keys().hasOnly(['userId', 'monthKey', 'loadsCount', 'limitsOverride', 'updatedAt']) &&
+         !affectedKeys().hasAny(['userId', 'limitsOverride']) &&
+         incoming().updatedAt == request.time &&
+         incoming().monthKey is string && incoming().monthKey.matches('^[0-9]{4}-[0-9]{2}$') &&
+         ((incoming().monthKey == existing().monthKey && incoming().loadsCount == existing().loadsCount + 1) ||
+          (incoming().monthKey != existing().monthKey && incoming().loadsCount == 1)))
+      );
+      allow delete: if isAdmin();
     }
 
     match /reports/{reportId} {
@@ -196,13 +406,13 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin(); 
+      allow list: if isAdmin();
       
       allow create: if isVerifiedUser() && isOwner(userId) && isValidUser(incoming());
       
-      allow update: if isVerifiedUser() && 
-                       isValidId(userId) && 
-                       isOwner(userId) && 
+      allow update: if isVerifiedUser() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
                        isValidUser(incoming()) &&
                        (!affectedKeys().hasAny(['role']) || isAdmin());
       
@@ -211,7 +421,7 @@ service cloud.firestore {
 
     match /admins/{adminId} {
       allow read: if isSignedIn();
-      allow write: if false; 
+      allow write: if false;
     }
 
     match /test/connection {

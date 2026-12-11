@@ -57,6 +57,8 @@ export interface Comment {
   createdAt: Timestamp;
 }
 
+export type NotePublishTarget = 'public' | 'custom_maps';
+
 export interface Note {
   id: string;
   type: 'text' | 'audio';
@@ -67,6 +69,9 @@ export interface Note {
   authorId: string;
   authorName: string;
   privacy: NotePrivacy;
+  intendedPrivacy?: NotePrivacy;
+  publishToPublic?: boolean;
+  customMapIds?: string[];
   createdAt: Timestamp;
   updatedAt?: Timestamp;
   expiresAt?: Timestamp | null;
@@ -75,6 +80,95 @@ export interface Note {
   language?: string;
   group?: string;
   moderationState?: ModerationState;
+}
+
+export type CustomMapStatus = 'draft' | 'published' | 'disabled';
+export type CustomMapTheme = 'light' | 'dark';
+
+export interface CustomMapAppearance {
+  theme: CustomMapTheme;
+  accentColor: string;
+}
+
+export interface CustomMapCapabilities {
+  search: boolean;
+  groupFilters: boolean;
+  notesList: boolean;
+  geolocation: boolean;
+  zoomControls: boolean;
+}
+
+export interface CustomMapPublicFilter {
+  center?: { lat: number; lng: number } | null;
+  radiusMeters?: number | null;
+  groups?: string[];
+}
+
+export interface CustomMap {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  name: string;
+  description?: string;
+  status: CustomMapStatus;
+  adminDisabled?: boolean;
+  adminDisableReason?: string;
+  externalAccessPaused?: boolean;
+  initialCenter: { lat: number; lng: number };
+  initialZoom: number;
+  autoFitBounds: boolean;
+  appearance: CustomMapAppearance;
+  capabilities: CustomMapCapabilities;
+  includeCustomNotes: boolean;
+  includePublicNotes: boolean;
+  publicFilter?: CustomMapPublicFilter;
+  authorizedWebsites: string[];
+  noteCount: number;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  publishedAt?: Timestamp | null;
+}
+
+export interface PublishedMapNote {
+  id: string;
+  mapId: string;
+  noteId: string;
+  authorId: string;
+  authorName: string;
+  type: 'text' | 'audio';
+  content?: string;
+  contentFormat?: ContentFormat;
+  location: { lat: number; lng: number };
+  privacy: 'public';
+  color?: string;
+  emoji?: string;
+  language?: string;
+  group?: string;
+  moderationState: ModerationState;
+  createdAt: Timestamp;
+  updatedAt?: Timestamp;
+  expiresAt?: Timestamp | null;
+}
+
+export interface CustomMapLimits {
+  maxMapsPerUser: number;
+  maxNotesPerMap: number;
+  maxAuthorizedWebsitesPerMap: number;
+  monthlyLoadsPerUser: number;
+}
+
+export interface CustomMapGlobalSettings extends CustomMapLimits {
+  enabled: boolean;
+  updatedAt?: Timestamp;
+  updatedBy?: string;
+}
+
+export interface UserCustomMapUsage {
+  userId: string;
+  monthKey: string;
+  loadsCount: number;
+  limitsOverride?: Partial<CustomMapLimits>;
+  updatedAt?: Timestamp;
 }
 
 export interface NoteReport {

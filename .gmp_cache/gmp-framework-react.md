@@ -3,7 +3,7 @@ name: gmp-framework-react
 description: This guide serves as the mandatory entry point and architectural router for building Google Maps Platform applications using the **React** framework, specifically leveraging the official `@vis.gl/react-google-maps` SDK and modern API features. The content is rigorously curated to enforce the **Absolute Universal Zero-Legacy Mandate**, ensuring all generated solutions utilize current, future-proof, cost-optimized, and performant APIs. Developers are proactively guided toward modern replacements like `AdvancedMarkerElement`, the `Place` class (Places API New), and the `Route` class (Routes API), strictly forbidding any reliance on deprecated or disabled callback-based services. This router ensures comprehensive coverage of React patterns, from basic initialization to complex data visualization and clustering techniques.
 license: Apache-2.0
 metadata:
-  version: 1.0.70
+  version: 1.0.71
 ---
 
 > [!IMPORTANT] **Core Dependency:** This skill requires active context from
@@ -132,6 +132,37 @@ rules to prevent hallucinations:
     to avoid `TypeError: Map is not a constructor`. If a native Map is strictly
     required, alias the import (`import { Map as GoogleMap }`) or call
     `new window.Map()`.
+6.  **Prevent Infinite `useEffect` Request & Retry Loops**:
+    *   **Primitive `useEffect` Dependencies Only**: Never place raw
+        `{lat, lng}` object literals, `options` objects, unserialized waypoint
+        arrays (`intermediates`, `.filter()` / `.map()` outputs), function or
+        callback props (`onRoute*`, `onSelect*`, `onError`), or `new Date()`
+        values in a `useEffect` dependency array that triggers a Maps API call
+        (`Route.computeRoutes`, `Place.searchByText`, `Place.searchNearby`,
+        `AutocompleteSuggestion.fetchAutocompleteSuggestions`,
+        `Place.fetchFields`, `Geocoder.geocode`). Store callback props in a
+        `useRef` updated outside the fetch effect, serialize `intermediates`
+        into the primitive `requestKey` string, depend only on primitives
+        (`originKey, destinationKey, intermediatesKey, travelMode`), and pass
+        debounced (`>= 300ms`) or form-submitted strings from text inputs.
+    *   **Store Imperative Overlays in `useRef`**: Never store imperative SDK
+        instances (`google.maps.Polyline`, `google.maps.Polygon`,
+        `google.maps.Circle`, or markers) in `useState` and mutate them inside
+        the same `useEffect` that fetches data. Always store imperative map
+        overlays in `useRef`.
+    *   **Debounce Autocomplete & Share In-Flight Route Requests**: For
+        immediate route or search `useEffect`s, share an `inFlightRef`
+        (`{ key, promise }`) across React `<StrictMode>` remounts and mid-flight
+        parent re-renders, latch `lastFetchedKeyRef.current = requestKey` inside
+        `.then()` and `.catch()` only after checking `!cancelled`, and never
+        reset refs inside an unmount `useEffect(..., [])` (which runs between
+        `<StrictMode>` mounts in React 18) or effect cleanup. For debounced
+        (`>= 250ms`) `setTimeout` autocomplete effects, clear pending timers in
+        cleanup and keep `lastFetchedKeyRef` latched across settled requests and
+        `.catch()` errors (`429` / `RESOURCE_EXHAUSTED` / `403` / `400`) while
+        exposing `{ error, retry }` on reusable hooks. Never automatically retry
+        failed or rate-limited Maps SDK requests inside `useEffect` or
+        `.catch()`.
 
 ## Best Practices (Zero-Legacy Mandates & Critical Failures)
 

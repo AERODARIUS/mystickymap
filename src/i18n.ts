@@ -49,6 +49,7 @@ const resources = {
         ar_view: "AR View",
         qr_notes: "QR Notes",
         nearby_notes: "Nearby Notes",
+        my_maps: "My Maps",
         change_view: "Change View",
         login_prompt: "To create notes, you must login.",
         login: "Login",
@@ -75,7 +76,12 @@ const resources = {
         expiration_required: "Please select an expiration date.",
         expiration_invalid: "Please enter a valid date.",
         expiration_past: "The expiration date must be in the future.",
-        expired_edit_notice: "This note is expired and hidden from the public. Pick a new future date or disable expiration to publish it again."
+        expired_edit_notice: "This note is expired and hidden from the public. Pick a new future date or disable expiration to publish it again.",
+        publish_to: "Publish to",
+        publish_to_public: "Public Spotheon map",
+        embed_exclusive_badge: "Embed-exclusive",
+        embed_exclusive_hint: "Hidden from the main Spotheon public map, search, Nearby, AR, and QR sharing.",
+        private_embed_hint: "Notes marked Private or Unlisted remain hidden from external visitors on embedded maps."
       },
       expiration: {
         expired_badge: "Expired",
@@ -424,6 +430,159 @@ const resources = {
           unauthorized_domain: "This domain ({{domain}}) is not authorized in Firebase Authentication settings.",
           generic: "Authentication failed. Please try again."
         }
+      },
+      customMaps: {
+        subtitle: "Create, customize, and embed interactive maps on your websites.",
+        create_button: "Create map",
+        create_first: "Create your first map",
+        create_title: "Create custom map",
+        empty_title: "No custom maps yet",
+        empty_desc: "Build your own interactive map with custom or shared Spotheon notes and embed it on authorized websites in minutes.",
+        feature_disabled_banner: "Custom maps creation is temporarily disabled by the administrator.",
+        admin_disabled_banner: "This map was disabled by an administrator and cannot be published.",
+        saved_notice: "Saved",
+        error_name_required: "Map name is required.",
+        error_create: "Could not create custom map.",
+        error_save: "Could not update map settings.",
+        delete_title: "Delete custom map",
+        delete_confirm: "Are you sure you want to delete this custom map? Your underlying notes will be preserved.",
+        assigned_maps_count_one: "{{count}} custom map",
+        assigned_maps_count_other: "{{count}} custom maps",
+        usage: {
+          maps_label: "Custom maps",
+          loads_label: "Monthly embed loads",
+          map_limit_reached: "Map limit reached",
+          loads_limit_reached: "Quota reached"
+        },
+        status: {
+          published: "Published",
+          draft: "Draft",
+          paused: "Paused",
+          admin_disabled: "Disabled by admin"
+        },
+        actions: {
+          save: "Save",
+          edit: "Edit",
+          preview: "Preview",
+          embed: "Embed",
+          publish: "Publish",
+          unpublish: "Unpublish",
+          delete: "Delete map",
+          manage_embed: "Manage websites & embed code"
+        },
+        fields: {
+          name: "Map name",
+          name_placeholder: "e.g. Our locations",
+          description: "Description (optional)",
+          description_placeholder: "Describe what visitors will find on this map...",
+          zoom: "Zoom",
+          auto_fit: "Automatically fit viewport to published notes",
+          use_preview_viewport: "Use current preview"
+        },
+        appearance: {
+          light: "Light",
+          dark: "Dark",
+          accent: "Primary accent"
+        },
+        capabilities: {
+          search: "Search notes",
+          group_filters: "Group filters",
+          notes_list: "Notes list",
+          geolocation: "Visitor geolocation",
+          zoom_controls: "Zoom & navigation controls"
+        },
+        content: {
+          include_custom: "Include my custom notes",
+          include_public: "Include public Spotheon notes",
+          public_radius: "Radius around initial center (km, blank = all)",
+          public_groups: "Only include groups (comma-separated, optional)",
+          exclusivity_note: "Notes created here default to embed-exclusive unless you also select Public Spotheon map."
+        },
+        editor: {
+          tab_settings: "Settings & Notes",
+          tab_preview: "Preview & Code",
+          general_heading: "General",
+          geo_heading: "Initial viewport",
+          appearance_heading: "Appearance",
+          capabilities_heading: "Map capabilities",
+          content_heading: "Content & notes",
+          embedding_heading: "Embedding",
+          map_preview: "Map preview",
+          preview_hint: "Pan or zoom preview, then click \"Use current preview\" to set initial view."
+        },
+        notes: {
+          create: "Create note",
+          add_existing: "Add existing",
+          add_existing_title: "Include your existing notes",
+          reuse_hint: "Reuse notes across maps without duplicating them.",
+          no_eligible_notes: "No other notes available to add.",
+          empty: "No custom notes attached to this map yet.",
+          edit: "Edit",
+          remove_from_map: "Remove",
+          remove_from_map_hint: "Remove from this map without deleting the note",
+          delete_permanently: "Delete note permanently",
+          delete_permanently_confirm: "This will permanently delete this note from all maps and Spotheon. To only remove it from this map, use Remove instead.",
+          save_note: "Save note",
+          click_map_hint: "Click or drag the pin on the map below to set note location.",
+          limit_reached: "This map has reached its limit of {{limit}} notes."
+        },
+        websites: {
+          title: "Authorized websites",
+          placeholder: "example.com or *.example.com",
+          add: "Add",
+          remove: "Remove website",
+          empty: "No websites authorized yet. Add the domain where you will paste the embed code.",
+          none_short: "No authorized websites",
+          error_empty: "Enter a website domain.",
+          error_invalid: "Enter a valid domain (e.g. example.com or *.example.com).",
+          error_duplicate: "This website is already authorized.",
+          limit_reached: "Maximum of {{limit}} authorized websites reached."
+        },
+        embed: {
+          dialog_title: "Embed this map",
+          public_disclosure: "Published custom maps and eligible public notes are accessible without login to visitors on your authorized websites.",
+          draft_add_website_hint: "Add at least one authorized website, then publish this map so visitors can view it.",
+          draft_publish_hint: "This map is still a draft. Publish it so authorized websites can load it.",
+          paused_label: "External embedding is paused.",
+          active_label: "External embedding is active on authorized websites.",
+          pause: "Pause embedding",
+          resume: "Resume embedding",
+          snippet_heading: "HTML embed code",
+          width_label: "Width",
+          width_responsive: "100% (Responsive)",
+          width_fixed: "Fixed (px)",
+          height_label: "Height (px)",
+          title_label: "Accessible frame title",
+          copy_code: "Copy embed code",
+          instructions_title: "Quick setup instructions",
+          inst_html_title: "HTML / Website builder:",
+          inst_html_desc: "Paste the <iframe> code above into your page HTML where the map should appear.",
+          inst_wp_desc: "Add a \"Custom HTML\" block in your page editor and paste the snippet.",
+          inst_cms_desc: "Insert an \"Embed HTML\" or \"Code\" block and paste the snippet."
+        }
+      },
+      embed: {
+        powered_by: "Powered by Spotheon",
+        search_placeholder: "Search notes...",
+        notes_count_one: "{{count}} note",
+        notes_count_other: "{{count}} notes",
+        no_notes: "No notes match the current view.",
+        owner_preview_badge: "Owner preview · Does not use visitor quota",
+        locate_me: "Center on my location",
+        geo_denied: "Location permission denied",
+        your_location: "Your location",
+        zoom_in: "Zoom in",
+        zoom_out: "Zoom out",
+        error_unavailable_title: "Map unavailable",
+        error_feature_disabled: "Custom embedded maps are temporarily disabled.",
+        error_unavailable: "This custom map is unavailable, unpublished, or could not be found.",
+        error_direct_access_title: "Authorized embed required",
+        error_direct_access: "This map can only be viewed when embedded on an authorized website.",
+        error_unauthorized_title: "Website not authorized",
+        error_unauthorized_website: "This website is not authorized to display this map.",
+        error_quota_title: "Monthly limit reached",
+        error_quota_exceeded: "This map has reached its monthly visitor load limit.",
+        error_map_service: "Unable to load map tiles right now."
       }
     }
   },
@@ -473,6 +632,7 @@ const resources = {
         ar_view: "Vista AR",
         qr_notes: "Notas QR",
         nearby_notes: "Notas Cercanas",
+        my_maps: "Mis Mapas",
         change_view: "Cambiar Vista",
         login_prompt: "Para crear notas, debes iniciar sesión.",
         login: "Iniciar Sesión",
@@ -499,7 +659,12 @@ const resources = {
         expiration_required: "Selecciona una fecha de expiración.",
         expiration_invalid: "Ingresa una fecha válida.",
         expiration_past: "La fecha de expiración debe ser futura.",
-        expired_edit_notice: "Esta nota está vencida y oculta al público. Elige una nueva fecha futura o desactiva la expiración para volver a publicarla."
+        expired_edit_notice: "Esta nota está vencida y oculta al público. Elige una nueva fecha futura o desactiva la expiración para volver a publicarla.",
+        publish_to: "Publicar en",
+        publish_to_public: "Mapa público de Spotheon",
+        embed_exclusive_badge: "Exclusiva de embed",
+        embed_exclusive_hint: "Oculta del mapa público de Spotheon, búsqueda, Notas Cercanas, AR y códigos QR.",
+        private_embed_hint: "Las notas Privadas o No listadas siguen ocultas para visitantes externos en mapas incrustados."
       },
       expiration: {
         expired_badge: "Vencida",
@@ -848,6 +1013,159 @@ const resources = {
           unauthorized_domain: "Este dominio ({{domain}}) no está autorizado en la configuración de Firebase Authentication.",
           generic: "Error de autenticación. Inténtalo de nuevo."
         }
+      },
+      customMaps: {
+        subtitle: "Crea, personaliza e incrusta mapas interactivos en tus sitios web.",
+        create_button: "Crear mapa",
+        create_first: "Crea tu primer mapa",
+        create_title: "Crear mapa personalizado",
+        empty_title: "Aún no tienes mapas personalizados",
+        empty_desc: "Crea tu propio mapa interactivo con notas personalizadas o compartidas de Spotheon e incrústalo en sitios web autorizados en minutos.",
+        feature_disabled_banner: "La creación de mapas personalizados está deshabilitada temporalmente por el administrador.",
+        admin_disabled_banner: "Este mapa fue deshabilitado por un administrador y no puede publicarse.",
+        saved_notice: "Guardado",
+        error_name_required: "El nombre del mapa es obligatorio.",
+        error_create: "No se pudo crear el mapa personalizado.",
+        error_save: "No se pudo actualizar la configuración del mapa.",
+        delete_title: "Eliminar mapa personalizado",
+        delete_confirm: "¿Seguro que deseas eliminar este mapa personalizado? Tus notas originales se conservarán.",
+        assigned_maps_count_one: "{{count}} mapa personalizado",
+        assigned_maps_count_other: "{{count}} mapas personalizados",
+        usage: {
+          maps_label: "Mapas personalizados",
+          loads_label: "Cargas mensuales de embed",
+          map_limit_reached: "Límite de mapas alcanzado",
+          loads_limit_reached: "Cuota alcanzada"
+        },
+        status: {
+          published: "Publicado",
+          draft: "Borrador",
+          paused: "Pausado",
+          admin_disabled: "Deshabilitado por admin"
+        },
+        actions: {
+          save: "Guardar",
+          edit: "Editar",
+          preview: "Vista previa",
+          embed: "Incrustar",
+          publish: "Publicar",
+          unpublish: "Despublicar",
+          delete: "Eliminar mapa",
+          manage_embed: "Gestionar sitios y código embed"
+        },
+        fields: {
+          name: "Nombre del mapa",
+          name_placeholder: "Ej. Nuestras sucursales",
+          description: "Descripción (opcional)",
+          description_placeholder: "Describe qué encontrarán los visitantes en este mapa...",
+          zoom: "Zoom",
+          auto_fit: "Ajustar automáticamente el encuadre a las notas publicadas",
+          use_preview_viewport: "Usar vista actual"
+        },
+        appearance: {
+          light: "Claro",
+          dark: "Oscuro",
+          accent: "Color principal"
+        },
+        capabilities: {
+          search: "Buscar notas",
+          group_filters: "Filtros por grupo",
+          notes_list: "Lista de notas",
+          geolocation: "Geolocalización del visitante",
+          zoom_controls: "Controles de zoom y navegación"
+        },
+        content: {
+          include_custom: "Incluir mis notas personalizadas",
+          include_public: "Incluir notas públicas de Spotheon",
+          public_radius: "Radio alrededor del centro inicial (km, vacío = todas)",
+          public_groups: "Solo incluir grupos (separados por coma, opcional)",
+          exclusivity_note: "Las notas creadas aquí son exclusivas de este mapa por defecto salvo que también elijas Mapa público de Spotheon."
+        },
+        editor: {
+          tab_settings: "Ajustes y Notas",
+          tab_preview: "Vista y Código",
+          general_heading: "General",
+          geo_heading: "Encuadre inicial",
+          appearance_heading: "Apariencia",
+          capabilities_heading: "Capacidades del mapa",
+          content_heading: "Contenido y notas",
+          embedding_heading: "Incrustación",
+          map_preview: "Vista previa del mapa",
+          preview_hint: "Mueve o haz zoom en la vista previa y pulsa «Usar vista actual» para fijar el encuadre inicial."
+        },
+        notes: {
+          create: "Crear nota",
+          add_existing: "Agregar existente",
+          add_existing_title: "Incluir tus notas existentes",
+          reuse_hint: "Reutiliza notas en varios mapas sin duplicarlas.",
+          no_eligible_notes: "No hay otras notas disponibles para agregar.",
+          empty: "Todavía no hay notas personalizadas asociadas a este mapa.",
+          edit: "Editar",
+          remove_from_map: "Quitar",
+          remove_from_map_hint: "Quitar de este mapa sin eliminar la nota",
+          delete_permanently: "Eliminar nota permanentemente",
+          delete_permanently_confirm: "Esto eliminará permanentemente la nota de todos tus mapas y de Spotheon. Para quitarla solo de este mapa, usa Quitar.",
+          save_note: "Guardar nota",
+          click_map_hint: "Haz clic o arrastra el marcador en el mapa para definir la ubicación.",
+          limit_reached: "Este mapa alcanzó el límite de {{limit}} notas."
+        },
+        websites: {
+          title: "Sitios web autorizados",
+          placeholder: "ejemplo.com o *.ejemplo.com",
+          add: "Agregar",
+          remove: "Quitar sitio web",
+          empty: "Aún no hay sitios autorizados. Agrega el dominio donde insertarás el código.",
+          none_short: "Sin sitios autorizados",
+          error_empty: "Ingresa un dominio de sitio web.",
+          error_invalid: "Ingresa un dominio válido (ej. ejemplo.com o *.ejemplo.com).",
+          error_duplicate: "Este sitio web ya está autorizado.",
+          limit_reached: "Se alcanzó el máximo de {{limit}} sitios autorizados."
+        },
+        embed: {
+          dialog_title: "Incrustar este mapa",
+          public_disclosure: "Los mapas personalizados publicados y sus notas públicas elegibles son accesibles sin inicio de sesión para visitantes en tus sitios autorizados.",
+          draft_add_website_hint: "Agrega al menos un sitio web autorizado y publica este mapa para hacerlo visible.",
+          draft_publish_hint: "Este mapa aún es borrador. Publícalo para que los sitios autorizados puedan cargarlo.",
+          paused_label: "La incrustación externa está pausada.",
+          active_label: "La incrustación externa está activa en sitios autorizados.",
+          pause: "Pausar incrustación",
+          resume: "Reanudar incrustación",
+          snippet_heading: "Código HTML de incrustación",
+          width_label: "Ancho",
+          width_responsive: "100% (Adaptable)",
+          width_fixed: "Fijo (px)",
+          height_label: "Alto (px)",
+          title_label: "Título accesible del marco",
+          copy_code: "Copiar código",
+          instructions_title: "Instrucciones rápidas",
+          inst_html_title: "HTML / Constructor web:",
+          inst_html_desc: "Pega el código <iframe> anterior en el HTML de tu página donde quieras mostrar el mapa.",
+          inst_wp_desc: "Agrega un bloque «HTML personalizado» en tu editor y pega el código.",
+          inst_cms_desc: "Inserta un bloque «Insertar HTML» o «Código» y pega el fragmento."
+        }
+      },
+      embed: {
+        powered_by: "Con tecnología de Spotheon",
+        search_placeholder: "Buscar notas...",
+        notes_count_one: "{{count}} nota",
+        notes_count_other: "{{count}} notas",
+        no_notes: "No hay notas en la vista actual.",
+        owner_preview_badge: "Vista previa del propietario · No consume cuota",
+        locate_me: "Centrar en mi ubicación",
+        geo_denied: "Permiso de ubicación denegado",
+        your_location: "Tu ubicación",
+        zoom_in: "Acercar",
+        zoom_out: "Alejar",
+        error_unavailable_title: "Mapa no disponible",
+        error_feature_disabled: "Los mapas incrustados están temporalmente deshabilitados.",
+        error_unavailable: "Este mapa personalizado no está disponible, no fue publicado o no existe.",
+        error_direct_access_title: "Se requiere incrustación autorizada",
+        error_direct_access: "Este mapa solo puede verse incrustado en un sitio web autorizado.",
+        error_unauthorized_title: "Sitio web no autorizado",
+        error_unauthorized_website: "Este sitio web no está autorizado para mostrar este mapa.",
+        error_quota_title: "Límite mensual alcanzado",
+        error_quota_exceeded: "Este mapa alcanzó su límite mensual de cargas de visitantes.",
+        error_map_service: "No se pudieron cargar los mosaicos del mapa."
       }
     }
   },
@@ -897,6 +1215,7 @@ const resources = {
         ar_view: "Vista AR",
         qr_notes: "Notas QR",
         nearby_notes: "Notas Próximas",
+        my_maps: "Meus Mapas",
         change_view: "Alterar Vista",
         login_prompt: "Para criar notas, você deve fazer login.",
         login: "Entrar",
@@ -923,7 +1242,12 @@ const resources = {
         expiration_required: "Selecione uma data de expiração.",
         expiration_invalid: "Insira uma data válida.",
         expiration_past: "A data de expiração deve ser futura.",
-        expired_edit_notice: "Esta nota está expirada e oculta do público. Escolha uma nova data futura ou desative a expiração para publicá-la novamente."
+        expired_edit_notice: "Esta nota está expirada e oculta do público. Escolha uma nova data futura ou desative a expiração para publicá-la novamente.",
+        publish_to: "Publicar em",
+        publish_to_public: "Mapa público do Spotheon",
+        embed_exclusive_badge: "Exclusiva de embed",
+        embed_exclusive_hint: "Oculta do mapa público do Spotheon, busca, Notas Próximas, AR e QR.",
+        private_embed_hint: "Notas marcadas como Privadas ou Não listadas permanecem ocultas para visitantes externos em mapas incorporados."
       },
       expiration: {
         expired_badge: "Expirada",
@@ -1259,6 +1583,159 @@ const resources = {
           unauthorized_domain: "Este domínio ({{domain}}) não está autorizado nas configurações do Firebase Authentication.",
           generic: "Falha na autenticação. Tente novamente."
         }
+      },
+      customMaps: {
+        subtitle: "Crie, personalize e incorpore mapas interativos em seus sites.",
+        create_button: "Criar mapa",
+        create_first: "Criar seu primeiro mapa",
+        create_title: "Criar mapa personalizado",
+        empty_title: "Nenhum mapa personalizado ainda",
+        empty_desc: "Crie seu próprio mapa interativo com notas personalizadas ou compartilhadas do Spotheon e incorpore em sites autorizados em minutos.",
+        feature_disabled_banner: "A criação de mapas personalizados está temporariamente desativada pelo administrador.",
+        admin_disabled_banner: "Este mapa foi desativado por um administrador e não pode ser publicado.",
+        saved_notice: "Salvo",
+        error_name_required: "O nome do mapa é obrigatório.",
+        error_create: "Não foi possível criar o mapa personalizado.",
+        error_save: "Não foi possível atualizar as configurações do mapa.",
+        delete_title: "Excluir mapa personalizado",
+        delete_confirm: "Tem certeza de que deseja excluir este mapa personalizado? Suas notas originais serão preservadas.",
+        assigned_maps_count_one: "{{count}} mapa personalizado",
+        assigned_maps_count_other: "{{count}} mapas personalizados",
+        usage: {
+          maps_label: "Mapas personalizados",
+          loads_label: "Cargas mensais de incorporação",
+          map_limit_reached: "Limite de mapas atingido",
+          loads_limit_reached: "Cota atingida"
+        },
+        status: {
+          published: "Publicado",
+          draft: "Rascunho",
+          paused: "Pausado",
+          admin_disabled: "Desativado pelo admin"
+        },
+        actions: {
+          save: "Salvar",
+          edit: "Editar",
+          preview: "Pré-visualizar",
+          embed: "Incorporar",
+          publish: "Publicar",
+          unpublish: "Despublicar",
+          delete: "Excluir mapa",
+          manage_embed: "Gerenciar sites e código"
+        },
+        fields: {
+          name: "Nome do mapa",
+          name_placeholder: "Ex.: Nossas unidades",
+          description: "Descrição (opcional)",
+          description_placeholder: "Descreva o que os visitantes encontrarão neste mapa...",
+          zoom: "Zoom",
+          auto_fit: "Ajustar visualização automaticamente às notas publicadas",
+          use_preview_viewport: "Usar vista atual"
+        },
+        appearance: {
+          light: "Claro",
+          dark: "Escuro",
+          accent: "Cor principal"
+        },
+        capabilities: {
+          search: "Buscar notas",
+          group_filters: "Filtros por grupo",
+          notes_list: "Lista de notas",
+          geolocation: "Geolocalização do visitante",
+          zoom_controls: "Controles de zoom e navegação"
+        },
+        content: {
+          include_custom: "Incluir minhas notas personalizadas",
+          include_public: "Incluir notas públicas do Spotheon",
+          public_radius: "Raio ao redor do centro inicial (km, vazio = todas)",
+          public_groups: "Incluir apenas grupos (separados por vírgula, opcional)",
+          exclusivity_note: "Notas criadas aqui são exclusivas deste mapa por padrão, a menos que você também selecione o Mapa público do Spotheon."
+        },
+        editor: {
+          tab_settings: "Ajustes e Notas",
+          tab_preview: "Prévia e Código",
+          general_heading: "Geral",
+          geo_heading: "Visualização inicial",
+          appearance_heading: "Aparência",
+          capabilities_heading: "Recursos do mapa",
+          content_heading: "Conteúdo e notas",
+          embedding_heading: "Incorporação",
+          map_preview: "Prévia do mapa",
+          preview_hint: "Mova ou dê zoom na prévia e clique em \"Usar vista atual\" para definir a visão inicial."
+        },
+        notes: {
+          create: "Criar nota",
+          add_existing: "Adicionar existente",
+          add_existing_title: "Incluir suas notas existentes",
+          reuse_hint: "Reutilize notas em vários mapas sem duplicá-las.",
+          no_eligible_notes: "Nenhuma outra nota disponível para adicionar.",
+          empty: "Ainda não há notas personalizadas vinculadas a este mapa.",
+          edit: "Editar",
+          remove_from_map: "Remover",
+          remove_from_map_hint: "Remover deste mapa sem excluir a nota",
+          delete_permanently: "Excluir nota permanentemente",
+          delete_permanently_confirm: "Isso excluirá permanentemente esta nota de todos os mapas e do Spotheon. Para removê-la apenas deste mapa, use Remover.",
+          save_note: "Salvar nota",
+          click_map_hint: "Clique ou arraste o pino no mapa abaixo para definir o local.",
+          limit_reached: "Este mapa atingiu o limite de {{limit}} notas."
+        },
+        websites: {
+          title: "Sites autorizados",
+          placeholder: "exemplo.com ou *.exemplo.com",
+          add: "Adicionar",
+          remove: "Remover site",
+          empty: "Nenhum site autorizado ainda. Adicione o domínio onde irá colar o código.",
+          none_short: "Sem sites autorizados",
+          error_empty: "Digite o domínio de um site.",
+          error_invalid: "Digite um domínio válido (ex.: exemplo.com ou *.exemplo.com).",
+          error_duplicate: "Este site já está autorizado.",
+          limit_reached: "Máximo de {{limit}} sites autorizados atingido."
+        },
+        embed: {
+          dialog_title: "Incorporar este mapa",
+          public_disclosure: "Mapas personalizados publicados e notas públicas elegíveis ficam acessíveis sem login para visitantes nos seus sites autorizados.",
+          draft_add_website_hint: "Adicione pelo menos um site autorizado e publique este mapa para exibi-lo.",
+          draft_publish_hint: "Este mapa ainda é rascunho. Publique-o para que os sites autorizados possam carregá-lo.",
+          paused_label: "A incorporação externa está pausada.",
+          active_label: "A incorporação externa está ativa em sites autorizados.",
+          pause: "Pausar incorporação",
+          resume: "Retomar incorporação",
+          snippet_heading: "Código HTML de incorporação",
+          width_label: "Largura",
+          width_responsive: "100% (Responsivo)",
+          width_fixed: "Fixa (px)",
+          height_label: "Altura (px)",
+          title_label: "Título acessível do frame",
+          copy_code: "Copiar código",
+          instructions_title: "Instruções rápidas",
+          inst_html_title: "HTML / Construtor de sites:",
+          inst_html_desc: "Cole o código <iframe> acima no HTML da página onde o mapa deve aparecer.",
+          inst_wp_desc: "Adicione um bloco \"HTML personalizado\" no editor da página e cole o código.",
+          inst_cms_desc: "Insira um bloco \"Incorporar HTML\" ou \"Código\" e cole o trecho."
+        }
+      },
+      embed: {
+        powered_by: "Com tecnologia Spotheon",
+        search_placeholder: "Buscar notas...",
+        notes_count_one: "{{count}} nota",
+        notes_count_other: "{{count}} notas",
+        no_notes: "Nenhuma nota corresponde à visualização atual.",
+        owner_preview_badge: "Prévia do proprietário · Não usa cota",
+        locate_me: "Centralizar na minha localização",
+        geo_denied: "Permissão de localização negada",
+        your_location: "Sua localização",
+        zoom_in: "Aproximar",
+        zoom_out: "Afastar",
+        error_unavailable_title: "Mapa indisponível",
+        error_feature_disabled: "Mapas incorporados estão temporariamente desativados.",
+        error_unavailable: "Este mapa personalizado está indisponível, não publicado ou não foi encontrado.",
+        error_direct_access_title: "Incorporação autorizada necessária",
+        error_direct_access: "Este mapa só pode ser visualizado quando incorporado em um site autorizado.",
+        error_unauthorized_title: "Site não autorizado",
+        error_unauthorized_website: "Este site não está autorizado a exibir este mapa.",
+        error_quota_title: "Limite mensal atingido",
+        error_quota_exceeded: "Este mapa atingiu o limite mensal de carregamentos.",
+        error_map_service: "Não foi possível carregar os blocos do mapa agora."
       }
     }
   },
@@ -1308,6 +1785,7 @@ const resources = {
         ar_view: "Vue RA",
         qr_notes: "Notes QR",
         nearby_notes: "Notes à Proximité",
+        my_maps: "Mes Cartes",
         change_view: "Changer de Vue",
         login_prompt: "Pour créer des notes, vous devez vous connecter.",
         login: "Connexion",
@@ -1334,7 +1812,12 @@ const resources = {
         expiration_required: "Veuillez sélectionner une date d'expiration.",
         expiration_invalid: "Veuillez saisir une date valide.",
         expiration_past: "La date d'expiration doit être future.",
-        expired_edit_notice: "Cette note est expirée et masquée du public. Choisissez une nouvelle date future ou désactivez l'expiration pour la republier."
+        expired_edit_notice: "Cette note est expirée et masquée du public. Choisissez une nouvelle date future ou désactivez l'expiration pour la republier.",
+        publish_to: "Publier dans",
+        publish_to_public: "Carte publique Spotheon",
+        embed_exclusive_badge: "Exclusif intégration",
+        embed_exclusive_hint: "Masquée de la carte publique Spotheon, de la recherche, des notes à proximité, de la RA et du partage QR.",
+        private_embed_hint: "Les notes Privées ou Non répertoriées restent masquées aux visiteurs externes sur les cartes intégrées."
       },
       expiration: {
         expired_badge: "Expirée",
@@ -1670,6 +2153,159 @@ const resources = {
           unauthorized_domain: "Ce domaine ({{domain}}) n'est pas autorisé dans les paramètres Firebase Authentication.",
           generic: "Échec de l'authentification. Veuillez réessayer."
         }
+      },
+      customMaps: {
+        subtitle: "Créez, personnalisez et intégrez des cartes interactives sur vos sites web.",
+        create_button: "Créer une carte",
+        create_first: "Créer votre première carte",
+        create_title: "Créer une carte personnalisée",
+        empty_title: "Aucune carte personnalisée pour l'instant",
+        empty_desc: "Créez votre propre carte interactive avec des notes personnalisées ou partagées de Spotheon et intégrez-la sur des sites autorisés en quelques minutes.",
+        feature_disabled_banner: "La création de cartes personnalisées est temporairement désactivée par l'administrateur.",
+        admin_disabled_banner: "Cette carte a été désactivée par un administrateur et ne peut pas être publiée.",
+        saved_notice: "Enregistré",
+        error_name_required: "Le nom de la carte est obligatoire.",
+        error_create: "Impossible de créer la carte personnalisée.",
+        error_save: "Impossible de mettre à jour les paramètres de la carte.",
+        delete_title: "Supprimer la carte personnalisée",
+        delete_confirm: "Voulez-vous vraiment supprimer cette carte personnalisée ? Vos notes d'origine seront conservées.",
+        assigned_maps_count_one: "{{count}} carte personnalisée",
+        assigned_maps_count_other: "{{count}} cartes personnalisées",
+        usage: {
+          maps_label: "Cartes personnalisées",
+          loads_label: "Chargements mensuels d'intégration",
+          map_limit_reached: "Limite de cartes atteinte",
+          loads_limit_reached: "Quota atteint"
+        },
+        status: {
+          published: "Publiée",
+          draft: "Brouillon",
+          paused: "En pause",
+          admin_disabled: "Désactivée par l'admin"
+        },
+        actions: {
+          save: "Enregistrer",
+          edit: "Modifier",
+          preview: "Aperçu",
+          embed: "Intégrer",
+          publish: "Publier",
+          unpublish: "Dépublier",
+          delete: "Supprimer la carte",
+          manage_embed: "Gérer les sites et le code"
+        },
+        fields: {
+          name: "Nom de la carte",
+          name_placeholder: "Ex. Nos agences",
+          description: "Description (facultatif)",
+          description_placeholder: "Décrivez ce que les visiteurs trouveront sur cette carte...",
+          zoom: "Zoom",
+          auto_fit: "Ajuster automatiquement la vue aux notes publiées",
+          use_preview_viewport: "Utiliser l'aperçu actuel"
+        },
+        appearance: {
+          light: "Clair",
+          dark: "Sombre",
+          accent: "Couleur d'accentuation"
+        },
+        capabilities: {
+          search: "Recherche de notes",
+          group_filters: "Filtres par groupe",
+          notes_list: "Liste des notes",
+          geolocation: "Géolocalisation du visiteur",
+          zoom_controls: "Contrôles de zoom et navigation"
+        },
+        content: {
+          include_custom: "Inclure mes notes personnalisées",
+          include_public: "Inclure les notes publiques Spotheon",
+          public_radius: "Rayon autour du centre initial (km, vide = toutes)",
+          public_groups: "Inclure uniquement ces groupes (séparés par virgule, facultatif)",
+          exclusivity_note: "Les notes créées ici sont exclusives à cette carte par défaut, sauf si vous sélectionnez également Carte publique Spotheon."
+        },
+        editor: {
+          tab_settings: "Paramètres et Notes",
+          tab_preview: "Aperçu et Code",
+          general_heading: "Général",
+          geo_heading: "Vue initiale",
+          appearance_heading: "Apparence",
+          capabilities_heading: "Fonctionnalités de la carte",
+          content_heading: "Contenu et notes",
+          embedding_heading: "Intégration",
+          map_preview: "Aperçu de la carte",
+          preview_hint: "Déplacez ou zoomez l'aperçu puis cliquez sur « Utiliser l'aperçu actuel » pour définir la vue initiale."
+        },
+        notes: {
+          create: "Créer une note",
+          add_existing: "Ajouter existante",
+          add_existing_title: "Inclure vos notes existantes",
+          reuse_hint: "Réutilisez vos notes sur plusieurs cartes sans les dupliquer.",
+          no_eligible_notes: "Aucune autre note disponible à ajouter.",
+          empty: "Aucune note personnalisée associée à cette carte pour le moment.",
+          edit: "Modifier",
+          remove_from_map: "Retirer",
+          remove_from_map_hint: "Retirer de cette carte sans supprimer la note",
+          delete_permanently: "Supprimer définitivement la note",
+          delete_permanently_confirm: "Cela supprimera définitivement cette note de toutes vos cartes et de Spotheon. Pour la retirer uniquement de cette carte, utilisez Retirer.",
+          save_note: "Enregistrer la note",
+          click_map_hint: "Cliquez ou déplacez le repère sur la carte ci-dessous pour définir la position.",
+          limit_reached: "Cette carte a atteint la limite de {{limit}} notes."
+        },
+        websites: {
+          title: "Sites web autorisés",
+          placeholder: "exemple.com ou *.exemple.com",
+          add: "Ajouter",
+          remove: "Retirer le site",
+          empty: "Aucun site autorisé pour l'instant. Ajoutez le domaine où vous intégrerez le code.",
+          none_short: "Aucun site autorisé",
+          error_empty: "Saisissez un domaine de site web.",
+          error_invalid: "Saisissez un domaine valide (ex. exemple.com ou *.exemple.com).",
+          error_duplicate: "Ce site web est déjà autorisé.",
+          limit_reached: "Maximum de {{limit}} sites autorisés atteint."
+        },
+        embed: {
+          dialog_title: "Intégrer cette carte",
+          public_disclosure: "Les cartes personnalisées publiées et les notes publiques éligibles sont accessibles sans connexion aux visiteurs sur vos sites autorisés.",
+          draft_add_website_hint: "Ajoutez au moins un site web autorisé puis publiez cette carte pour la rendre visible.",
+          draft_publish_hint: "Cette carte est encore un brouillon. Publiez-la pour que les sites autorisés puissent la charger.",
+          paused_label: "L'intégration externe est en pause.",
+          active_label: "L'intégration externe est active sur les sites autorisés.",
+          pause: "Mettre en pause",
+          resume: "Reprendre l'intégration",
+          snippet_heading: "Code HTML d'intégration",
+          width_label: "Largeur",
+          width_responsive: "100% (Adaptative)",
+          width_fixed: "Fixe (px)",
+          height_label: "Hauteur (px)",
+          title_label: "Titre accessible du cadre",
+          copy_code: "Copier le code",
+          instructions_title: "Instructions rapides",
+          inst_html_title: "HTML / Éditeur de site :",
+          inst_html_desc: "Collez le code <iframe> ci-dessus dans le HTML de votre page à l'emplacement souhaité.",
+          inst_wp_desc: "Ajoutez un bloc « HTML personnalisé » dans votre éditeur et collez le code.",
+          inst_cms_desc: "Insérez un bloc « Intégrer HTML » ou « Code » et collez le fragment."
+        }
+      },
+      embed: {
+        powered_by: "Propulsé par Spotheon",
+        search_placeholder: "Rechercher des notes...",
+        notes_count_one: "{{count}} note",
+        notes_count_other: "{{count}} notes",
+        no_notes: "Aucune note ne correspond à la vue actuelle.",
+        owner_preview_badge: "Aperçu propriétaire · Ne consomme pas le quota",
+        locate_me: "Centrer sur ma position",
+        geo_denied: "Autorisation de localisation refusée",
+        your_location: "Votre position",
+        zoom_in: "Zoom avant",
+        zoom_out: "Zoom arrière",
+        error_unavailable_title: "Carte indisponible",
+        error_feature_disabled: "Les cartes intégrées sont temporairement désactivées.",
+        error_unavailable: "Cette carte personnalisée est indisponible, non publiée ou introuvable.",
+        error_direct_access_title: "Intégration autorisée requise",
+        error_direct_access: "Cette carte ne peut être consultée que lorsqu'elle est intégrée sur un site web autorisé.",
+        error_unauthorized_title: "Site web non autorisé",
+        error_unauthorized_website: "Ce site web n'est pas autorisé à afficher cette carte.",
+        error_quota_title: "Limite mensuelle atteinte",
+        error_quota_exceeded: "Cette carte a atteint sa limite mensuelle de chargements.",
+        error_map_service: "Impossible de charger les tuiles de la carte pour le moment."
       }
     }
   }

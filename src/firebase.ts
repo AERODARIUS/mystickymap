@@ -12,7 +12,13 @@ import {
   onAuthStateChanged,
   reload,
 } from 'firebase/auth';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken as getAppCheckToken, type AppCheck } from 'firebase/app-check';
+import {
+  initializeAppCheck,
+  ReCaptchaEnterpriseProvider,
+  ReCaptchaV3Provider,
+  getToken as getAppCheckToken,
+  type AppCheck,
+} from 'firebase/app-check';
 import { initializeFirestore, doc, getDocFromServer, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { getRemoteConfig, fetchAndActivate, ensureInitialized, getValue, RemoteConfig } from 'firebase/remote-config';
 import { getAnalytics, logEvent as firebaseLogEvent, isSupported, Analytics } from 'firebase/analytics';
@@ -72,7 +78,7 @@ export const db = initializeFirestore(app, {
 
 export const auth = getAuth(app);
 
-// Initialize Firebase App Check (reCAPTCHA Enterprise / Fraud Defense)
+// Initialize Firebase App Check (reCAPTCHA Enterprise / v3)
 const envPublicSiteKey =
   typeof process !== 'undefined' ? process.env?.RECAPTCHA_ENTERPRISE_SITE_KEY : undefined;
 const recaptchaSiteKey = String(
@@ -82,6 +88,17 @@ const recaptchaSiteKey = String(
     firebaseConfig.recaptchaSiteKey ||
     DEFAULT_RECAPTCHA_ENTERPRISE_SITE_KEY
 ).trim();
+
+const envAppCheckProvider =
+  typeof process !== 'undefined' ? process.env?.APP_CHECK_PROVIDER : undefined;
+const appCheckProviderType = String(
+  metaEnv?.VITE_APP_CHECK_PROVIDER ||
+    envAppCheckProvider ||
+    (firebaseConfig as { appCheckProvider?: string }).appCheckProvider ||
+    'enterprise'
+)
+  .trim()
+  .toLowerCase();
 
 if (!isTestRuntime && typeof window !== 'undefined' && metaEnv?.DEV && metaEnv?.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN) {
   (window as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
@@ -94,47 +111,121 @@ let appCheckInstance: AppCheck | null = null;
 export let appCheck: AppCheck | null = null;
 export const isAppCheckConfigured = !isTestRuntime && typeof window !== 'undefined' && Boolean(recaptchaSiteKey);
 
+export interface AppCheckDiagnosticError {
+  code?: string;
+  message: string;
+}
+
+let lastAppCheckError: AppCheckDiagnosticError | null = null;
+
+export function getLastAppCheckError(): AppCheckDiagnosticError | null {
+  return lastAppCheckError;
+}
+
+function recordAppCheckError(error: unknown) {
+  if (error && typeof error === 'object') {
+    const err = error as { code?: unknown; message?: unknown };
+    lastAppCheckError = {
+      code: typeof err.code === 'string' ? err.code : undefined,
+      message: typeof err.message === 'string' ? err.message : String(error),
+    };
+  } else {
+    lastAppCheckError = {
+      message: String(error ?? 'Unknown App Check error'),
+    };
+  }
+}
+
 if (isAppCheckConfigured) {
   try {
+    const provider =
+      appCheckProviderType === 'v3'
+        ? new ReCaptchaV3Provider(recaptchaSiteKey)
+        : new ReCaptchaEnterpriseProvider(recaptchaSiteKey);
     appCheckInstance = initializeAppCheck(app, {
-      provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
+      provider,
       isTokenAutoRefreshEnabled: true,
     });
     appCheck = appCheckInstance;
   } catch (error) {
+    recordAppCheckError(error);
     console.warn('Firebase App Check initialization skipped:', error);
   }
 }
 
-const initialAppCheckTokenPromise: Promise<{ token: string }> | null = appCheckInstance
-  ? getAppCheckToken(appCheckInstance, false)
-      .then((result) => ({ token: result.token || '' }))
-      .catch((error) => {
-        console.warn('Failed to pre-warm Firebase App Check token:', error);
-        return { token: '' };
-      })
-  : null;
+let inFlightAppCheckTokenPromise: Promise<{ token: string }> | null = null;
 
-let hasUsedInitialAppCheckWarmup = false;
-
-export async function fetchAppCheckTokenResult(): Promise<{ token: string }> {
-  const activeAppCheck = appCheckInstance;
-  if (!activeAppCheck) {
-    return { token: '' };
-  }
-  if (initialAppCheckTokenPromise && !hasUsedInitialAppCheckWarmup) {
-    hasUsedInitialAppCheckWarmup = true;
-    const warmed = await initialAppCheckTokenPromise;
-    if (warmed.token) {
-      return warmed;
-    }
-  }
+async function requestFreshAppCheckToken(activeAppCheck: AppCheck): Promise<{ token: string }> {
   try {
     const result = await getAppCheckToken(activeAppCheck, false);
-    return { token: result.token || '' };
+    if (result.token) {
+      lastAppCheckError = null;
+      return { token: result.token };
+    }
+    throw new Error('Firebase App Check returned an empty token.');
   } catch (error) {
+    const code = (error as { code?: string })?.code || '';
+    // Retry once after a brief delay if reCAPTCHA Enterprise script was still initializing on cold boot
+    if (
+      typeof window !== 'undefined' &&
+      (code === 'appCheck/recaptcha-error' || code === 'appCheck/initial-throttle')
+    ) {
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      const retryResult = await getAppCheckToken(activeAppCheck, false);
+      if (retryResult.token) {
+        lastAppCheckError = null;
+        return { token: retryResult.token };
+      }
+    }
+    throw error;
+  }
+}
+
+function getDeduplicatedAppCheckTokenPromise(): Promise<{ token: string }> | null {
+  const activeAppCheck = appCheckInstance;
+  if (!activeAppCheck) {
+    return null;
+  }
+  if (!inFlightAppCheckTokenPromise) {
+    inFlightAppCheckTokenPromise = requestFreshAppCheckToken(activeAppCheck).finally(() => {
+      inFlightAppCheckTokenPromise = null;
+    });
+  }
+  return inFlightAppCheckTokenPromise;
+}
+
+if (appCheckInstance) {
+  // Pre-warm silently so the first Maps/Firestore request has a cached token ready
+  void getDeduplicatedAppCheckTokenPromise()?.catch((error) => {
+    recordAppCheckError(error);
+    console.warn('Failed to pre-warm Firebase App Check token:', error);
+  });
+}
+
+export async function fetchAppCheckTokenResult(): Promise<{ token: string }> {
+  const pending = getDeduplicatedAppCheckTokenPromise();
+  if (!pending) {
+    return { token: '' };
+  }
+  try {
+    return await pending;
+  } catch (error) {
+    recordAppCheckError(error);
     console.warn('Failed to fetch Firebase App Check token:', error);
     return { token: '' };
+  }
+}
+
+export async function fetchMapsAppCheckToken(): Promise<{ token: string }> {
+  const pending = getDeduplicatedAppCheckTokenPromise();
+  if (!pending) {
+    throw new Error('Firebase App Check is not initialized.');
+  }
+  try {
+    return await pending;
+  } catch (error) {
+    recordAppCheckError(error);
+    throw error;
   }
 }
 

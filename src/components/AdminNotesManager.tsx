@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { deleteDoc, doc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { doc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { Search, MapPin, Eye, EyeOff, Trash2, AlertCircle, Calendar, CheckCircle2, Download, Folder } from 'lucide-react';
 import { db, logAnalyticsEvent } from '../firebase';
 import { ModerationState, Note, NotePrivacy } from '../types';
@@ -7,6 +7,10 @@ import { getPlainTextExcerpt, markdownToPlainText } from '../lib/richText';
 import { isNoteExpired } from '../lib/expiration';
 import { buildNotesExportCsv } from '../lib/csv';
 import { extractAvailableGroups, getGroupKey, normalizeGroupName } from '../lib/groups';
+import {
+  deleteNoteAndPublishedCopies,
+  syncAdminModerationToCustomMaps,
+} from '../services/customMapsService';
 
 interface AdminNotesManagerProps {
   notes: Note[];
@@ -134,6 +138,7 @@ export const AdminNotesManager = ({
     setActionError(null);
     try {
       await updateDoc(doc(db, 'notes', note.id), { moderationState: next });
+      await syncAdminModerationToCustomMaps(note, next);
       logAnalyticsEvent('admin_note_moderation_toggle', { note_id: note.id, state: next });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
@@ -142,12 +147,12 @@ export const AdminNotesManager = ({
     }
   };
 
-  const handleDeleteNote = async (noteId: string) => {
-    setBusyId(noteId);
+  const handleDeleteNote = async (note: Note) => {
+    setBusyId(note.id);
     setActionError(null);
     try {
-      await deleteDoc(doc(db, 'notes', noteId));
-      logAnalyticsEvent('admin_note_delete', { note_id: noteId });
+      await deleteNoteAndPublishedCopies(note, notes);
+      logAnalyticsEvent('admin_note_delete', { note_id: note.id });
       setConfirmDeleteId(null);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
@@ -401,7 +406,7 @@ export const AdminNotesManager = ({
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleDeleteNote(note.id)}
+                              onClick={() => handleDeleteNote(note)}
                               className="px-2 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-[11px] font-semibold"
                             >
                               Confirmar

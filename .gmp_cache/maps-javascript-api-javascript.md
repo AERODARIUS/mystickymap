@@ -3,7 +3,7 @@ name: maps-javascript-api-javascript
 description: Use this skill when building interactive 2D or photorealistic 3D maps, integrating Street View, rendering custom markers, overlays, and geospatial datasets, or implementing client-side location services in JavaScript. This skill covers the Google Maps JavaScript API, including cloud-based map styling, Places searches and UI widgets, autocomplete, directions, route matrices, geocoding, address validation, elevation queries, and Fleet Engine tracking.
 license: Apache-2.0
 metadata:
-  version: 1.0.57
+  version: 1.0.58
 ---
 
 > [!IMPORTANT] **Core Dependency:** This skill requires active context from
@@ -66,6 +66,34 @@ internalUsageAttributionIds: ['gmp_git_agentskills_v1']
 ```typescript
 {{ gmp-map-3d internal-usage-attribution-ids="gmp_git_agentskills_v1" }}
 ```
+
+### Request Loop & Quota Guardrails
+
+When calling billable Maps JavaScript SDK services (`Route.computeRoutes`,
+`RouteMatrix.computeRouteMatrix`, `Place.searchByText`, `Place.searchNearby`,
+`AutocompleteSuggestion.fetchAutocompleteSuggestions`, `Place.fetchFields`,
+`Geocoder.geocode`), enforce these safeguards:
+
+-   **Primitive Effect Dependencies & `useRef` Overlays**: In reactive UIs (such
+    as React `useEffect`), depend only on primitive numbers, strings, or
+    booleans. Never place raw `{lat, lng}`, `options`, or `bounds` objects,
+    unserialized waypoint arrays (`intermediates`, `.filter()` / `.map()`
+    results), or function/callback props (`onRoute*`, `onSelect*`, `onError`) in
+    a `useEffect` dependency array. Store callbacks in `useRef`, serialize
+    `intermediates` into `requestKey`, pass debounced (`>= 300ms`) or
+    form-submitted strings from text inputs, and store imperative `Polyline`,
+    `Polygon`, or `AdvancedMarkerElement` instances in `useRef` rather than
+    `useState`.
+-   **Halt on Errors Without Auto-Retries**: For immediate route or search
+    `useEffect`s, share an `inFlightRef` (`{ key, promise }`) across React
+    `<StrictMode>` remounts and mid-flight parent re-renders, latch
+    `lastFetchedKeyRef.current = requestKey` inside `.then()` and `.catch()`
+    when active, and never reset refs inside an unmount `useEffect(..., [])`.
+    Debounce autocomplete inputs (`>= 250ms` `setTimeout`) with `try/catch`
+    error latching, never poll routing or search services on rapid `setInterval`
+    timers, and keep the last-fetched key latched on errors (especially `429` /
+    `RESOURCE_EXHAUSTED` / `OVER_QUERY_LIMIT`, `403`, or `400`) so failed
+    requests never auto-retry.
 
 ## Primary Orchestration Integration Workflow
 

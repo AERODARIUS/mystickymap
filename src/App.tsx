@@ -7,9 +7,9 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { APIProvider, Map } from '@vis.gl/react-google-maps';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Globe, MailCheck, X } from 'lucide-react';
-import { auth, onAuthStateChanged, db, handleFirestoreError, OperationType, serverTimestamp, logAnalyticsEvent } from './firebase';
+import { auth, onAuthStateChanged, handleFirestoreError, OperationType, logAnalyticsEvent } from './firebase';
 import * as firebaseModule from './firebase';
-import { collection, addDoc, updateDoc, doc, Timestamp, deleteField } from 'firebase/firestore';
+import { Timestamp } from 'firebase/firestore';
 import { User } from 'firebase/auth';
 
 // Components
@@ -34,6 +34,8 @@ import { ReleaseNotesDialog } from './components/ReleaseNotesDialog';
 import { WelcomeTour } from './components/WelcomeTour';
 import { ShareFiltersDialog } from './components/ShareFiltersDialog';
 import { AuthModal, AuthModalMode } from './components/AuthModal';
+import { MyMapsView } from './components/MyMapsView';
+import { EmbedMapView } from './components/EmbedMapView';
 import { GroupFilterProvider, useGroupFilter } from './context/GroupFilterContext';
 import type { FilterUrlDecodeErrorReason, SharedGeographicArea } from './lib/filterUrlCodec';
 import { attachMapsAppCheck } from './lib/mapsAppCheck';
@@ -44,6 +46,8 @@ import { useNotes } from './hooks/useNotes';
 import { useAdmin } from './hooks/useAdmin';
 import * as FeatureFlagsModule from './hooks/useFeatureFlags';
 import { useLocation } from './hooks/useLocation';
+import { useCustomMapConfig } from './hooks/useCustomMapConfig';
+import { useCustomMaps } from './hooks/useCustomMaps';
 import {
   ContentFormat,
   MAX_NOTE_LENGTH,
@@ -64,7 +68,18 @@ import {
   WORLD_VIEW_ZOOM,
 } from './lib/mapConfig';
 import { copyTextToClipboard } from './lib/clipboard';
-import { AppView, buildViewUrl, getPathForView, getViewFromPath } from './lib/viewRouting';
+import {
+  AppView,
+  buildMyMapsUrl,
+  buildViewUrl,
+  getEmbedMapIdFromLocation,
+  getMyMapsEditorIdFromPath,
+  getPathForView,
+  getViewFromPath,
+  isMyMapsPath,
+} from './lib/viewRouting';
+import { getEffectiveNotePrivacy, isNotePublishedToPublic } from './lib/customMaps';
+import { saveNoteWithDestinations } from './services/customMapsService';
 import { getStoredConsent } from './lib/consent';
 import {
   detectReturningGuestAtBoot,
@@ -100,6 +115,7 @@ interface AppShellProps {
   authRefreshTick?: number;
   onUserProfileRefresh?: () => void;
   isMapUnavailable?: boolean;
+  mapAuthFailureReason?: string | null;
 }
 
 const useFeatureFlags = FeatureFlagsModule.useFeatureFlags;
@@ -126,12 +142,25 @@ function AppShellInner({
   authRefreshTick = 0,
   onUserProfileRefresh,
   isMapUnavailable = false,
+  mapAuthFailureReason = null,
 }: AppShellProps) {
   const [view, setViewState] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
       return getViewFromPath(window.location.pathname);
     }
     return 'map';
+  });
+  const [isMyMapsActive, setIsMyMapsActive] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && user) {
+      return isMyMapsPath(window.location.pathname);
+    }
+    return false;
+  });
+  const [selectedCustomMapId, setSelectedCustomMapId] = useState<string | null>(() => {
+    if (typeof window !== 'undefined' && user) {
+      return getMyMapsEditorIdFromPath(window.location.pathname);
+    }
+    return null;
   });
   const [isCreating, setIsCreating] = useState(false);
   const [isTrackingLocation, setIsTrackingLocation] = useState(false);
@@ -149,6 +178,8 @@ function AppShellInner({
   const [draftHasExpiration, setDraftHasExpiration] = useState(false);
   const [draftExpirationDate, setDraftExpirationDate] = useState('');
   const [draftGroup, setDraftGroup] = useState('');
+  const [draftPublishToPublic, setDraftPublishToPublic] = useState(true);
+  const [draftCustomMapIds, setDraftCustomMapIds] = useState<string[]>([]);
 
   // Location tracking for note placement
   const [, setOriginalLocation] = useState<{ lat: number, lng: number } | null>(null);
@@ -217,6 +248,16 @@ function AppShellInner({
 
   // Hooks
   const { flags, releaseAnnouncement, loading: flagsLoading } = useFeatureFlags();
+  const {
+    limits: customMapLimits,
+    monthlyLoads: customMapMonthlyLoads,
+    isFeatureEnabled: isCustomMapsFeatureEnabled,
+  } = useCustomMapConfig(user?.uid ?? null);
+  const {
+    maps: customMaps,
+    loading: customMapsLoading,
+    error: customMapsError,
+  } = useCustomMaps(user, isAuthReady);
   const adminResult = useAdmin(user) as {
     isAdmin: boolean;
     loading?: boolean;
@@ -317,6 +358,7 @@ function AppShellInner({
 
   const shouldAutoShowTour =
     isConfirmedNonAdmin &&
+    !isMyMapsActive &&
     !currentIdentityUiState.tourDismissed &&
     view === 'map' &&
     !hasUrlNoteParam &&
@@ -356,6 +398,13 @@ function AppShellInner({
       setDraftHasExpiration(false);
       setDraftExpirationDate('');
       setDraftGroup('');
+      setDraftPublishToPublic(true);
+      setDraftCustomMapIds([]);
+      setIsMyMapsActive(false);
+      setSelectedCustomMapId(null);
+      if (typeof window !== 'undefined' && isMyMapsPath(window.location.pathname) && !currentUid) {
+        window.history.replaceState(null, '', '/map');
+      }
       setSelectedNote(null);
       setQrCodeNoteId(null);
       setCommentNote(null);
@@ -364,7 +413,7 @@ function AppShellInner({
     }, 0);
 
     return () => window.clearTimeout(timer);
-  }, [identityKey]);
+  }, [identityKey, currentUid]);
 
   const handleDismissTour = useCallback(() => {
     setTourDismissedForIdentity(currentUid);
@@ -447,6 +496,8 @@ function AppShellInner({
   }, [mapViewport, sharedGeoArea, userLocation]);
 
   const updateView = useCallback((nextView: AppView) => {
+    setIsMyMapsActive(false);
+    setSelectedCustomMapId(null);
     setViewState(nextView);
     if (typeof window !== 'undefined') {
       const nextPath = getPathForView(nextView);
@@ -459,28 +510,72 @@ function AppShellInner({
     }
   }, [isSharedSession]);
 
+  const handleOpenMyMaps = useCallback(() => {
+    if (!user) return;
+    setIsCreating(false);
+    setEditingNote(null);
+    setIsMyMapsActive(true);
+    setSelectedCustomMapId(null);
+    if (typeof window !== 'undefined') {
+      const nextUrl = buildMyMapsUrl();
+      if (window.location.pathname !== nextUrl) {
+        window.history.pushState({ view: 'my-maps' }, '', nextUrl);
+      }
+    }
+  }, [user]);
+
+  const handleSelectCustomMapId = useCallback((mapId: string | null) => {
+    setSelectedCustomMapId(mapId);
+    if (typeof window !== 'undefined') {
+      const nextUrl = buildMyMapsUrl(mapId);
+      if (window.location.pathname !== nextUrl) {
+        window.history.pushState({ view: 'my-maps', mapId }, '', nextUrl);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const initialView = getViewFromPath(window.location.pathname);
-    const canonicalPath = getPathForView(initialView);
-    if (window.location.pathname !== canonicalPath) {
-      window.history.replaceState(
-        window.history.state,
-        '',
-        buildViewUrl(initialView, {
-          preserveSearch: window.location.search,
-          preserveHash: window.location.hash,
-        })
-      );
+    if (isMyMapsPath(window.location.pathname)) {
+      if (!user) {
+        window.history.replaceState(null, '', '/map');
+      }
+    } else {
+      const initialView = getViewFromPath(window.location.pathname);
+      const canonicalPath = getPathForView(initialView);
+      if (window.location.pathname !== canonicalPath) {
+        window.history.replaceState(
+          window.history.state,
+          '',
+          buildViewUrl(initialView, {
+            preserveSearch: window.location.search,
+            preserveHash: window.location.hash,
+          })
+        );
+      }
     }
 
     const handlePopState = () => {
+      if (isMyMapsPath(window.location.pathname)) {
+        if (user || auth.currentUser) {
+          setIsMyMapsActive(true);
+          setSelectedCustomMapId(getMyMapsEditorIdFromPath(window.location.pathname));
+        } else {
+          setIsMyMapsActive(false);
+          setSelectedCustomMapId(null);
+          window.history.replaceState(null, '', '/map');
+          setViewState('map');
+        }
+        return;
+      }
+      setIsMyMapsActive(false);
+      setSelectedCustomMapId(null);
       setViewState(getViewFromPath(window.location.pathname));
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [user]);
 
   const handleStartCreate = useCallback(() => {
     if (isEmailUnverified) {
@@ -499,6 +594,8 @@ function AppShellInner({
     setDraftHasExpiration(false);
     setDraftExpirationDate('');
     setDraftGroup('');
+    setDraftPublishToPublic(true);
+    setDraftCustomMapIds([]);
     
     const initLoc = userLocation || { lat: 37.42, lng: -122.08 };
     setOriginalLocation(initLoc);
@@ -521,13 +618,15 @@ function AppShellInner({
       setDraftContent(note.content || '');
       setDraftContentFormat(note.contentFormat || 'plain');
       setDraftLanguage(note.language || (typeof navigator !== 'undefined' ? navigator.language : 'en-US'));
-      setDraftPrivacy(note.privacy || 'public');
+      setDraftPrivacy(getEffectiveNotePrivacy(note) || 'public');
       setDraftColor(note.color || '#10b981');
       setDraftEmoji(note.emoji || '📝');
       const hasExp = note.expiresAt !== null && note.expiresAt !== undefined;
       setDraftHasExpiration(hasExp);
       setDraftExpirationDate(hasExp ? timestampToCalendarDate(note.expiresAt) : '');
       setDraftGroup(normalizeGroupName(note.group) || '');
+      setDraftPublishToPublic(isNotePublishedToPublic(note));
+      setDraftCustomMapIds(Array.isArray(note.customMapIds) ? note.customMapIds : []);
       
       const loc = note.location || { lat: 37.42, lng: -122.08 };
       setOriginalLocation(loc);
@@ -538,6 +637,8 @@ function AppShellInner({
       setDraftHasExpiration(false);
       setDraftExpirationDate('');
       setDraftGroup('');
+      setDraftPublishToPublic(true);
+      setDraftCustomMapIds([]);
       setOriginalLocation(null);
       setCandidateLocation(null);
     }
@@ -606,43 +707,28 @@ function AppShellInner({
       await measureAsync(
         'note_save',
         async () => {
-          if (editingNote) {
-            const updates = {
-              content: draftContent.trim(),
-              contentFormat: draftContentFormat,
-              privacy: draftPrivacy,
-              updatedAt: serverTimestamp(),
-              expiresAt: expiresAtValue,
-              color: draftColor,
-              emoji: draftEmoji,
-              language: draftLanguage,
-              authorName: (auth.currentUser!.displayName || 'Explorer').substring(0, 100),
-              location: candidateLocation,
-              group: resolvedGroup ?? deleteField(),
-            };
-            await updateDoc(doc(db, 'notes', editingNote.id), updates);
-            logAnalyticsEvent('note_update', { note_id: editingNote.id, privacy: draftPrivacy, has_expiration: draftHasExpiration });
-          } else {
-            const noteData = {
-              type: 'text',
-              content: draftContent.trim(),
-              contentFormat: draftContentFormat,
-              location: candidateLocation,
-              authorId: auth.currentUser!.uid,
-              authorName: (auth.currentUser!.displayName || 'Explorer').substring(0, 100),
-              privacy: draftPrivacy,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-              expiresAt: expiresAtValue,
-              color: draftColor,
-              emoji: draftEmoji,
-              language: draftLanguage,
-              moderationState: 'visible',
-              ...(resolvedGroup ? { group: resolvedGroup } : {}),
-            };
-            const newRef = await addDoc(collection(db, 'notes'), noteData);
-            logAnalyticsEvent('note_create', { note_id: newRef.id, privacy: draftPrivacy, has_expiration: draftHasExpiration });
-          }
+          const savedId = await saveNoteWithDestinations({
+            user: auth.currentUser!,
+            editingNote,
+            content: draftContent,
+            contentFormat: draftContentFormat,
+            location: candidateLocation,
+            privacy: draftPrivacy,
+            publishToPublic: draftPublishToPublic,
+            customMapIds: draftCustomMapIds,
+            color: draftColor,
+            emoji: draftEmoji,
+            language: draftLanguage,
+            group: resolvedGroup,
+            availableGroups,
+            expiresAt: expiresAtValue,
+            allOwnerNotes: myNotes,
+          });
+          logAnalyticsEvent(editingNote ? 'note_update' : 'note_create', {
+            note_id: savedId,
+            privacy: draftPrivacy,
+            has_expiration: draftHasExpiration,
+          });
         },
         { action: saveAction, privacy: draftPrivacy }
       );
@@ -657,6 +743,8 @@ function AppShellInner({
       setDraftHasExpiration(false);
       setDraftExpirationDate('');
       setDraftGroup('');
+      setDraftPublishToPublic(true);
+      setDraftCustomMapIds([]);
     } catch (error) {
       try {
         handleFirestoreError(
@@ -670,7 +758,7 @@ function AppShellInner({
     } finally {
       setIsSubmitting(false);
     }
-  }, [candidateLocation, editingNote, draftContent, draftContentFormat, draftPrivacy, draftColor, draftEmoji, draftLanguage, draftHasExpiration, draftExpirationDate, draftGroup, availableGroups]);
+  }, [candidateLocation, editingNote, draftContent, draftContentFormat, draftPrivacy, draftPublishToPublic, draftCustomMapIds, draftColor, draftEmoji, draftLanguage, draftHasExpiration, draftExpirationDate, draftGroup, availableGroups, myNotes]);
 
   const handleCancelNoteFlow = useCallback(() => {
     setIsCreating(false);
@@ -683,6 +771,8 @@ function AppShellInner({
     setDraftHasExpiration(false);
     setDraftExpirationDate('');
     setDraftGroup('');
+    setDraftPublishToPublic(true);
+    setDraftCustomMapIds([]);
     logAnalyticsEvent('note_flow_cancel');
   }, []);
 
@@ -1016,7 +1106,71 @@ function AppShellInner({
       <div ref={appContentRef} inert={showWelcomeTour} className="relative w-full h-[100dvh] bg-stone-50 font-sans overflow-hidden">
         {/* Main View */}
         <div className="absolute inset-0">
-          {view === 'map' ? (
+          {isMyMapsActive && user ? (
+            <MyMapsView
+              user={user}
+              maps={customMaps}
+              loading={customMapsLoading}
+              error={customMapsError}
+              ownerNotes={myNotes}
+              publicNotes={notes}
+              availableGroups={availableGroups}
+              limits={customMapLimits}
+              monthlyLoads={customMapMonthlyLoads}
+              isFeatureEnabled={isCustomMapsFeatureEnabled}
+              selectedMapId={selectedCustomMapId}
+              onSelectMapId={handleSelectCustomMapId}
+              userLocation={userLocation}
+              isEmailUnverified={isEmailUnverified}
+              onRequestVerifyEmail={() => setAuthModalState({ open: true, mode: 'verify-email' })}
+              isMapUnavailable={isMapUnavailable}
+            />
+          ) : view === 'map' ? (
+            isMapUnavailable ? (
+              <div
+                data-testid="map-auth-fallback"
+                className="flex items-center justify-center w-full h-full bg-stone-900 text-stone-100 p-6"
+              >
+                <div className="max-w-md w-full bg-stone-800/95 border border-stone-700 rounded-2xl p-6 shadow-2xl space-y-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                      <AlertTriangle className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-bold text-white">
+                        {mapAuthFailureReason === 'InvalidAppCheckTokenMapError'
+                          ? 'Map App Check Verification Failed'
+                          : 'Unable to Load Google Map'}
+                      </h2>
+                      <p className="text-xs text-stone-400">
+                        {mapAuthFailureReason || 'AuthFailure'}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-sm text-stone-300 leading-relaxed">
+                    {mapAuthFailureReason === 'InvalidAppCheckTokenMapError'
+                      ? 'Google Maps rejected or did not receive a valid Firebase App Check token for this domain. Verify your reCAPTCHA site key matches Firebase App Check, includes this production domain, and that your Maps API key belongs to the same Google Cloud project.'
+                      : 'Google Maps rejected authentication for this session. Check browser console details, HTTP referrer restrictions, App Check enforcement, or clear cached service worker assets.'}
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer"
+                    >
+                      Retry Map
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetView('anchor')}
+                      className="px-4 py-2 bg-stone-700 hover:bg-stone-600 text-stone-100 text-sm font-medium rounded-xl transition-colors cursor-pointer"
+                    >
+                      Open Anchor View
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
             <Map
               defaultCenter={
                 visibleSelectedNote?.location ||
@@ -1077,6 +1231,7 @@ function AppShellInner({
                 />
               </MapOverlayErrorBoundary>
             </Map>
+            )
           ) : view === 'ar' ? (
             <ARView 
               notes={notes} 
@@ -1132,60 +1287,71 @@ function AppShellInner({
           />
         )}
 
-        <NavigationUI 
-          user={user}
-          view={view}
-          isTrackingLocation={isTrackingLocation}
-          isPermissionDenied={isPermissionDenied}
-          isCreating={isCreating}
-          editingNote={editingNote}
-          placementStep={placementStep}
-          draftLocation={candidateLocation}
-          draftColor={draftColor}
-          draftEmoji={draftEmoji}
-          draftContent={draftContent}
-          draftContentFormat={draftContentFormat}
-          draftLanguage={draftLanguage}
-          draftPrivacy={draftPrivacy}
-          draftHasExpiration={draftHasExpiration}
-          draftExpirationDate={draftExpirationDate}
-          draftGroup={draftGroup}
-          availableGroups={availableGroups}
-          setView={handleSetView}
-          setIsTrackingLocation={handleToggleTracking}
-          onStartCreate={handleStartCreate}
-          onCancelNoteFlow={handleCancelNoteFlow}
-          setDraftColor={setDraftColor}
-          setDraftEmoji={setDraftEmoji}
-          setDraftContent={setDraftContent}
-          setDraftContentFormat={setDraftContentFormat}
-          setDraftLanguage={setDraftLanguage}
-          setDraftPrivacy={setDraftPrivacy}
-          setDraftHasExpiration={setDraftHasExpiration}
-          setDraftExpirationDate={setDraftExpirationDate}
-          setDraftGroup={setDraftGroup}
-          onProceedToPlacement={handleProceedToPlacement}
-          handleLogin={handleLogin}
-          handleLogout={handleLogout}
-          heading={heading}
-          isAdmin={isAdmin && flags.enableAdminHub}
-          showHelpMenu={isConfirmedNonAdmin && !isCreating && !editingNote}
-          onOpenAdmin={() => {
-            logAnalyticsEvent('admin_view');
-            setShowAdminHubState({ ownerKey: identityKey, open: true });
-          }}
-          onOpenCookieConsent={() => setIsCookieConsentOpen(true)}
-          onReplayTour={handleReplayTourFromHelp}
-          onOpenReleaseNotes={handleOpenReleaseNotesFromHelp}
-          onOpenContact={handleOpenContactFromHelp}
-          onHelpMenuOpenChange={handleHelpMenuOpenChange}
-          onOpenShareFilters={() => setIsMapShareDialogOpen(true)}
-          shareFiltersButtonRef={mapShareButtonRef}
-          isSharedSession={isSharedSession}
-        />
+        {!(isMyMapsActive && selectedCustomMapId) && (
+          <NavigationUI 
+            user={user}
+            view={view}
+            isTrackingLocation={isTrackingLocation}
+            isPermissionDenied={isPermissionDenied}
+            isCreating={isCreating}
+            editingNote={editingNote}
+            placementStep={placementStep}
+            draftLocation={candidateLocation}
+            draftColor={draftColor}
+            draftEmoji={draftEmoji}
+            draftContent={draftContent}
+            draftContentFormat={draftContentFormat}
+            draftLanguage={draftLanguage}
+            draftPrivacy={draftPrivacy}
+            draftHasExpiration={draftHasExpiration}
+            draftExpirationDate={draftExpirationDate}
+            draftGroup={draftGroup}
+            availableGroups={availableGroups}
+            draftPublishToPublic={draftPublishToPublic}
+            draftCustomMapIds={draftCustomMapIds}
+            customMaps={customMaps}
+            maxNotesPerMap={customMapLimits.maxNotesPerMap}
+            setView={handleSetView}
+            setIsTrackingLocation={handleToggleTracking}
+            onStartCreate={handleStartCreate}
+            onCancelNoteFlow={handleCancelNoteFlow}
+            setDraftColor={setDraftColor}
+            setDraftEmoji={setDraftEmoji}
+            setDraftContent={setDraftContent}
+            setDraftContentFormat={setDraftContentFormat}
+            setDraftLanguage={setDraftLanguage}
+            setDraftPrivacy={setDraftPrivacy}
+            setDraftHasExpiration={setDraftHasExpiration}
+            setDraftExpirationDate={setDraftExpirationDate}
+            setDraftGroup={setDraftGroup}
+            setDraftPublishToPublic={setDraftPublishToPublic}
+            setDraftCustomMapIds={setDraftCustomMapIds}
+            onProceedToPlacement={handleProceedToPlacement}
+            handleLogin={handleLogin}
+            handleLogout={handleLogout}
+            heading={heading}
+            isAdmin={isAdmin && flags.enableAdminHub}
+            showHelpMenu={isConfirmedNonAdmin && !isCreating && !editingNote}
+            onOpenAdmin={() => {
+              logAnalyticsEvent('admin_view');
+              setShowAdminHubState({ ownerKey: identityKey, open: true });
+            }}
+            onOpenCookieConsent={() => setIsCookieConsentOpen(true)}
+            onReplayTour={handleReplayTourFromHelp}
+            onOpenReleaseNotes={handleOpenReleaseNotesFromHelp}
+            onOpenContact={handleOpenContactFromHelp}
+            onHelpMenuOpenChange={handleHelpMenuOpenChange}
+            onOpenShareFilters={() => setIsMapShareDialogOpen(true)}
+            shareFiltersButtonRef={mapShareButtonRef}
+            isSharedSession={isSharedSession}
+            isMyMapsActive={isMyMapsActive}
+            showMyMapsNav={Boolean(user)}
+            onOpenMyMaps={handleOpenMyMaps}
+          />
+        )}
 
         {/* Map View Shared Filters Indicator */}
-        {view === 'map' && isSharedSession && !isSharedSessionBannerDismissed && !sharedUrlError && !isCreating && !editingNote && (
+        {!isMyMapsActive && view === 'map' && isSharedSession && !isSharedSessionBannerDismissed && !sharedUrlError && !isCreating && !editingNote && (
           <div className="absolute bottom-28 left-1/2 -translate-x-1/2 z-20 px-4 max-w-sm w-full pointer-events-none flex justify-center">
             <div
               data-testid="map-shared-session-banner"
@@ -1439,9 +1605,21 @@ export default function App() {
       fetchAppCheckTokenResult?: () => Promise<{ token: string }>;
     }
   ).fetchAppCheckTokenResult;
+  const fetchMapsAppCheckToken =
+    (
+      firebaseModule as {
+        fetchMapsAppCheckToken?: () => Promise<{ token: string }>;
+      }
+    ).fetchMapsAppCheckToken || fetchAppCheckTokenResult;
+  const getLastAppCheckError = (
+    firebaseModule as {
+      getLastAppCheckError?: () => { code?: string; message: string } | null;
+    }
+  ).getLastAppCheckError;
 
   const [isMapsAppCheckReady, setIsMapsAppCheckReady] = useState(!isAppCheckConfigured);
   const [isMapUnavailable, setIsMapUnavailable] = useState(false);
+  const [mapAuthFailureReason, setMapAuthFailureReason] = useState<string | null>(null);
 
   const { notes, myNotes, refresh: refreshNotes } = useNotes(user, isAuthReady);
 
@@ -1454,6 +1632,7 @@ export default function App() {
     if (current?.__spotheonWrapped) return;
     const wrapped = (() => {
       setIsMapUnavailable(true);
+      setMapAuthFailureReason((prev) => prev || 'AuthFailure');
       if (typeof current === 'function') {
         current();
       }
@@ -1481,13 +1660,18 @@ export default function App() {
               : String(item ?? '')
         )
         .join(' ');
-      if (
-        joined.includes('InvalidAppCheckTokenMapError') ||
-        joined.includes('InvalidKeyMapError') ||
-        joined.includes('RefererNotAllowedMapError') ||
-        joined.includes('ApiNotActivatedMapError')
-      ) {
+      const matchedError = [
+        'InvalidAppCheckTokenMapError',
+        'InvalidKeyMapError',
+        'RefererNotAllowedMapError',
+        'ApiNotActivatedMapError',
+        'ApiTargetBlockedMapError',
+        'ApiProjectMapError',
+      ].find((code) => joined.includes(code));
+
+      if (matchedError) {
         window.setTimeout(() => {
+          setMapAuthFailureReason(matchedError);
           setIsMapUnavailable(true);
         }, 0);
       }
@@ -1517,20 +1701,36 @@ export default function App() {
   useEffect(() => {
     if (isMapsAppCheckReady) return;
     const timer = window.setTimeout(() => {
+      if (isAppCheckConfigured && typeof fetchMapsAppCheckToken === 'function') {
+        void attachMapsAppCheck(fetchMapsAppCheckToken);
+      }
       setIsMapsAppCheckReady(true);
     }, 6500);
     return () => window.clearTimeout(timer);
-  }, [isMapsAppCheckReady]);
+  }, [isMapsAppCheckReady, isAppCheckConfigured, fetchMapsAppCheckToken]);
 
   const handleMapsApiLoad = useCallback(async () => {
     try {
       installGmAuthFailureTap();
-      if (isAppCheckConfigured && typeof fetchAppCheckTokenResult === 'function') {
-        const initial = await fetchAppCheckTokenResult();
-        if (initial.token) {
-          await attachMapsAppCheck(fetchAppCheckTokenResult);
-        } else {
-          console.warn('Google Maps App Check token unavailable; skipping Settings.fetchAppCheckToken attachment.');
+      if (isAppCheckConfigured && typeof fetchMapsAppCheckToken === 'function') {
+        // Always attach the App Check token fetcher unconditionally before <Map> mounts
+        await attachMapsAppCheck(fetchMapsAppCheckToken);
+
+        // Pre-warm the initial token (bounded) so the first Maps request has a valid token ready
+        if (typeof fetchAppCheckTokenResult === 'function') {
+          const initial = await Promise.race([
+            fetchAppCheckTokenResult(),
+            new Promise<{ token: string }>((resolve) =>
+              window.setTimeout(() => resolve({ token: '' }), 4000)
+            ),
+          ]);
+          if (!initial.token) {
+            const appCheckErr = typeof getLastAppCheckError === 'function' ? getLastAppCheckError() : null;
+            console.warn(
+              'Google Maps App Check warmup token unavailable; Settings.fetchAppCheckToken remains attached for live requests.',
+              appCheckErr ?? ''
+            );
+          }
         }
       }
     } catch (error) {
@@ -1538,9 +1738,10 @@ export default function App() {
     } finally {
       setIsMapsAppCheckReady(true);
     }
-  }, [installGmAuthFailureTap, isAppCheckConfigured, fetchAppCheckTokenResult]);
+  }, [installGmAuthFailureTap, isAppCheckConfigured, fetchMapsAppCheckToken, fetchAppCheckTokenResult, getLastAppCheckError]);
 
   const handleMapsApiError = useCallback(() => {
+    setMapAuthFailureReason((prev) => prev || 'MapsApiLoadError');
     setIsMapUnavailable(true);
     setIsMapsAppCheckReady(true);
   }, []);
@@ -1549,6 +1750,20 @@ export default function App() {
     setAuthRefreshTick((tick) => tick + 1);
     refreshNotes();
   }, [refreshNotes]);
+
+  const [embedMapId, setEmbedMapId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return getEmbedMapIdFromLocation(window.location.pathname, window.location.search);
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncEmbed = () => {
+      setEmbedMapId(getEmbedMapIdFromLocation(window.location.pathname, window.location.search));
+    };
+    window.addEventListener('popstate', syncEmbed);
+    return () => window.removeEventListener('popstate', syncEmbed);
+  }, []);
 
   if (!hasValidKey) return <SplashScreen />;
 
@@ -1569,18 +1784,28 @@ export default function App() {
         onError={handleMapsApiError}
       >
         {isMapsAppCheckReady ? (
-          <GroupFilterProvider notes={notes} myNotes={myNotes}>
-            <AppShell
-              user={user}
-              isAuthReady={isAuthReady}
-              notes={notes}
-              myNotes={myNotes}
-              refreshNotes={refreshNotes}
-              authRefreshTick={authRefreshTick}
-              onUserProfileRefresh={handleUserProfileRefresh}
+          embedMapId ? (
+            <EmbedMapView
+              mapId={embedMapId}
+              currentUser={user}
+              publicNotes={notes}
               isMapUnavailable={isMapUnavailable}
             />
-          </GroupFilterProvider>
+          ) : (
+            <GroupFilterProvider notes={notes} myNotes={myNotes}>
+              <AppShell
+                user={user}
+                isAuthReady={isAuthReady}
+                notes={notes}
+                myNotes={myNotes}
+                refreshNotes={refreshNotes}
+                authRefreshTick={authRefreshTick}
+                onUserProfileRefresh={handleUserProfileRefresh}
+                isMapUnavailable={isMapUnavailable}
+                mapAuthFailureReason={mapAuthFailureReason}
+              />
+            </GroupFilterProvider>
+          )
         ) : (
           <div className="flex items-center justify-center min-h-screen bg-[#081e2b]">
             <div className="w-10 h-10 border-4 border-teal-200/20 border-t-[#00a88f] rounded-full animate-spin" />
