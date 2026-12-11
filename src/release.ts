@@ -1,23 +1,19 @@
 export const APP_BUILD_NUMBER = 1;
 
 export const release = {
-  version: 1,
+  version: 2,
   changes: {
     en: [
-      'Spotheon now checks for updates when you open or return to the app and loads new versions automatically.',
-      'After an update, you can see what changed right here.',
+      'You can now close the shared filters notice and keep the filters active.',
     ],
     es: [
-      'Spotheon ahora busca actualizaciones al abrir la aplicación o volver a ella y carga automáticamente las nuevas versiones.',
-      'Después de una actualización, puedes ver aquí qué cambió.',
+      'Ahora puedes cerrar el aviso de filtros compartidos y mantener los filtros activos.',
     ],
     pt: [
-      'O Spotheon agora verifica se há atualizações ao abrir ou voltar ao app e carrega as novas versões automaticamente.',
-      'Depois de uma atualização, você pode conferir aqui o que mudou.',
+      'Agora você pode fechar o aviso de filtros compartilhados e manter os filtros ativos.',
     ],
     fr: [
-      'Spotheon recherche désormais les mises à jour à l’ouverture et à chaque retour dans l’application, puis charge automatiquement les nouvelles versions.',
-      'Après une mise à jour, vous pouvez découvrir ici ce qui a changé.',
+      'Vous pouvez désormais fermer l’avis sur les filtres partagés tout en gardant les filtres actifs.',
     ],
   },
 };

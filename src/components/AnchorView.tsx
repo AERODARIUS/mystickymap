@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useRef } from 'react';
 import { motion } from 'motion/react';
 import {
   Search,
@@ -110,12 +110,15 @@ export const AnchorView = ({
     sharedGeoArea,
     setSharedGeoArea,
     isSharedSession,
+    isSharedSessionBannerDismissed,
+    dismissSharedSessionBanner,
     sharedUrlBudgetExceeded,
     exitSharedSession,
     limitFeedback,
     clearLimitFeedback,
   } = useGroupFilter();
 
+  const shareFiltersButtonRef = useRef<HTMLButtonElement>(null);
   const [activeTab, setActiveTab] = useState<NearbyTab>('nearby');
   const [localRadius, setLocalRadius] = useState<number>(() => sharedGeoArea?.radius ?? 1000);
   const [myNotesFilters, setMyNotesFilters] = useState<NearbyNoteFilters>(() =>
@@ -629,7 +632,7 @@ export const AnchorView = ({
             )}
           </div>
 
-          {effectiveTab === 'nearby' && isSharedSession && (
+          {effectiveTab === 'nearby' && isSharedSession && !isSharedSessionBannerDismissed && (
             <div
               data-testid="nearby-shared-session-banner"
               className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-teal-50 border border-teal-200 text-xs"
@@ -654,14 +657,27 @@ export const AnchorView = ({
                   )}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={exitSharedSession}
-                data-testid="nearby-exit-shared-button"
-                className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-100 text-[#0d9488] border border-teal-200 font-bold transition-colors shrink-0"
-              >
-                {t('shareFilters.exit_shared', 'Exit shared filters')}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={exitSharedSession}
+                  data-testid="nearby-exit-shared-button"
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-100 text-[#0d9488] border border-teal-200 font-bold transition-colors shrink-0"
+                >
+                  {t('shareFilters.shared_session_exit', 'Exit shared filters')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismissSharedSessionBanner();
+                    shareFiltersButtonRef.current?.focus();
+                  }}
+                  aria-label={t('shareFilters.shared_session_dismiss', 'Close shared filters notice')}
+                  className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg text-stone-600 hover:bg-teal-100 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           )}
 
@@ -836,6 +852,7 @@ export const AnchorView = ({
                 </div>
 
                 <button
+                  ref={shareFiltersButtonRef}
                   type="button"
                   onClick={() => setIsShareDialogOpen(true)}
                   data-testid="nearby-share-filters-button"

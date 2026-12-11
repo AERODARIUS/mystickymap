@@ -12,6 +12,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
 import { useShareFilters } from '../hooks/useShareFilters';
+import { useGroupFilter } from '../context/GroupFilterContext';
 import type {
   LimitExceededField,
   NonShareableRestriction,
@@ -42,6 +43,7 @@ const ShareFiltersDialogContent: React.FC<ShareFiltersDialogProps> = ({
   filtersOverride,
 }) => {
   const { t } = useTranslation();
+  const { isSharedSession, isSharedSessionBannerDismissed, exitSharedSession } = useGroupFilter();
   const isSmallScreen = useIsSmallScreen();
   const titleId = useId();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -186,6 +188,19 @@ const ShareFiltersDialogContent: React.FC<ShareFiltersDialogProps> = ({
               'Anyone opening this link sees matching public notes dynamically, including new notes added later.'
             )}
           </p>
+
+          {effectiveTab === 'nearby' && isSharedSession && isSharedSessionBannerDismissed && (
+            <button
+              type="button"
+              onClick={() => {
+                exitSharedSession();
+                onClose();
+              }}
+              className="min-h-11 rounded-xl bg-teal-50 px-3 text-xs font-bold text-teal-800 hover:bg-teal-100"
+            >
+              {t('shareFilters.shared_session_exit', 'Exit shared filters')}
+            </button>
+          )}
 
           {/* Geographic scope radio choice */}
           <fieldset className="space-y-2">

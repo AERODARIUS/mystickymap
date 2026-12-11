@@ -128,6 +128,8 @@ export interface GroupFilterContextValue {
     action: 'trim' | 'select_all' | 'clear_all'
   ) => void;
   isSharedSession: boolean;
+  isSharedSessionBannerDismissed: boolean;
+  dismissSharedSessionBanner: () => void;
   sharedUrlStatus: SharedUrlStatus;
   sharedUrlError: FilterUrlDecodeErrorReason | null;
   sharedUrlBudgetExceeded: boolean;
@@ -174,6 +176,8 @@ const fallbackContextValue: GroupFilterContextValue = {
   legacyOverflowIssues: [],
   resolveLegacyOverflow: () => {},
   isSharedSession: false,
+  isSharedSessionBannerDismissed: false,
+  dismissSharedSessionBanner: () => {},
   sharedUrlStatus: 'none',
   sharedUrlError: null,
   sharedUrlBudgetExceeded: false,
@@ -278,6 +282,10 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
   const [isSharedSession, setIsSharedSession] = useState<boolean>(
     initialBoot.isSharedSession
   );
+  const [isSharedSessionBannerDismissed, setIsSharedSessionBannerDismissed] = useState(false);
+  const dismissSharedSessionBanner = useCallback(() => {
+    setIsSharedSessionBannerDismissed(true);
+  }, []);
   const [sharedUrlStatus, setSharedUrlStatus] = useState<SharedUrlStatus>(
     initialBoot.sharedUrlStatus
   );
@@ -351,6 +359,7 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
     let activePopAsyncId = 0;
 
     const handlePopState = () => {
+      setIsSharedSessionBannerDismissed(false);
       const search = window.location.search;
       const syncParsed = parseConventionalFilterUrlSearch(search);
 
@@ -840,6 +849,7 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
   const exitSharedSession = useCallback(() => {
     skipNextUrlSyncRef.current = true;
     setIsSharedSession(false);
+    setIsSharedSessionBannerDismissed(false);
     setSharedUrlStatus('none');
     setSharedUrlError(null);
     setBudgetExceededKey(null);
@@ -925,6 +935,8 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
       legacyOverflowIssues,
       resolveLegacyOverflow,
       isSharedSession,
+      isSharedSessionBannerDismissed,
+      dismissSharedSessionBanner,
       sharedUrlStatus,
       sharedUrlError,
       sharedUrlBudgetExceeded,
@@ -965,6 +977,8 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
       legacyOverflowIssues,
       resolveLegacyOverflow,
       isSharedSession,
+      isSharedSessionBannerDismissed,
+      dismissSharedSessionBanner,
       sharedUrlStatus,
       sharedUrlError,
       sharedUrlBudgetExceeded,

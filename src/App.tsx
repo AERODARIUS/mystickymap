@@ -282,6 +282,8 @@ function AppShellInner({
     filterNotes,
     sharedFilters,
     isSharedSession,
+    isSharedSessionBannerDismissed,
+    dismissSharedSessionBanner,
     sharedUrlStatus,
     sharedUrlError,
     sharedUrlBudgetExceeded,
@@ -292,6 +294,7 @@ function AppShellInner({
 
   const [mapViewport, setMapViewport] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
   const [isMapShareDialogOpen, setIsMapShareDialogOpen] = useState(false);
+  const mapShareButtonRef = useRef<HTMLButtonElement>(null);
 
   const hasUrlNoteParam =
     typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('noteId'));
@@ -1177,11 +1180,12 @@ function AppShellInner({
           onOpenContact={handleOpenContactFromHelp}
           onHelpMenuOpenChange={handleHelpMenuOpenChange}
           onOpenShareFilters={() => setIsMapShareDialogOpen(true)}
+          shareFiltersButtonRef={mapShareButtonRef}
           isSharedSession={isSharedSession}
         />
 
         {/* Map View Shared Filters Indicator */}
-        {view === 'map' && isSharedSession && !sharedUrlError && !isCreating && !editingNote && (
+        {view === 'map' && isSharedSession && !isSharedSessionBannerDismissed && !sharedUrlError && !isCreating && !editingNote && (
           <div className="absolute bottom-28 left-1/2 -translate-x-1/2 z-20 px-4 max-w-sm w-full pointer-events-none flex justify-center">
             <div
               data-testid="map-shared-session-banner"
@@ -1197,7 +1201,18 @@ function AppShellInner({
                 data-testid="map-exit-shared-button"
                 className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#0d9488] font-bold transition-colors"
               >
-                {t('shareFilters.exit_shared', 'Exit shared filters')}
+                {t('shareFilters.shared_session_exit', 'Exit shared filters')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  dismissSharedSessionBanner();
+                  mapShareButtonRef.current?.focus();
+                }}
+                aria-label={t('shareFilters.shared_session_dismiss', 'Close shared filters notice')}
+                className="inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg text-stone-600 hover:bg-teal-50 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>

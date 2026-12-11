@@ -58,6 +58,7 @@ interface NavigationUIProps {
   onOpenContact?: (triggerEl?: HTMLElement | null) => void;
   onHelpMenuOpenChange?: (isOpen: boolean) => void;
   onOpenShareFilters?: () => void;
+  shareFiltersButtonRef?: React.Ref<HTMLButtonElement>;
   isSharedSession?: boolean;
 }
 
@@ -106,6 +107,7 @@ export const NavigationUI = ({
   onOpenContact,
   onHelpMenuOpenChange,
   onOpenShareFilters,
+  shareFiltersButtonRef,
   isSharedSession = false,
 }: NavigationUIProps) => {
   const { t } = useTranslation();
@@ -376,6 +378,7 @@ export const NavigationUI = ({
           {canShowMapFilters && <NoteFiltersControl variant="map" user={user} />}
           {canShowMapFilters && onOpenShareFilters && (
             <button
+              ref={shareFiltersButtonRef}
               type="button"
               onClick={onOpenShareFilters}
               data-testid="map-share-filters-button"

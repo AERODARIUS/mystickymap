@@ -219,6 +219,60 @@ afterEach(() => {
 });
 
 describe('Spotheon Shareable Filter URLs & Scalable Selection Flows', () => {
+  it('dismisses the notice across views and lets the user exit from the share dialog', () => {
+    const notes = [
+      makeNote('jobs', { content: 'Job opening', group: 'Empleos' }),
+      makeNote('sales', { content: 'Garage sale', group: 'Ventas' }),
+    ];
+    renderApp('/map?v=1&g=empleos&utm_source=test', notes);
+
+    const mapBanner = screen.getByTestId('map-shared-session-banner');
+    fireEvent.click(within(mapBanner).getByRole('button', { name: 'Close shared filters notice' }));
+
+    expect(mapBanner).not.toBeInTheDocument();
+    expect(screen.getByTestId('map-share-filters-button')).toHaveFocus();
+    expect(window.location.search).toBe('?v=1&g=empleos&utm_source=test');
+    expect(screen.getByTestId('map-marker-jobs')).toBeInTheDocument();
+    expect(screen.queryByTestId('map-marker-sales')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle('Change View'));
+    fireEvent.click(screen.getByRole('button', { name: 'Nearby Notes' }));
+
+    expect(screen.queryByTestId('nearby-shared-session-banner')).not.toBeInTheDocument();
+    expect(screen.getByText('Job opening')).toBeInTheDocument();
+    expect(screen.queryByText('Garage sale')).not.toBeInTheDocument();
+
+    const shareButton = screen.getByTestId('nearby-share-filters-button');
+    shareButton.focus();
+    fireEvent.click(shareButton);
+    const dialog = screen.getByRole('dialog', { name: 'Share current filters' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Exit shared filters' }));
+
+    expect(dialog).not.toBeInTheDocument();
+    expect(shareButton).toHaveFocus();
+    expect(window.location.search).toBe('?utm_source=test');
+    expect(screen.getByText('Garage sale')).toBeInTheDocument();
+  });
+
+  it('shows the notice again when returning to a shared link through browser history', () => {
+    const notes = [makeNote('jobs', { content: 'Job opening', group: 'Empleos' })];
+    renderApp('/list?v=1&g=empleos', notes);
+
+    const banner = screen.getByTestId('nearby-shared-session-banner');
+    fireEvent.click(within(banner).getByRole('button', { name: 'Close shared filters notice' }));
+
+    expect(banner).not.toBeInTheDocument();
+    expect(screen.getByTestId('nearby-share-filters-button')).toHaveFocus();
+    expect(window.location.search).toBe('?v=1&g=empleos');
+    expect(screen.getByText('Job opening')).toBeInTheDocument();
+
+    window.history.replaceState(null, '', '/list?v=1&gx=empleos');
+    fireEvent(window, new PopStateEvent('popstate'));
+
+    expect(screen.getByTestId('nearby-shared-session-banner')).toBeInTheDocument();
+    expect(screen.queryByText('Job opening')).not.toBeInTheDocument();
+  });
+
   it('reconstructs shared URL filters on /list without overwriting existing localStorage preferences and switches between views preserving query params', async () => {
     const savedGroups = {
       mode: 'custom',
