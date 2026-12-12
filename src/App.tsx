@@ -60,6 +60,7 @@ import { countVisibleCharacters, markdownToPlainText, validateContentLimits } fr
 import { timestampToCalendarDate, validateExpirationDateInput } from './lib/expiration';
 import { normalizeGroupName, resolveGroupSpelling, validateGroupName } from './lib/groups';
 import { applyNearbyNoteFilters } from './lib/noteFilters';
+import { resolveDefaultNoteLanguage } from './lib/language';
 import { canUserAccessNote } from './lib/notesQuery';
 import {
   DEFAULT_USER_ZOOM,
@@ -171,7 +172,7 @@ function AppShellInner({
   // Note draft values preserved across step transitions
   const [draftContent, setDraftContent] = useState('');
   const [draftContentFormat, setDraftContentFormat] = useState<ContentFormat>('markdown');
-  const [draftLanguage, setDraftLanguage] = useState(typeof navigator !== 'undefined' ? navigator.language : 'en-US');
+  const [draftLanguage, setDraftLanguage] = useState(() => resolveDefaultNoteLanguage());
   const [draftPrivacy, setDraftPrivacy] = useState<NotePrivacy>('public');
   const [draftColor, setDraftColor] = useState('#0d9488');
   const [draftEmoji, setDraftEmoji] = useState('📝');
@@ -587,7 +588,7 @@ function AppShellInner({
     setPlacementStep('editing_content');
     setDraftContent('');
     setDraftContentFormat('markdown');
-    setDraftLanguage(typeof navigator !== 'undefined' ? navigator.language : 'en-US');
+    setDraftLanguage(resolveDefaultNoteLanguage());
     setDraftPrivacy('public');
     setDraftColor('#10b981');
     setDraftEmoji('📝');
@@ -617,7 +618,7 @@ function AppShellInner({
       setPlacementStep('editing_content');
       setDraftContent(note.content || '');
       setDraftContentFormat(note.contentFormat || 'plain');
-      setDraftLanguage(note.language || (typeof navigator !== 'undefined' ? navigator.language : 'en-US'));
+      setDraftLanguage(note.language || resolveDefaultNoteLanguage());
       setDraftPrivacy(getEffectiveNotePrivacy(note) || 'public');
       setDraftColor(note.color || '#10b981');
       setDraftEmoji(note.emoji || '📝');
@@ -1139,8 +1140,14 @@ function AppShellInner({
                     <div>
                       <h2 className="text-lg font-bold text-white">
                         {mapAuthFailureReason === 'InvalidAppCheckTokenMapError'
-                          ? 'Map App Check Verification Failed'
-                          : 'Unable to Load Google Map'}
+                          ? t(
+                              'mapFallback.app_check_title',
+                              'Firebase App Check blocked Maps API key verification'
+                            )
+                          : t(
+                              'mapFallback.auth_failed_title',
+                              'Google Maps failed to load or authorize'
+                            )}
                       </h2>
                       <p className="text-xs text-stone-400">
                         {mapAuthFailureReason || 'AuthFailure'}
@@ -1149,8 +1156,14 @@ function AppShellInner({
                   </div>
                   <p className="text-sm text-stone-300 leading-relaxed">
                     {mapAuthFailureReason === 'InvalidAppCheckTokenMapError'
-                      ? 'Google Maps rejected or did not receive a valid Firebase App Check token for this domain. Verify your reCAPTCHA site key matches Firebase App Check, includes this production domain, and that your Maps API key belongs to the same Google Cloud project.'
-                      : 'Google Maps rejected authentication for this session. Check browser console details, HTTP referrer restrictions, App Check enforcement, or clear cached service worker assets.'}
+                      ? t(
+                          'mapFallback.app_check_desc',
+                          'Google Maps rejected or did not receive a valid Firebase App Check token for this domain. Verify your reCAPTCHA site key matches Firebase App Check, includes this production domain, and that your Maps API key belongs to the same Google Cloud project.'
+                        )
+                      : t(
+                          'mapFallback.auth_failed_desc',
+                          'Google Maps rejected authentication for this session. Check browser console details, HTTP referrer restrictions, App Check enforcement, or clear cached service worker assets.'
+                        )}
                   </p>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
@@ -1158,14 +1171,14 @@ function AppShellInner({
                       onClick={() => window.location.reload()}
                       className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold rounded-xl transition-colors cursor-pointer"
                     >
-                      Retry Map
+                      {t('mapFallback.retry_map', 'Retry Map')}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleSetView('anchor')}
                       className="px-4 py-2 bg-stone-700 hover:bg-stone-600 text-stone-100 text-sm font-medium rounded-xl transition-colors cursor-pointer"
                     >
-                      Open Anchor View
+                      {t('mapFallback.open_anchor_view', 'Open Nearby Notes')}
                     </button>
                   </div>
                 </div>
@@ -1359,7 +1372,7 @@ function AppShellInner({
             >
               <Globe className="w-4 h-4 text-[#0d9488] shrink-0" aria-hidden="true" />
               <span className="font-bold text-[#081e2b]">
-                {t('shareFilters.active_banner', 'Viewing shared filter link')}
+                {t('shareFilters.shared_session_banner', 'Shared filters active')}
               </span>
               <button
                 type="button"
@@ -1443,28 +1456,28 @@ function AppShellInner({
                   {(() => {
                     const messages: Record<FilterUrlDecodeErrorReason, string> = {
                       unsupported_version: t(
-                        'shareFilters.url_error_version',
-                        'This shared filter link uses an unsupported format version. Default filters were loaded.'
+                        'shareFilters.url_error_unsupported_version',
+                        'This shared filter link uses an unsupported version.'
                       ),
                       malformed_compressed_payload: t(
-                        'shareFilters.url_error_corrupt',
-                        'The compressed filter link is corrupted and could not be loaded.'
+                        'shareFilters.url_error_malformed_compressed_payload',
+                        'This compressed filter link is corrupted or incomplete.'
                       ),
                       decompressed_too_large: t(
-                        'shareFilters.url_error_too_large',
-                        'The shared filter link exceeds the maximum allowed payload size.'
+                        'shareFilters.url_error_decompressed_too_large',
+                        'This compressed filter link exceeded the safe size limit.'
                       ),
                       compression_unsupported: t(
-                        'shareFilters.url_error_corrupt',
-                        'The compressed filter link is corrupted and could not be loaded.'
+                        'shareFilters.url_error_compression_unsupported',
+                        'This browser does not support decoding compressed filter links.'
                       ),
                       invalid_parameter: t(
-                        'shareFilters.url_error_invalid',
-                        'The shared filter link contains invalid parameters and could not be applied.'
+                        'shareFilters.url_error_invalid_parameter',
+                        'Some parameters in this shared filter link are invalid or unsupported.'
                       ),
                       selection_limit_exceeded: t(
-                        'shareFilters.url_error_too_large',
-                        'The shared filter link exceeds the maximum allowed payload size.'
+                        'shareFilters.url_error_selection_limit_exceeded',
+                        "This shared filter link exceeds Spotheon's selection limits."
                       ),
                     };
                     return messages[sharedUrlError];
@@ -1475,7 +1488,7 @@ function AppShellInner({
                 type="button"
                 onClick={dismissSharedUrlError}
                 data-testid="dismiss-shared-url-error-button"
-                aria-label={t('shareFilters.url_error_dismiss', 'Dismiss')}
+                aria-label={t('shareFilters.url_error_dismiss', 'Use my saved filters')}
                 className="p-1.5 hover:bg-white/15 rounded-lg transition-colors shrink-0"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
@@ -1489,14 +1502,18 @@ function AppShellInner({
           <div className="absolute top-24 left-1/2 -translate-x-1/2 w-full max-w-xs px-4 z-[70]">
             <div className="bg-red-600 text-white p-4 rounded-xl shadow-2xl flex items-start gap-3 text-sm">
               <div className="flex-1">
-                <p className="font-bold">Authentication Error</p>
+                <p className="font-bold">
+                  {t('auth.error_generic_title', 'Authentication error')}
+                </p>
                 <p className="opacity-90 text-xs mt-1">{loginError}</p>
               </div>
-              <button 
+              <button
+                type="button"
                 onClick={() => setLoginError(null)}
+                aria-label={t('common.close', 'Close')}
                 className="p-1 hover:bg-white/10 rounded-lg"
               >
-                ✕
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </div>

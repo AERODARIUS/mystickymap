@@ -1,4 +1,4 @@
-import { ModerationState, Note, NotePrivacy, SUPPORTED_LANGUAGES } from '../types';
+import { ModerationState, Note, NotePrivacy } from '../types';
 import { isNoteExpired, parseCalendarDate } from './expiration';
 import { compareEmojiCatalogOrder, NO_EMOJI_FILTER_KEY } from './emojiCatalog';
 import {
@@ -17,7 +17,9 @@ import {
   trimSelectionToLimit,
 } from './filterSelection';
 import { normalizeGroupName } from './groups';
+import { resolveNoteLanguageDisplay } from './language';
 import { markdownToPlainText } from './richText';
+import i18n from '../i18n';
 
 export type NearbyTab = 'nearby' | 'my_notes';
 export type NoteTypeFilter = 'all' | 'text' | 'audio';
@@ -365,17 +367,12 @@ export function isNoteEdited(note: Pick<Note, 'createdAt' | 'updatedAt'>): boole
   return updatedMs - createdMs > EDITED_THRESHOLD_MS;
 }
 
-export function getLanguageLabel(code: string, unspecifiedLabel = 'Unspecified'): string {
+export function getLanguageLabel(
+  code: string,
+  unspecifiedLabel: string = i18n.t('filters.language_unspecified', 'Unspecified')
+): string {
   if (code === UNSPECIFIED_LANGUAGE_KEY) return unspecifiedLabel;
-  const known = SUPPORTED_LANGUAGES.find(
-    (lang) => lang.code.toLowerCase() === code.toLowerCase()
-  );
-  if (known) return known.label;
-  const base = code.split('-')[0]?.toLowerCase();
-  const baseMatch = SUPPORTED_LANGUAGES.find(
-    (lang) => lang.code.split('-')[0]?.toLowerCase() === base
-  );
-  return baseMatch ? `${baseMatch.label} (${code})` : code;
+  return resolveNoteLanguageDisplay(code, unspecifiedLabel);
 }
 
 export function extractNoteFilterFacets(
@@ -399,9 +396,10 @@ export function extractNoteFilterFacets(
   let withExpiration = 0;
   let noExpiration = 0;
 
+  const explorerFallback = i18n.t('common.explorer', 'Explorer');
   for (const note of notes) {
     const authorKey = getAuthorFilterKey(note);
-    const authorLabel = (note.authorName || 'Explorer').trim() || 'Explorer';
+    const authorLabel = (note.authorName || explorerFallback).trim() || explorerFallback;
     const prevAuthor = authorMap.get(authorKey);
     if (prevAuthor) {
       prevAuthor.count += 1;

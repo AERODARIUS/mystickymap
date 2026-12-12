@@ -70,7 +70,9 @@ export const QRCodeDisplay = ({ noteId, isOpen, onClose }: QRCodeDisplayProps) =
             className="relative z-10 my-auto bg-white rounded-[32px] p-5 sm:p-6 shadow-2xl max-w-md w-full border-4 border-[#0d9488]/30 overflow-hidden"
           >
             <button
+              type="button"
               onClick={onClose}
+              aria-label={t('common.close', 'Close')}
               className="absolute top-4 right-4 p-2 bg-stone-100 text-stone-500 hover:text-stone-900 rounded-full transition-colors z-20"
             >
               <X className="w-5 h-5" />
@@ -143,7 +145,7 @@ export const QRCodeDisplay = ({ noteId, isOpen, onClose }: QRCodeDisplayProps) =
                     <Smartphone className="w-5 h-5" />
                   </div>
                   <p className="text-sm font-extrabold text-[#081e2b] text-left leading-tight">
-                    Escaneá el QR.
+                    {t('qr.display.scan_prompt', 'Scan the QR.')}
                   </p>
                 </div>
               </div>
@@ -185,7 +187,8 @@ export const QRCodeDisplay = ({ noteId, isOpen, onClose }: QRCodeDisplayProps) =
                   }
                 }}
                 className="p-3.5 bg-[#f0fdfa] text-[#0d9488] border border-[#ccfbf1] rounded-2xl hover:bg-[#ccfbf1] transition-colors"
-                title="Share"
+                title={t('qr.display.share', 'Share')}
+                aria-label={t('qr.display.share', 'Share')}
               >
                 {copied ? <Check className="w-5 h-5 text-emerald-600" /> : <Share2 className="w-5 h-5" />}
               </button>

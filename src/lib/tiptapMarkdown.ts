@@ -12,6 +12,7 @@ import {
   sanitizeLinkUrl,
   truncateVisibleCharacters,
 } from './richText';
+import i18n from '../i18n';
 
 export type EditorMode = 'note' | 'comment';
 
@@ -476,16 +477,14 @@ function inspectTiptapJsonForUnsafeConstructs(
 ): void {
   if (!node) return;
   if (node.type === 'image') {
-    errors.add('No se permiten imágenes embebidas (![...](...)) en contenido Markdown.');
+    errors.add(i18n.t('markdownValidation.images_not_allowed'));
   }
   if (Array.isArray(node.marks)) {
     for (const mark of node.marks) {
       if (mark.type === 'link') {
         const href = typeof mark.attrs?.href === 'string' ? mark.attrs.href : '';
         if (!sanitizeLinkUrl(href)) {
-          errors.add(
-            'El contenido incluye un enlace con protocolo inseguro o URL inválida. Solo se permiten http://, https:// y mailto:.'
-          );
+          errors.add(i18n.t('markdownValidation.unsafe_link'));
         }
       }
     }
@@ -512,7 +511,7 @@ export function inspectMarkdownContent(
   if (!normalized.trim()) {
     return {
       isValid: false,
-      errors: ['El campo content está vacío.'],
+      errors: [i18n.t('markdownValidation.empty_content')],
       warnings: [],
       visibleText: '',
       visibleLength: 0,
@@ -529,21 +528,17 @@ export function inspectMarkdownContent(
     for (const token of tokens) {
       switch (token.type) {
         case 'html': {
-          errors.add(
-            'No se permite HTML sin procesar en contenido Markdown (ej. <script>, <img> o etiquetas HTML).'
-          );
+          errors.add(i18n.t('markdownValidation.raw_html_not_allowed'));
           break;
         }
         case 'image': {
-          errors.add('No se permiten imágenes embebidas (![...](...)) en contenido Markdown.');
+          errors.add(i18n.t('markdownValidation.images_not_allowed'));
           break;
         }
         case 'link': {
           const href = typeof token.href === 'string' ? token.href : '';
           if (!sanitizeLinkUrl(href)) {
-            errors.add(
-              'El contenido incluye un enlace con protocolo inseguro o URL inválida. Solo se permiten http://, https:// y mailto:.'
-            );
+            errors.add(i18n.t('markdownValidation.unsafe_link'));
           }
           break;
         }
@@ -551,34 +546,36 @@ export function inspectMarkdownContent(
           const depth = Number(token.depth || 0);
           if (mode === 'comment' || (depth !== 2 && depth !== 3)) {
             unsupportedConstructs.add(
-              mode === 'comment' ? 'encabezados' : `encabezados H${depth || '?'}`
+              mode === 'comment'
+                ? i18n.t('markdownValidation.constructs.headings')
+                : i18n.t('markdownValidation.constructs.heading_level', { level: depth || '?' })
             );
           }
           break;
         }
         case 'code':
         case 'codespan': {
-          unsupportedConstructs.add('código');
+          unsupportedConstructs.add(i18n.t('markdownValidation.constructs.code'));
           break;
         }
         case 'hr': {
-          unsupportedConstructs.add('separadores (---)');
+          unsupportedConstructs.add(i18n.t('markdownValidation.constructs.hr'));
           break;
         }
         case 'del': {
-          unsupportedConstructs.add('tachado (~~)');
+          unsupportedConstructs.add(i18n.t('markdownValidation.constructs.strikethrough'));
           break;
         }
         case 'table': {
-          unsupportedConstructs.add('tablas');
+          unsupportedConstructs.add(i18n.t('markdownValidation.constructs.tables'));
           break;
         }
         case 'blockquote': {
-          if (mode === 'comment') unsupportedConstructs.add('citas');
+          if (mode === 'comment') unsupportedConstructs.add(i18n.t('markdownValidation.constructs.blockquotes'));
           break;
         }
         case 'list': {
-          if (mode === 'comment') unsupportedConstructs.add('listas');
+          if (mode === 'comment') unsupportedConstructs.add(i18n.t('markdownValidation.constructs.lists'));
           break;
         }
         default:
@@ -621,13 +618,15 @@ export function inspectMarkdownContent(
   const visibleLength = countVisibleCharacters(visibleText);
 
   if (errors.size === 0 && visibleLength === 0) {
-    errors.add('El contenido Markdown no produce texto visible válido tras su validación.');
+    errors.add(i18n.t('markdownValidation.no_visible_text'));
   }
 
   const warnings: string[] = [];
   if (unsupportedConstructs.size > 0) {
     warnings.push(
-      `Formato Markdown no soportado en el editor (${Array.from(unsupportedConstructs).join(', ')}): se normalizará al editar.`
+      i18n.t('markdownValidation.unsupported_warning', {
+        constructs: Array.from(unsupportedConstructs).join(', '),
+      })
     );
   }
 

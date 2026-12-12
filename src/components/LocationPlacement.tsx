@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { Pencil, Check, X, MapPin } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { Note } from '../types';
 
 interface LocationPlacementProps {
@@ -30,6 +31,7 @@ export const LocationPlacement: React.FC<LocationPlacementProps> = ({
   onConfirmPlacement,
   onCancel
 }) => {
+  const { t } = useTranslation();
   const handleEdit = onEditNote || onBackToEdit || (() => {});
   const handleConfirm = onConfirmLocation || onConfirmPlacement || (() => {});
   return (
@@ -42,7 +44,11 @@ export const LocationPlacement: React.FC<LocationPlacementProps> = ({
           className="bg-stone-900/90 text-white backdrop-blur-md px-4 py-2.5 rounded-full shadow-2xl border border-stone-800 flex items-center gap-2 text-xs font-bold text-center"
         >
           <MapPin className="w-4 h-4 text-[#00a88f] shrink-0" />
-          <span>{editingNote ? 'Move map to adjust note location' : 'Move map to position your note'}</span>
+          <span>
+            {editingNote
+              ? t('locationPlacement.move_edit', 'Move the map to relocate your note')
+              : t('locationPlacement.move_create', 'Move the map to place your note')}
+          </span>
         </motion.div>
       </div>
 
@@ -79,7 +85,7 @@ export const LocationPlacement: React.FC<LocationPlacementProps> = ({
             className="px-4 py-3 bg-stone-800 hover:bg-stone-700 text-stone-200 rounded-xl font-bold text-xs flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 shrink-0"
           >
             <Pencil className="w-4 h-4 text-stone-400" />
-            <span>Edit Note</span>
+            <span>{t('locationPlacement.edit_note', 'Edit Note')}</span>
           </button>
 
           <button
@@ -93,7 +99,11 @@ export const LocationPlacement: React.FC<LocationPlacementProps> = ({
             ) : (
               <Check className="w-4 h-4" />
             )}
-            <span>{isCreating ? "Drop Here" : "Save Here"}</span>
+            <span>
+              {isCreating
+                ? t('locationPlacement.drop_here', 'Drop Here')
+                : t('locationPlacement.save_here', 'Save Here')}
+            </span>
           </button>
 
           <button
@@ -101,7 +111,8 @@ export const LocationPlacement: React.FC<LocationPlacementProps> = ({
             onClick={onCancel}
             disabled={isSubmitting}
             className="p-3 bg-stone-800 hover:bg-stone-700 text-stone-400 hover:text-stone-200 rounded-xl transition-colors active:scale-95 shrink-0"
-            title="Cancel"
+            title={t('locationPlacement.cancel', 'Cancel')}
+            aria-label={t('locationPlacement.cancel', 'Cancel')}
           >
             <X className="w-4 h-4" />
           </button>

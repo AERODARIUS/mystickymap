@@ -1,4 +1,5 @@
 import React from 'react';
+import i18n from '../i18n';
 import { logger } from '../services/logger';
 import {
   isExternalExtensionError,
@@ -132,17 +133,39 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               <div className="w-12 h-12 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center mb-4 text-2xl">
                 🗺️
               </div>
-              <h2 className="text-xl font-bold text-white mb-2">Google Maps Auth Issue</h2>
+              <h2 className="text-xl font-bold text-white mb-2">
+                {i18n.t('errorBoundary.maps_auth_title', 'Google Maps Authentication Issue')}
+              </h2>
               <p className="text-stone-300 text-sm mb-4 leading-relaxed">
-                If the map works in incognito mode but fails in regular mode, this is typically caused by a stale Service Worker cache or a browser extension (such as an ad-blocker) blocking Google Maps requests.
+                {i18n.t(
+                  'errorBoundary.maps_auth_desc',
+                  'The Google Maps service could not be authenticated with the current API key.'
+                )}
               </p>
 
               <div className="bg-stone-900/80 p-3.5 rounded-xl border border-stone-700/60 mb-5 text-xs text-stone-300 space-y-2">
-                <p className="font-semibold text-amber-300">Quick Fixes:</p>
+                <p className="font-semibold text-amber-300">
+                  {i18n.t('errorBoundary.maps_checklist_title', 'Developer Checklist:')}
+                </p>
                 <ul className="list-disc list-inside space-y-1 text-stone-400">
-                  <li>Click <strong className="text-white">Clear Cache & Reload</strong> below to flush outdated PWA caches.</li>
-                  <li>Pause any ad-blocker or privacy extension for <code className="bg-stone-800 px-1 py-0.5 rounded text-amber-200">spotheon.app</code>.</li>
-                  <li>Verify your Google Cloud API key allows <code className="bg-stone-800 px-1 py-0.5 rounded text-amber-200">https://spotheon.app/*</code> in HTTP referrers.</li>
+                  <li>
+                    {i18n.t(
+                      'errorBoundary.maps_step_1',
+                      '1. Check that the Maps JavaScript API and Places API are enabled in Google Cloud Console.'
+                    )}
+                  </li>
+                  <li>
+                    {i18n.t(
+                      'errorBoundary.maps_step_2',
+                      '2. Ensure Billing is enabled on your Google Cloud project.'
+                    )}
+                  </li>
+                  <li>
+                    {i18n.t(
+                      'errorBoundary.maps_step_3',
+                      '3. If using API key restrictions, ensure localhost and the current domain are authorized.'
+                    )}
+                  </li>
                 </ul>
               </div>
 
@@ -158,13 +181,15 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                   disabled={isClearing}
                   className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white rounded-xl font-semibold transition-colors shadow-lg shadow-emerald-900/30 flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {isClearing ? 'Clearing cache...' : 'Clear Cache & Reload'}
+                  {isClearing
+                    ? i18n.t('common.loading', 'Loading...')
+                    : i18n.t('errorBoundary.clear_reload', 'Clear Cache & Reload')}
                 </button>
                 <button
                   onClick={() => window.location.reload()}
                   className="w-full py-2.5 bg-stone-700 hover:bg-stone-600 text-stone-200 rounded-xl font-medium text-sm transition-colors cursor-pointer"
                 >
-                  Normal Reload
+                  {i18n.t('errorBoundary.reload', 'Reload Application')}
                 </button>
               </div>
             </div>
@@ -175,8 +200,12 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       return (
         <div className="flex items-center justify-center min-h-screen bg-red-50 p-6">
           <div className="max-w-md bg-white p-8 rounded-2xl shadow-lg border border-red-100">
-            <h2 className="text-xl font-bold text-red-600 mb-4">Something went wrong</h2>
-            <p className="text-stone-600 mb-4">An error occurred in the application. Please try refreshing.</p>
+            <h2 className="text-xl font-bold text-red-600 mb-4">
+              {i18n.t('errorBoundary.generic_title', 'Something went wrong')}
+            </h2>
+            <p className="text-stone-600 mb-4">
+              {i18n.t('errorBoundary.unknown_error', 'An unexpected application error occurred.')}
+            </p>
             {errorInfo && (
               <pre className="bg-stone-100 p-4 rounded-lg text-xs overflow-auto max-h-40">
                 {errorInfo}
@@ -186,7 +215,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               onClick={() => window.location.reload()}
               className="mt-6 w-full py-3 bg-red-600 text-white rounded-xl font-semibold hover:bg-red-700 transition-colors"
             >
-              Reload App
+              {i18n.t('errorBoundary.reload', 'Reload Application')}
             </button>
           </div>
         </div>

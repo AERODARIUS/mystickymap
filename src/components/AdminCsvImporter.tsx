@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
+import { useTranslation } from 'react-i18next';
 import {
   collection,
   deleteField,
@@ -41,6 +42,7 @@ import {
   validateAndPrepareNotes,
 } from '../lib/csv';
 import { extractAvailableGroups } from '../lib/groups';
+import { resolveDefaultNoteLanguage, resolveNoteLanguageDisplay } from '../lib/language';
 import { GroupCombobox } from './GroupCombobox';
 import { RichTextViewer } from './RichTextViewer';
 
@@ -58,6 +60,7 @@ export const AdminCsvImporter = ({
   existingNotes,
   notesLoading,
 }: AdminCsvImporterProps) => {
+  const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [fileName, setFileName] = useState<string>('');
@@ -89,8 +92,8 @@ export const AdminCsvImporter = ({
     privacy: 'public',
     color: '#0d9488',
     emoji: '📍',
-    language: 'es-ES',
-    authorName: (user?.displayName || 'Admin').slice(0, 100),
+    language: resolveDefaultNoteLanguage(),
+    authorName: (user?.displayName || t('admin.admin_fallback', 'Admin')).slice(0, 100),
     group: '',
     maxContentLength: 2000,
     skipDuplicates: true,
@@ -151,7 +154,11 @@ export const AdminCsvImporter = ({
       loadCsvContent(text, file.name);
       setShowPasteInput(false);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'No se pudo leer el archivo CSV.');
+      setImportError(
+        err instanceof Error
+          ? err.message
+          : t('admin.csvImporter.file_read_error', 'Could not read the CSV file.')
+      );
     }
   };
 
@@ -224,17 +231,20 @@ export const AdminCsvImporter = ({
 
   const handleExecuteBatchImport = async () => {
     if (!user) {
-      setImportError('Debés iniciar sesión para importar notas.');
+      setImportError(t('admin.csvImporter.sign_in_required', 'You must sign in to import notes.'));
       return;
     }
     if (!user.emailVerified) {
       setImportError(
-        'Las reglas de seguridad de Firestore requieren una cuenta con correo verificado (email_verified == true).'
+        t(
+          'admin.csvImporter.email_verify_required',
+          'Firestore security rules require a verified email account (email_verified == true).'
+        )
       );
       return;
     }
     if (!prepared || prepared.validCount === 0) {
-      setImportError('No hay filas válidas para importar.');
+      setImportError(t('admin.csvImporter.no_valid_rows', 'No valid rows to import.'));
       return;
     }
 
@@ -343,7 +353,13 @@ export const AdminCsvImporter = ({
             });
           }
           setImportError(
-            `Error en batch ${batchNumber}/${totalBatches}: ${msg}. Revisá el manifiesto para ver qué lotes se guardaron antes de reintentar.`
+            t('admin.csvImporter.batch_error', {
+              batch: batchNumber,
+              total: totalBatches,
+              message: msg,
+              defaultValue:
+                'Error in batch {{batch}}/{{total}}: {{message}}. Check the manifest to see which batches were saved before retrying.',
+            })
           );
           break;
         }
@@ -379,9 +395,14 @@ export const AdminCsvImporter = ({
       <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-100 pb-4">
           <div>
-            <h3 className="text-base font-bold text-stone-900">Importación masiva en formato CSV</h3>
+            <h3 className="text-base font-bold text-stone-900">
+              {t('admin.csvImporter.title', 'Bulk CSV import')}
+            </h3>
             <p className="text-xs text-stone-500 mt-1">
-              Validación previa contra las reglas de Firestore y escritura agrupada mediante batches reales.
+              {t(
+                'admin.csvImporter.subtitle',
+                'Pre-validation against Firestore rules and real batched writes.'
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -391,7 +412,7 @@ export const AdminCsvImporter = ({
               className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
-              Descargar plantilla CSV
+              {t('admin.csvImporter.download_template', 'Download CSV template')}
             </button>
             {rawCsvText && (
               <button
@@ -400,7 +421,7 @@ export const AdminCsvImporter = ({
                 className="px-3.5 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Limpiar
+                {t('admin.csvImporter.clear', 'Clear')}
               </button>
             )}
           </div>
@@ -410,24 +431,38 @@ export const AdminCsvImporter = ({
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-stone-50 border border-stone-200 rounded-lg text-xs">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-stone-600">
             <span>
-              <strong className="text-stone-900">Autoría (authorId):</strong>{' '}
-              <span className="font-mono">{user?.uid || 'No autenticado'}</span>
+              <strong className="text-stone-900">
+                {t('admin.csvImporter.author_uid_label', 'Author (authorId):')}
+              </strong>{' '}
+              <span className="font-mono">
+                {user?.uid || t('admin.csvImporter.not_authenticated', 'Not signed in')}
+              </span>
             </span>
             <span aria-hidden="true" className="text-stone-300">
               ·
             </span>
             <span>
-              <strong className="text-stone-900">Correo:</strong> {user?.email || '—'}
+              <strong className="text-stone-900">
+                {t('admin.csvImporter.email_label', 'Email:')}
+              </strong>{' '}
+              {user?.email || '—'}
             </span>
             <span aria-hidden="true" className="text-stone-300">
               ·
             </span>
             <span className={user?.emailVerified ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'}>
-              {user?.emailVerified ? 'Cuenta verificada' : 'Cuenta sin verificar (bloqueada por reglas)'}
+              {user?.emailVerified
+                ? t('admin.csvImporter.verified_badge', 'Verified account')
+                : t('admin.csvImporter.unverified_badge', 'Unverified account (blocked by rules)')}
             </span>
           </div>
           <div className="text-stone-500 tabular-nums">
-            {notesLoading ? 'Cargando notas existentes...' : `${existingNotes.length} notas en base`}
+            {notesLoading
+              ? t('admin.csvImporter.loading_existing', 'Loading existing notes...')
+              : t('admin.csvImporter.existing_count', {
+                  count: existingNotes.length,
+                  defaultValue: '{{count}} notes in database',
+                })}
           </div>
         </div>
 
@@ -458,10 +493,21 @@ export const AdminCsvImporter = ({
             </div>
             <div>
               <p className="text-sm font-semibold text-stone-900">
-                {fileName ? `Archivo cargado: ${fileName}` : 'Arrastrá un archivo CSV o seleccionalo desde tu equipo'}
+                {fileName
+                  ? t('admin.csvImporter.file_loaded', {
+                      name: fileName,
+                      defaultValue: 'Loaded file: {{name}}',
+                    })
+                  : t(
+                      'admin.csvImporter.drop_prompt',
+                      'Drag a CSV file here or select one from your computer'
+                    )}
               </p>
               <p className="text-xs text-stone-500 mt-1">
-                Soporta delimitadores coma (,), punto y coma (;) o tabulación, comillas RFC-4180 y UTF-8 / ISO-8859-1.
+                {t(
+                  'admin.csvImporter.drop_hint',
+                  'Supports comma (,), semicolon (;) or tab delimiters, RFC-4180 quotes, and UTF-8 / ISO-8859-1.'
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -471,14 +517,16 @@ export const AdminCsvImporter = ({
                 className="px-4 py-2 bg-[#081e2b] hover:bg-[#0e2a38] text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
               >
                 <Upload className="w-3.5 h-3.5" />
-                Elegir archivo CSV
+                {t('admin.csvImporter.choose_file', 'Choose CSV file')}
               </button>
               <button
                 type="button"
                 onClick={() => setShowPasteInput((prev) => !prev)}
                 className="px-4 py-2 bg-white border border-stone-200 hover:bg-stone-100 text-stone-700 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
-                {showPasteInput ? 'Ocultar editor CSV' : 'Pegar texto CSV'}
+                {showPasteInput
+                  ? t('admin.csvImporter.hide_paste', 'Hide CSV editor')
+                  : t('admin.csvImporter.paste_csv', 'Paste CSV text')}
               </button>
             </div>
           </div>
@@ -487,11 +535,16 @@ export const AdminCsvImporter = ({
         {showPasteInput && (
           <div className="space-y-2">
             <label className="block text-xs font-semibold text-stone-700">
-              Contenido CSV directo
+              {t('admin.csvImporter.direct_csv_label', 'Direct CSV content')}
             </label>
             <textarea
               value={rawCsvText}
-              onChange={(e) => loadCsvContent(e.target.value, 'csv-pegado.csv')}
+              onChange={(e) =>
+                loadCsvContent(
+                  e.target.value,
+                  t('admin.csvImporter.pasted_filename', 'pasted-csv.csv')
+                )
+              }
               placeholder="id,content,contentFormat,lat,lng,type,privacy,color,emoji,language,authorName,updatedAt,expiresAt,group"
               rows={6}
               className="w-full p-3 font-mono text-xs bg-white border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0d9488]"
@@ -501,11 +554,15 @@ export const AdminCsvImporter = ({
 
         <div className="px-4 py-3 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-600 space-y-1">
           <p className="font-semibold text-stone-800">
-            Formato enriquecido opcional (<span className="font-mono">contentFormat</span>)
+            {t('admin.csvImporter.rich_format_title', 'Optional rich formatting (contentFormat)')}
           </p>
           <p>
-            Usá <span className="font-mono font-semibold">plain</span> (por defecto) para texto literal o{' '}
-            <span className="font-mono font-semibold">markdown</span> para negrita (<span className="font-mono">**texto**</span>), cursiva (<span className="font-mono">*texto*</span>), encabezados (<span className="font-mono">##</span> / <span className="font-mono">###</span>), listas, citas (<span className="font-mono">&gt;</span>) y enlaces seguros (<span className="font-mono">http/https/mailto</span>). No se permite HTML sin procesar ni imágenes embebidas. Límites: máx. {MAX_NOTE_LENGTH} caracteres visibles y hasta {MAX_NOTE_STORAGE_LENGTH} almacenados.
+            {t('admin.csvImporter.rich_format_desc', {
+              maxVisible: MAX_NOTE_LENGTH,
+              maxStorage: MAX_NOTE_STORAGE_LENGTH,
+              defaultValue:
+                'Use plain (default) for literal text or markdown for bold (**text**), italic (*text*), headings (## / ###), lists, blockquotes (>), and safe links (http/https/mailto). Raw HTML and embedded images are not allowed. Limits: max {{maxVisible}} visible characters and up to {{maxStorage}} stored.',
+            })}
           </p>
         </div>
       </div>
@@ -515,18 +572,26 @@ export const AdminCsvImporter = ({
         <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-100 pb-4">
             <div>
-              <h3 className="text-base font-bold text-stone-900">Mapeo de columnas y valores por defecto</h3>
+              <h3 className="text-base font-bold text-stone-900">
+                {t('admin.csvImporter.mapping_title', 'Column mapping and defaults')}
+              </h3>
               <p className="text-xs text-stone-500 mt-1">
-                {parsedCsv.headers.length} columnas detectadas · {parsedCsv.rows.length} filas de datos · Delimitador activo:{' '}
+                {t('admin.csvImporter.mapping_stats', {
+                  cols: parsedCsv.headers.length,
+                  rows: parsedCsv.rows.length,
+                  defaultValue: '{{cols}} columns detected · {{rows}} data rows · Active delimiter:',
+                })}{' '}
                 <span className="font-mono font-semibold">
-                  {parsedCsv.delimiter === '\t' ? 'TAB' : `"${parsedCsv.delimiter}"`}
+                  {parsedCsv.delimiter === '\t'
+                    ? t('admin.csvImporter.delimiter_tab', 'TAB')
+                    : `"${parsedCsv.delimiter}"`}
                 </span>
               </p>
             </div>
 
             <div className="flex items-center gap-2">
               <label htmlFor="csv-delimiter" className="text-xs font-medium text-stone-600 whitespace-nowrap">
-                Delimitador:
+                {t('admin.csvImporter.delimiter_label', 'Delimiter:')}
               </label>
               <select
                 id="csv-delimiter"
@@ -534,10 +599,10 @@ export const AdminCsvImporter = ({
                 onChange={(e) => setDelimiterOption(e.target.value as DelimiterOption)}
                 className="px-3 py-1.5 bg-white border border-stone-300 rounded-lg text-xs font-medium text-stone-800"
               >
-                <option value="auto">Automático</option>
-                <option value=",">Coma (,)</option>
-                <option value=";">Punto y coma (;)</option>
-                <option value={'\t'}>Tabulación</option>
+                <option value="auto">{t('admin.csvImporter.delimiter_auto', 'Auto')}</option>
+                <option value=",">{t('admin.csvImporter.delimiter_comma', 'Comma (,)')}</option>
+                <option value=";">{t('admin.csvImporter.delimiter_semicolon', 'Semicolon (;)')}</option>
+                <option value={'\t'}>{t('admin.csvImporter.delimiter_tab_opt', 'Tab')}</option>
               </select>
             </div>
           </div>
@@ -551,7 +616,7 @@ export const AdminCsvImporter = ({
                   className="flex items-center justify-between text-xs font-semibold text-stone-800"
                 >
                   <span>
-                    {def.label}
+                    {def.labelKey ? t(def.labelKey, { defaultValue: def.label }) : def.label}
                     {def.required && <span className="text-red-600 ml-1">*</span>}
                   </span>
                 </label>
@@ -561,14 +626,18 @@ export const AdminCsvImporter = ({
                   onChange={(e) => handleMappingChange(def.field, e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#0d9488]"
                 >
-                  <option value="">— Sin mapear (usar defecto / omitir) —</option>
+                  <option value="">
+                    {t('admin.csvImporter.unmapped_option', '— Unmapped (use default / skip) —')}
+                  </option>
                   {parsedCsv.headers.map((header) => (
                     <option key={header} value={header}>
                       {header}
                     </option>
                   ))}
                 </select>
-                <p className="text-[11px] text-stone-500">{def.hint}</p>
+                <p className="text-[11px] text-stone-500">
+                  {t(def.hintKey, { ...(def.hintParams || {}), defaultValue: def.hint })}
+                </p>
               </div>
             ))}
           </div>
@@ -577,7 +646,7 @@ export const AdminCsvImporter = ({
           <div className="border-t border-stone-100 pt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="space-y-1">
               <label htmlFor="def-format" className="block text-xs font-semibold text-stone-700">
-                contentFormat por defecto
+                {t('admin.csvImporter.default_format_label', 'Default contentFormat')}
               </label>
               <select
                 id="def-format"
@@ -587,14 +656,18 @@ export const AdminCsvImporter = ({
                 }
                 className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-stone-800"
               >
-                <option value="plain">plain (texto literal)</option>
-                <option value="markdown">markdown (texto enriquecido)</option>
+                <option value="plain">
+                  {t('admin.csvImporter.format_plain_opt', 'plain (literal text)')}
+                </option>
+                <option value="markdown">
+                  {t('admin.csvImporter.format_markdown_opt', 'markdown (rich text)')}
+                </option>
               </select>
             </div>
 
             <div className="space-y-1">
               <label htmlFor="def-author" className="block text-xs font-semibold text-stone-700">
-                authorName por defecto
+                {t('admin.csvImporter.default_author_label', 'Default authorName')}
               </label>
               <input
                 id="def-author"
@@ -608,7 +681,7 @@ export const AdminCsvImporter = ({
 
             <div className="space-y-1">
               <label htmlFor="def-privacy" className="block text-xs font-semibold text-stone-700">
-                privacy por defecto
+                {t('admin.csvImporter.default_privacy_label', 'Default privacy')}
               </label>
               <select
                 id="def-privacy"
@@ -616,15 +689,15 @@ export const AdminCsvImporter = ({
                 onChange={(e) => setDefaults((d) => ({ ...d, privacy: e.target.value as NotePrivacy }))}
                 className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-stone-800"
               >
-                <option value="public">public</option>
-                <option value="unlisted">unlisted</option>
-                <option value="private">private</option>
+                <option value="public">{t('filters.privacy_public', 'Public')}</option>
+                <option value="unlisted">{t('filters.privacy_unlisted', 'Unlisted')}</option>
+                <option value="private">{t('filters.privacy_private', 'Private')}</option>
               </select>
             </div>
 
             <div className="space-y-1">
               <label htmlFor="def-language" className="block text-xs font-semibold text-stone-700">
-                language por defecto
+                {t('admin.csvImporter.default_language_label', 'Default language')}
               </label>
               <select
                 id="def-language"
@@ -634,7 +707,11 @@ export const AdminCsvImporter = ({
               >
                 {SUPPORTED_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
-                    {l.label} ({l.code})
+                    {resolveNoteLanguageDisplay(
+                      l.code,
+                      t('filters.language_unspecified', 'Unspecified')
+                    )}{' '}
+                    ({l.code})
                   </option>
                 ))}
               </select>
@@ -643,7 +720,7 @@ export const AdminCsvImporter = ({
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <label htmlFor="def-color" className="block text-xs font-semibold text-stone-700">
-                  color
+                  {t('admin.csvImporter.color_label', 'color')}
                 </label>
                 <input
                   id="def-color"
@@ -655,7 +732,7 @@ export const AdminCsvImporter = ({
               </div>
               <div className="space-y-1">
                 <label htmlFor="def-emoji" className="block text-xs font-semibold text-stone-700">
-                  emoji
+                  {t('admin.csvImporter.emoji_label', 'emoji')}
                 </label>
                 <input
                   id="def-emoji"
@@ -670,7 +747,7 @@ export const AdminCsvImporter = ({
 
             <div className="space-y-1">
               <label htmlFor="def-batch-size" className="block text-xs font-semibold text-stone-700">
-                Registros por batch (1–500)
+                {t('admin.csvImporter.batch_size_label', 'Records per batch (1–500)')}
               </label>
               <input
                 id="def-batch-size"
@@ -690,7 +767,10 @@ export const AdminCsvImporter = ({
 
             <div className="space-y-1">
               <label htmlFor="def-max-len" className="block text-xs font-semibold text-stone-700">
-                Límite almacenado (máx. {MAX_NOTE_LENGTH} visibles)
+                {t('admin.csvImporter.stored_limit_label', {
+                  maxVisible: MAX_NOTE_LENGTH,
+                  defaultValue: 'Stored limit (max {{maxVisible}} visible)',
+                })}
               </label>
               <select
                 id="def-max-len"
@@ -703,9 +783,18 @@ export const AdminCsvImporter = ({
                 }
                 className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-stone-800"
               >
-                <option value={2000}>2000 caracteres almacenados (estándar CSV)</option>
-                <option value={1000}>1000 caracteres almacenados (estricto)</option>
-                <option value={4000}>{MAX_NOTE_STORAGE_LENGTH} caracteres almacenados (máx. firestore.rules)</option>
+                <option value={2000}>
+                  {t('admin.csvImporter.stored_limit_2000', '2000 stored characters (CSV standard)')}
+                </option>
+                <option value={1000}>
+                  {t('admin.csvImporter.stored_limit_1000', '1000 stored characters (strict)')}
+                </option>
+                <option value={4000}>
+                  {t('admin.csvImporter.stored_limit_4000', {
+                    max: MAX_NOTE_STORAGE_LENGTH,
+                    defaultValue: '{{max}} stored characters (firestore.rules max)',
+                  })}
+                </option>
               </select>
             </div>
 
@@ -713,11 +802,11 @@ export const AdminCsvImporter = ({
               <GroupCombobox
                 id="def-group"
                 compact
-                label="group por defecto (lote)"
+                label={t('admin.csvImporter.default_group_label', 'Default group (batch)')}
                 value={defaults.group || ''}
                 onChange={(val) => setDefaults((d) => ({ ...d, group: val }))}
                 suggestions={availableGroupSuggestions}
-                placeholder="Opcional: grupo para el lote..."
+                placeholder={t('admin.csvImporter.default_group_placeholder', 'Optional: batch group...')}
               />
             </div>
 
@@ -729,7 +818,10 @@ export const AdminCsvImporter = ({
                   onChange={(e) => setDefaults((d) => ({ ...d, skipDuplicates: e.target.checked }))}
                   className="w-4 h-4 accent-[#0d9488] rounded"
                 />
-                Omitir duplicados exactos por ID o por coincidencia de ubicación, formato y texto (los posibles duplicados con distinto formato muestran advertencia sin descartarse)
+                {t(
+                  'admin.csvImporter.skip_duplicates_label',
+                  'Skip exact duplicates by ID or matching location, format, and text (potential duplicates with different formatting show a warning without being skipped)'
+                )}
               </label>
             </div>
           </div>
@@ -742,31 +834,41 @@ export const AdminCsvImporter = ({
           {/* Metrics Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg">
-              <p className="text-[11px] font-medium text-stone-500">Filas totales</p>
+              <p className="text-[11px] font-medium text-stone-500">
+                {t('admin.csvImporter.metric_total', 'Total rows')}
+              </p>
               <p className="text-xl font-bold text-stone-900 font-mono tabular-nums mt-0.5">
                 {prepared.rows.length}
               </p>
             </div>
             <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg">
-              <p className="text-[11px] font-medium text-stone-500">Listas para importar</p>
+              <p className="text-[11px] font-medium text-stone-500">
+                {t('admin.csvImporter.metric_valid', 'Ready to import')}
+              </p>
               <p className="text-xl font-bold text-emerald-700 font-mono tabular-nums mt-0.5">
                 {prepared.validCount}
               </p>
             </div>
             <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg">
-              <p className="text-[11px] font-medium text-stone-500">Con errores</p>
+              <p className="text-[11px] font-medium text-stone-500">
+                {t('admin.csvImporter.metric_error', 'With errors')}
+              </p>
               <p className="text-xl font-bold text-red-700 font-mono tabular-nums mt-0.5">
                 {prepared.errorCount}
               </p>
             </div>
             <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg">
-              <p className="text-[11px] font-medium text-stone-500">Duplicadas omitidas</p>
+              <p className="text-[11px] font-medium text-stone-500">
+                {t('admin.csvImporter.metric_duplicate', 'Skipped duplicates')}
+              </p>
               <p className="text-xl font-bold text-amber-700 font-mono tabular-nums mt-0.5">
                 {prepared.duplicateCount}
               </p>
             </div>
             <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg">
-              <p className="text-[11px] font-medium text-stone-500">Batches a ejecutar</p>
+              <p className="text-[11px] font-medium text-stone-500">
+                {t('admin.csvImporter.metric_batches', 'Batches to run')}
+              </p>
               <p className="text-xl font-bold text-stone-900 font-mono tabular-nums mt-0.5">
                 {prepared.batchCount}
               </p>
@@ -779,10 +881,34 @@ export const AdminCsvImporter = ({
               <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-lg w-fit">
                 {(
                   [
-                    { id: 'all', label: `Todas (${prepared.rows.length})` },
-                    { id: 'valid', label: `Válidas (${prepared.validCount})` },
-                    { id: 'error', label: `Errores (${prepared.errorCount})` },
-                    { id: 'duplicate', label: `Duplicadas (${prepared.duplicateCount})` },
+                    {
+                      id: 'all',
+                      label: t('admin.csvImporter.tab_all', {
+                        count: prepared.rows.length,
+                        defaultValue: 'All ({{count}})',
+                      }),
+                    },
+                    {
+                      id: 'valid',
+                      label: t('admin.csvImporter.tab_valid', {
+                        count: prepared.validCount,
+                        defaultValue: 'Valid ({{count}})',
+                      }),
+                    },
+                    {
+                      id: 'error',
+                      label: t('admin.csvImporter.tab_error', {
+                        count: prepared.errorCount,
+                        defaultValue: 'Errors ({{count}})',
+                      }),
+                    },
+                    {
+                      id: 'duplicate',
+                      label: t('admin.csvImporter.tab_duplicate', {
+                        count: prepared.duplicateCount,
+                        defaultValue: 'Duplicates ({{count}})',
+                      }),
+                    },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -802,7 +928,7 @@ export const AdminCsvImporter = ({
 
               <div
                 role="group"
-                aria-label="Modo de vista previa de contenido"
+                aria-label={t('admin.csvImporter.preview_mode_aria', 'Content preview mode')}
                 className="flex items-center gap-1 p-1 bg-stone-100 rounded-lg w-fit"
               >
                 <button
@@ -815,7 +941,7 @@ export const AdminCsvImporter = ({
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  Renderizado
+                  {t('admin.csvImporter.preview_rendered', 'Rendered')}
                 </button>
                 <button
                   type="button"
@@ -827,7 +953,7 @@ export const AdminCsvImporter = ({
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  Markdown sin procesar
+                  {t('admin.csvImporter.preview_raw', 'Raw Markdown')}
                 </button>
               </div>
             </div>
@@ -840,8 +966,20 @@ export const AdminCsvImporter = ({
             >
               <Play className="w-3.5 h-3.5 text-[#00a88f]" />
               {isImporting
-                ? 'Importando batches...'
-                : `Importar ${prepared.validCount} notas en ${prepared.batchCount} batch${prepared.batchCount === 1 ? '' : 'es'}`}
+                ? t('admin.csvImporter.importing_batches', 'Importing batches...')
+                : t(
+                    prepared.batchCount === 1
+                      ? 'admin.csvImporter.import_button_one'
+                      : 'admin.csvImporter.import_button_other',
+                    {
+                      count: prepared.validCount,
+                      batches: prepared.batchCount,
+                      defaultValue:
+                        prepared.batchCount === 1
+                          ? 'Import {{count}} notes in {{batches}} batch'
+                          : 'Import {{count}} notes in {{batches}} batches',
+                    }
+                  )}
             </button>
           </div>
 
@@ -856,10 +994,18 @@ export const AdminCsvImporter = ({
             <div className="p-4 bg-stone-50 border border-stone-200 rounded-lg space-y-2">
               <div className="flex items-center justify-between text-xs font-semibold text-stone-800 tabular-nums">
                 <span>
-                  Progreso de lotes: {batchProgress.currentBatch} / {batchProgress.totalBatches}
+                  {t('admin.csvImporter.batch_progress', {
+                    current: batchProgress.currentBatch,
+                    total: batchProgress.totalBatches,
+                    defaultValue: 'Batch progress: {{current}} / {{total}}',
+                  })}
                 </span>
                 <span>
-                  Creadas: {batchProgress.createdCount} · Fallidas: {batchProgress.failedCount}
+                  {t('admin.csvImporter.batch_counts', {
+                    created: batchProgress.createdCount,
+                    failed: batchProgress.failedCount,
+                    defaultValue: 'Created: {{created}} · Failed: {{failed}}',
+                  })}
                 </span>
               </div>
               <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
@@ -882,7 +1028,10 @@ export const AdminCsvImporter = ({
               <div className="flex items-center gap-2.5 text-xs text-emerald-900">
                 <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                 <span>
-                  Manifiesto generado con <strong>{manifest.filter((m) => m.status === 'created').length}</strong> registros creados en Firestore.
+                  {t('admin.csvImporter.manifest_generated', {
+                    count: manifest.filter((m) => m.status === 'created').length,
+                    defaultValue: 'Manifest generated with {{count}} records saved in Firestore.',
+                  })}
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -891,14 +1040,14 @@ export const AdminCsvImporter = ({
                   onClick={() => handleDownloadManifest('csv')}
                   className="px-3 py-1.5 bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
-                  Descargar Manifiesto CSV
+                  {t('admin.csvImporter.download_manifest_csv', 'Download CSV Manifest')}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDownloadManifest('json')}
                   className="px-3 py-1.5 bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
-                  Descargar Manifiesto JSON
+                  {t('admin.csvImporter.download_manifest_json', 'Download JSON Manifest')}
                 </button>
               </div>
             </div>
@@ -909,14 +1058,30 @@ export const AdminCsvImporter = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold">
-                  <th className="py-2.5 px-3 whitespace-nowrap">#</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">Estado</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">ID origen</th>
-                  <th className="py-2.5 px-3">Contenido / Formato</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap text-right">Coordenadas</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">Grupo</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">Privacidad</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">updatedAt</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">
+                    {t('admin.csvImporter.col_row', '#')}
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">
+                    {t('admin.csvImporter.col_status', 'Status')}
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">
+                    {t('admin.csvImporter.col_source_id', 'Source ID')}
+                  </th>
+                  <th className="py-2.5 px-3">
+                    {t('admin.csvImporter.col_content_format', 'Content / Format')}
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap text-right">
+                    {t('admin.csvImporter.col_coordinates', 'Coordinates')}
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">
+                    {t('admin.csvImporter.col_group', 'Group')}
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">
+                    {t('admin.csvImporter.col_privacy', 'Privacy')}
+                  </th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">
+                    {t('admin.csvImporter.col_updated_at', 'updatedAt')}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
@@ -927,15 +1092,21 @@ export const AdminCsvImporter = ({
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       {row.status === 'valid' ? (
-                        <span className="text-emerald-700 font-semibold">Válida</span>
+                        <span className="text-emerald-700 font-semibold">
+                          {t('admin.csvImporter.status_valid', 'Valid')}
+                        </span>
                       ) : row.status === 'duplicate' ? (
-                        <span className="text-amber-700 font-semibold">Duplicada</span>
+                        <span className="text-amber-700 font-semibold">
+                          {t('admin.csvImporter.status_duplicate', 'Duplicate')}
+                        </span>
                       ) : (
-                        <span className="text-red-700 font-semibold">Error</span>
+                        <span className="text-red-700 font-semibold">
+                          {t('admin.csvImporter.status_error', 'Error')}
+                        </span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-stone-600 whitespace-nowrap">
-                      {row.sourceId || 'auto'}
+                      {row.sourceId || t('admin.csvImporter.id_auto', 'auto')}
                     </td>
                     <td className="py-2.5 px-3 max-w-md space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -949,7 +1120,12 @@ export const AdminCsvImporter = ({
                           {row.contentFormat}
                         </span>
                         <span className="font-mono tabular-nums text-stone-500">
-                          {row.visibleLength}/{MAX_NOTE_LENGTH} vis. · {row.storageLength} alm.
+                          {t('admin.csvImporter.counts_inline', {
+                            visible: row.visibleLength,
+                            max: MAX_NOTE_LENGTH,
+                            storage: row.storageLength,
+                            defaultValue: '{{visible}}/{{max}} vis. · {{storage}} st.',
+                          })}
                         </span>
                       </div>
 
@@ -990,11 +1166,19 @@ export const AdminCsvImporter = ({
                           {row.groupDisplay}
                         </span>
                       ) : (
-                        <span className="text-stone-400 italic">Sin grupo</span>
+                        <span className="text-stone-400 italic">
+                          {t('admin.csvImporter.ungrouped', 'Ungrouped')}
+                        </span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 text-stone-700 whitespace-nowrap">
-                      {row.payload?.privacy || '—'}
+                      {row.payload?.privacy === 'public'
+                        ? t('filters.privacy_public', 'Public')
+                        : row.payload?.privacy === 'unlisted'
+                          ? t('filters.privacy_unlisted', 'Unlisted')
+                          : row.payload?.privacy === 'private'
+                            ? t('filters.privacy_private', 'Private')
+                            : '—'}
                     </td>
                     <td className="py-2.5 px-3 font-mono tabular-nums text-stone-600 whitespace-nowrap">
                       {row.payload?.customUpdatedAt
@@ -1006,7 +1190,7 @@ export const AdminCsvImporter = ({
                 {filteredPreviewRows.length === 0 && (
                   <tr>
                     <td colSpan={8} className="py-8 text-center text-stone-500">
-                      No hay filas que coincidan con el filtro seleccionado.
+                      {t('admin.csvImporter.empty_filtered', 'No rows match the selected filter.')}
                     </td>
                   </tr>
                 )}
@@ -1014,7 +1198,11 @@ export const AdminCsvImporter = ({
             </table>
             {filteredPreviewRows.length > 100 && (
               <div className="px-3 py-2 bg-stone-50 border-t border-stone-200 text-[11px] text-stone-500">
-                Mostrando las primeras 100 de {filteredPreviewRows.length} filas (todas se validan e importan).
+                {t('admin.csvImporter.truncated_preview', {
+                  total: filteredPreviewRows.length,
+                  defaultValue:
+                    'Showing first 100 of {{total}} rows (all rows are validated and imported).',
+                })}
               </div>
             )}
           </div>

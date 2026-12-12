@@ -271,7 +271,8 @@ export const NavigationUI = ({
           type="button"
           onClick={onCancelNoteFlow}
           className="p-3 bg-white text-stone-900 rounded-full shadow-xl border border-stone-100 hover:bg-stone-50 transition-colors"
-          title="Cancel"
+          title={t('common.cancel', 'Cancel')}
+          aria-label={t('common.cancel', 'Cancel')}
         >
           <X className="w-6 h-6" />
         </button>
@@ -279,7 +280,7 @@ export const NavigationUI = ({
       <Suspense
         fallback={
           <div className="bg-white h-full sm:h-auto p-6 sm:rounded-t-3xl sm:shadow-2xl sm:border-t sm:border-stone-100 flex items-center justify-center text-xs text-stone-400">
-            Loading editor...
+            {t('nav.loading_editor', 'Loading editor...')}
           </div>
         }
       >
@@ -451,8 +452,8 @@ export const NavigationUI = ({
               type="button"
               onClick={onOpenAdmin}
               className="p-3 bg-stone-900 text-white rounded-2xl shadow-lg border border-stone-800 hover:bg-stone-800 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
-              aria-label="Admin Panel"
-              title="Admin Panel"
+              aria-label={t('nav.admin_panel', 'Admin Panel')}
+              title={t('nav.admin_panel', 'Admin Panel')}
             >
               <Settings className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -595,11 +596,20 @@ export const NavigationUI = ({
             <div className="bg-red-600 text-white p-4 rounded-2xl shadow-2xl pointer-events-auto flex items-center gap-3">
               <LocateOff className="w-6 h-6 shrink-0" />
               <div>
-                <p className="text-xs font-bold leading-tight">Location access denied</p>
-                <p className="text-[10px] opacity-90 mt-0.5">Please enable location permissions in your browser settings to use auto-positioning.</p>
+                <p className="text-xs font-bold leading-tight">
+                  {t('nav.location_denied_title', 'Location access denied')}
+                </p>
+                <p className="text-[10px] opacity-90 mt-0.5">
+                  {t(
+                    'nav.location_denied_desc',
+                    'Please enable location permissions in your browser settings to use auto-positioning.'
+                  )}
+                </p>
               </div>
-              <button 
+              <button
+                type="button"
                 onClick={() => setShowLocationDeniedPrompt(false)}
+                aria-label={t('common.close', 'Close')}
                 className="ml-auto p-1 hover:bg-white/10 rounded-lg transition-colors"
               >
                 <X className="w-4 h-4" />

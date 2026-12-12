@@ -7,6 +7,7 @@ import { AdminCsvImporter } from '../AdminCsvImporter';
 import { AdminNotesManager } from '../AdminNotesManager';
 import type { Note } from '../../types';
 import type { User } from 'firebase/auth';
+import i18n from '../../i18n';
 
 const mockBatchSet = vi.fn();
 const mockBatchUpdate = vi.fn();
@@ -36,9 +37,10 @@ vi.mock('../../firebase', () => ({
   logAnalyticsEvent: (...args: unknown[]) => mockLogAnalytics(...args),
 }));
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   vi.clearAllMocks();
+  await i18n.changeLanguage('en');
 });
 
 const verifiedUser = {
@@ -49,11 +51,11 @@ const verifiedUser = {
 } as unknown as User;
 
 describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () => {
-  it('renders Markdown safely in Renderizado mode, supports toggling to Raw Markdown, and writes contentFormat in batches', async () => {
+  it('renders Markdown safely in Rendered mode, supports toggling to Raw Markdown, and writes contentFormat in batches', async () => {
     render(<AdminCsvImporter user={verifiedUser} existingNotes={[]} notesLoading={false} />);
 
     // Open direct CSV paste editor
-    fireEvent.click(screen.getByRole('button', { name: 'Pegar texto CSV' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Paste CSV text' }));
 
     const csvText = [
       'id,content,contentFormat,lat,lng',
@@ -78,15 +80,15 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
     expect(screen.getByText('Texto *literal* #hashtag')).toBeInTheDocument();
 
     // Error row reports validation failure without blocking valid rows
-    expect(screen.getByText(/No se permite HTML sin procesar en contenido Markdown/i)).toBeInTheDocument();
+    expect(screen.getByText(/Raw HTML is not allowed in Markdown content/i)).toBeInTheDocument();
 
     // Toggle to Raw Markdown preview
-    fireEvent.click(screen.getByRole('button', { name: 'Markdown sin procesar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Raw Markdown' }));
     expect(screen.queryByRole('heading', { level: 2, name: 'Teatro Solís' })).not.toBeInTheDocument();
     expect(within(screen.getByRole('table')).getByText(/## Teatro Solís/)).toBeInTheDocument();
 
     // Execute batch import for the 2 valid rows
-    const importBtn = screen.getByRole('button', { name: /Importar 2 notas/i });
+    const importBtn = screen.getByRole('button', { name: /Import 2 notes/i });
     fireEvent.click(importBtn);
 
     await waitFor(() => {
@@ -102,6 +104,26 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
       contentFormat: 'plain',
       content: 'Texto *literal* #hashtag',
     });
+  });
+
+  it('supports Spanish UI localization cleanly without mixed English/Spanish labels', async () => {
+    await i18n.changeLanguage('es');
+
+    render(<AdminCsvImporter user={verifiedUser} existingNotes={[]} notesLoading={false} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pegar texto CSV' }));
+
+    const csvText = [
+      'id,content,contentFormat,lat,lng',
+      'md_row,"## Teatro Solís",markdown,-34.907851,-56.201122',
+      'bad_xss,"<script>alert(1)</script>",markdown,-34.905,-56.19',
+    ].join('\n');
+
+    fireEvent.change(screen.getByPlaceholderText(/contentFormat/i), { target: { value: csvText } });
+
+    expect(screen.getByText(/No se permite HTML sin procesar en contenido Markdown/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Markdown sin procesar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Importar 1 notas en 1 lote/i })).toBeInTheDocument();
   });
 
   it('supports batch-level GroupCombobox, per-row CSV group, and clearing existing note group via deleteField()', async () => {
@@ -121,7 +143,7 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
     ];
 
     render(<AdminCsvImporter user={verifiedUser} existingNotes={existingNotes} notesLoading={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Pegar texto CSV' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Paste CSV text' }));
 
     const csvText = [
       'id,content,lat,lng,group',
@@ -137,10 +159,10 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
     fireEvent.click(skipCheckbox);
 
     // Assign a batch default group via GroupCombobox
-    const batchGroupInput = screen.getByRole('combobox', { name: /group por defecto/i });
+    const batchGroupInput = screen.getByRole('combobox', { name: /Default group/i });
     fireEvent.change(batchGroupInput, { target: { value: 'Restaurants' } });
 
-    fireEvent.click(screen.getByRole('button', { name: /Importar 3 notas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/i }));
 
     await waitFor(() => {
       expect(mockBatchCommit).toHaveBeenCalledTimes(1);
@@ -212,11 +234,11 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
     render(<AdminNotesManager notes={notes} loading={false} error={null} />);
 
     // Filter to private only
-    fireEvent.change(screen.getByLabelText('Filtrar por privacidad'), {
+    fireEvent.change(screen.getByLabelText('Filter by privacy'), {
       target: { value: 'private' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Exportar CSV/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Export CSV/i }));
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(mockLogAnalytics).toHaveBeenCalledWith('admin_notes_csv_export', { exported_count: 1 });
@@ -295,11 +317,11 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
 
     render(<AdminNotesManager notes={notes} loading={false} error={null} />);
 
-    const groupSelect = screen.getByLabelText('Filtrar por grupo') as HTMLSelectElement;
+    const groupSelect = screen.getByLabelText('Filter by group') as HTMLSelectElement;
     // Case-insensitive deduplication merges Events + events into one option with count 2
     expect(screen.getByRole('option', { name: /Events \(2\)/ })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /Restaurants \(1\)/ })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /Sin grupo \(1\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Ungrouped \(1\)/ })).toBeInTheDocument();
 
     // Filter to Events -> both n1 and n2 appear
     fireEvent.change(groupSelect, { target: { value: 'events' } });
@@ -308,18 +330,18 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
     expect(screen.queryByText('Cafe special')).not.toBeInTheDocument();
     expect(screen.queryByText('Standalone bench note')).not.toBeInTheDocument();
 
-    // Combine with privacy filter -> only n1 remains and Exportar CSV exports 1 note
-    fireEvent.change(screen.getByLabelText('Filtrar por privacidad'), {
+    // Combine with privacy filter -> only n1 remains and Export CSV exports 1 note
+    fireEvent.change(screen.getByLabelText('Filter by privacy'), {
       target: { value: 'public' },
     });
     expect(screen.getByText('Festival opening')).toBeInTheDocument();
     expect(screen.queryByText('Evening meetup')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Exportar CSV/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Export CSV/i }));
     expect(mockLogAnalytics).toHaveBeenCalledWith('admin_notes_csv_export', { exported_count: 1 });
 
     // Reset privacy and select ungrouped notes only
-    fireEvent.change(screen.getByLabelText('Filtrar por privacidad'), {
+    fireEvent.change(screen.getByLabelText('Filter by privacy'), {
       target: { value: 'all' },
     });
     fireEvent.change(groupSelect, { target: { value: '__ungrouped__' } });

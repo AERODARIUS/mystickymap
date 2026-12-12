@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, AlertTriangle, Send, CheckCircle, Info } from 'lucide-react';
 import { User } from 'firebase/auth';
+import { useTranslation } from 'react-i18next';
 import { Note, NoteReport, Comment } from '../types';
 import { db, serverTimestamp, handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { collection, doc, setDoc, getDoc } from 'firebase/firestore';
@@ -14,6 +15,7 @@ interface ReportModalProps {
 }
 
 export const ReportModal = ({ note, comment, user, onClose }: ReportModalProps) => {
+  const { t } = useTranslation();
   const [reason, setReason] = useState<NoteReport['reason']>('spam');
   const [details, setDetails] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -136,10 +138,16 @@ export const ReportModal = ({ note, comment, user, onClose }: ReportModalProps) 
             <div className="p-2 bg-amber-100 rounded-xl">
               <AlertTriangle className="w-5 h-5 text-amber-600" />
             </div>
-            <h3 className="font-bold text-stone-900 tracking-tight">Report {comment ? 'Comment' : 'Note'}</h3>
+            <h3 className="font-bold text-stone-900 tracking-tight">
+              {comment
+                ? t('report.title_comment', 'Report Comment')
+                : t('report.title_note', 'Report Note')}
+            </h3>
           </div>
-          <button 
-            onClick={onClose} 
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('common.close', 'Close')}
             className="p-1.5 hover:bg-stone-200 rounded-full transition-colors"
           >
             <X className="w-5 h-5 text-stone-400" />
@@ -152,14 +160,23 @@ export const ReportModal = ({ note, comment, user, onClose }: ReportModalProps) 
               <CheckCircle className="w-10 h-10" />
             </div>
             <div>
-              <p className="text-xl font-black text-stone-900">Report Received</p>
-              <p className="text-stone-500 mt-2 text-sm max-w-[200px]">Thank you for keeping Spotheon safe. We will review this item shortly.</p>
+              <p className="text-xl font-black text-stone-900">
+                {t('report.received_title', 'Report Received')}
+              </p>
+              <p className="text-stone-500 mt-2 text-sm max-w-[200px]">
+                {t(
+                  'report.received_desc',
+                  'Thank you for helping keep the Spotheon community safe.'
+                )}
+              </p>
             </div>
           </div>
         ) : isCheckingExisting ? (
           <div className="p-12 flex flex-col items-center justify-center gap-4">
             <div className="w-8 h-8 border-4 border-amber-200 border-t-amber-600 rounded-full animate-spin" />
-            <p className="text-stone-400 text-sm font-medium">Checking status...</p>
+            <p className="text-stone-400 text-sm font-medium">
+              {t('report.checking_status', 'Checking status...')}
+            </p>
           </div>
         ) : hasAlreadyReported ? (
           <div className="p-10 flex flex-col items-center text-center gap-6">
@@ -167,44 +184,58 @@ export const ReportModal = ({ note, comment, user, onClose }: ReportModalProps) 
               <Info className="w-8 h-8" />
             </div>
             <div>
-              <p className="text-lg font-bold text-stone-900">Already Reported</p>
+              <p className="text-lg font-bold text-stone-900">
+                {t('report.already_reported_title', 'Already Reported')}
+              </p>
               <p className="text-stone-500 mt-2 text-sm leading-relaxed">
-                You have already submitted a report for this {comment ? 'comment' : 'note'}. 
-                Our moderators are currently reviewing it.
+                {comment
+                  ? t(
+                      'report.already_reported_desc_comment',
+                      'You have already submitted a report for this comment. Our moderation team will review it.'
+                    )
+                  : t(
+                      'report.already_reported_desc_note',
+                      'You have already submitted a report for this note. Our moderation team will review it.'
+                    )}
               </p>
             </div>
             <button
+              type="button"
               onClick={onClose}
               className="w-full py-4 bg-stone-900 text-white rounded-2xl font-bold hover:bg-stone-800 transition-all active:scale-95"
             >
-              Got it
+              {t('report.got_it', 'Got it')}
             </button>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-6 space-y-6">
             <div className="space-y-4">
               <div>
-                <label className="text-xs font-black text-stone-400 uppercase tracking-widest block mb-2 px-1">Reason for report</label>
+                <label className="text-xs font-black text-stone-400 uppercase tracking-widest block mb-2 px-1">
+                  {t('report.reason_label', 'Reason for reporting')}
+                </label>
                 <select 
                   value={reason}
                   onChange={(e) => setReason(e.target.value as NoteReport['reason'])}
                   className="w-full p-4 bg-stone-50 border border-stone-200 rounded-2xl outline-none focus:ring-4 focus:ring-amber-500/10 focus:border-amber-500 transition-all text-sm font-bold text-stone-700 appearance-none cursor-pointer"
                 >
-                  <option value="spam">Spam / Advertising</option>
-                  <option value="harassment">Harassment / Bullying</option>
-                  <option value="hate_speech">Hate Speech</option>
-                  <option value="nsfw">NSFW / Explicit Content</option>
-                  <option value="threat">Threats / Violence</option>
-                  <option value="other">Other</option>
+                  <option value="spam">{t('report.reasons.spam', 'Spam or unwanted content')}</option>
+                  <option value="harassment">{t('report.reasons.harassment', 'Harassment or bullying')}</option>
+                  <option value="hate_speech">{t('report.reasons.hate_speech', 'Hate speech or discrimination')}</option>
+                  <option value="nsfw">{t('report.reasons.nsfw', 'NSFW or explicit content')}</option>
+                  <option value="threat">{t('report.reasons.threat', 'Violence or safety threat')}</option>
+                  <option value="other">{t('report.reasons.other', 'Other issue')}</option>
                 </select>
               </div>
 
               <div>
-                <label className="text-xs font-black text-stone-400 uppercase tracking-widest block mb-2 px-1">Additional details</label>
+                <label className="text-xs font-black text-stone-400 uppercase tracking-widest block mb-2 px-1">
+                  {t('report.details_label', 'Additional details (optional)')}
+                </label>
                 <textarea 
                   value={details}
                   onChange={(e) => setDetails(e.target.value)}
-                  placeholder="Describe the issue..."
+                  placeholder={t('report.details_placeholder', 'Provide any context that might help moderators...')}
                   className="w-full p-4 bg-stone-50 border border-stone-200 rounded-2xl outline-none focus:ring-4 focus:ring-amber-500/10 focus:border-amber-500 transition-all text-sm font-medium text-stone-700 h-28 resize-none placeholder:text-stone-300"
                 />
               </div>
@@ -216,7 +247,7 @@ export const ReportModal = ({ note, comment, user, onClose }: ReportModalProps) 
                 onClick={onClose}
                 className="flex-1 px-4 py-4 bg-stone-100 text-stone-600 rounded-2xl font-bold hover:bg-stone-200 transition-all text-sm active:scale-95"
               >
-                Cancel
+                {t('report.cancel', 'Cancel')}
               </button>
               <button
                 type="submit"
@@ -228,7 +259,7 @@ export const ReportModal = ({ note, comment, user, onClose }: ReportModalProps) 
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    Submit Report
+                    {t('report.submit', 'Submit Report')}
                   </>
                 )}
               </button>

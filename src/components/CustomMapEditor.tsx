@@ -41,6 +41,7 @@ import {
 } from '../lib/customMaps';
 import { buildEmbedUrl } from '../lib/viewRouting';
 import { resolveMapId } from '../lib/mapConfig';
+import { resolveDefaultNoteLanguage } from '../lib/language';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { isNoteExpired, timestampToCalendarDate } from '../lib/expiration';
 import { normalizeGroupName } from '../lib/groups';
@@ -132,9 +133,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
   const [noteEmoji, setNoteEmoji] = useState('📝');
   const [noteContent, setNoteContent] = useState('');
   const [noteFormat, setNoteFormat] = useState<ContentFormat>('markdown');
-  const [noteLanguage, setNoteLanguage] = useState(
-    typeof navigator !== 'undefined' ? navigator.language : 'en-US'
-  );
+  const [noteLanguage, setNoteLanguage] = useState(() => resolveDefaultNoteLanguage());
   const [notePrivacy, setNotePrivacy] = useState<NotePrivacy>('public');
   const [noteHasExp, setNoteHasExp] = useState(false);
   const [noteExpDate, setNoteExpDate] = useState('');
@@ -330,7 +329,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
     setNoteEmoji('📍');
     setNoteContent('');
     setNoteFormat('markdown');
-    setNoteLanguage(typeof navigator !== 'undefined' ? navigator.language : 'en-US');
+    setNoteLanguage(resolveDefaultNoteLanguage());
     setNotePrivacy('public');
     setNoteHasExp(false);
     setNoteExpDate('');
@@ -346,7 +345,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
     setNoteEmoji(target.emoji || '📍');
     setNoteContent(target.content || '');
     setNoteFormat(target.contentFormat || 'plain');
-    setNoteLanguage(target.language || 'en-US');
+    setNoteLanguage(target.language || resolveDefaultNoteLanguage());
     setNotePrivacy(getEffectiveNotePrivacy(target));
     const hasExp = target.expiresAt !== null && target.expiresAt !== undefined;
     setNoteHasExp(hasExp);
@@ -602,7 +601,9 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-[10px] font-bold text-stone-500 mb-1">Lat</label>
+                <label className="block text-[10px] font-bold text-stone-500 mb-1">
+                  {t('customMaps.fields.coordinates_lat', 'Lat')}
+                </label>
                 <input
                   type="number"
                   step="0.0001"
@@ -614,7 +615,9 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-stone-500 mb-1">Lng</label>
+                <label className="block text-[10px] font-bold text-stone-500 mb-1">
+                  {t('customMaps.fields.coordinates_lng', 'Lng')}
+                </label>
                 <input
                   type="number"
                   step="0.0001"
@@ -695,7 +698,10 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
                   <button
                     key={hex}
                     type="button"
-                    aria-label={`Accent ${hex}`}
+                    aria-label={t('customMaps.appearance.accent_aria', {
+                      color: hex,
+                      defaultValue: `Accent ${hex}`,
+                    })}
                     onClick={() => setAccentColor(hex)}
                     className={`w-6 h-6 rounded-full border-2 transition-transform cursor-pointer ${
                       accentColor === hex ? 'border-stone-900 scale-110' : 'border-stone-200'
@@ -862,7 +868,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
                               <span className="px-1.5 py-0.5 rounded bg-white border border-stone-200 font-bold text-stone-600 uppercase">
-                                {effPrivacy}
+                                {t(`filters.privacy_${effPrivacy}`, effPrivacy)}
                               </span>
                               {!isNotePublishedToPublic(note) && (
                                 <span className="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 font-bold text-[#0d9488]">
@@ -938,7 +944,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
                   type="text"
                   value={quickWebsiteInput}
                   onChange={(e) => setQuickWebsiteInput(e.target.value)}
-                  placeholder="www.mybusiness.com"
+                  placeholder={t('customMaps.websites.placeholder', 'example.com or *.example.com')}
                   className="flex-1 px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs text-stone-900 outline-none focus:ring-2 focus:ring-[#0d9488]/30"
                 />
                 <button
@@ -1065,7 +1071,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
               className="px-4 py-2 rounded-xl bg-white text-stone-900 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <X className="w-4 h-4" />
-              {t('cluster.close', 'Close')}
+              {t('common.close', 'Close')}
             </button>
           </div>
           <div className="flex-1 rounded-3xl overflow-hidden border border-white/15 shadow-2xl">
@@ -1112,7 +1118,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
               <button
                 type="button"
                 onClick={() => setNoteModalState({ open: false, editingNote: null })}
-                aria-label={t('cluster.close', 'Close')}
+                aria-label={t('common.close', 'Close')}
                 className="p-2 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -1227,6 +1233,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
               <button
                 type="button"
                 onClick={() => setIsExistingPickerOpen(false)}
+                aria-label={t('common.close', 'Close')}
                 className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -1269,8 +1276,8 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
                             {getPlainTextExcerpt(note.content || '', note.contentFormat, 100) ||
                               t('cluster.empty_note', 'Untitled note')}
                           </p>
-                          <p className="text-[10px] text-stone-500 mt-0.5">
-                            {getEffectiveNotePrivacy(note).toUpperCase()}
+                          <p className="text-[10px] text-stone-500 mt-0.5 uppercase">
+                            {t(`filters.privacy_${getEffectiveNotePrivacy(note)}`, getEffectiveNotePrivacy(note))}
                             {normalizeGroupName(note.group) ? ` · ${normalizeGroupName(note.group)}` : ''}
                           </p>
                         </div>

@@ -126,7 +126,11 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         attributes: {
           role: 'textbox',
           'aria-multiline': 'true',
-          'aria-label': ariaLabel || (isNote ? 'Note editor' : 'Comment editor'),
+          'aria-label':
+            ariaLabel ||
+            (isNote
+              ? t('editor.note_editor_aria', 'Note editor')
+              : t('editor.comment_editor_aria', 'Comment editor')),
           class: `tiptap-editor-content outline-none text-sm text-stone-800 leading-relaxed break-words [overflow-wrap:anywhere] ${
             compact ? 'min-h-[56px] max-h-[140px]' : 'min-h-[112px] max-h-[200px]'
           } overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-3.5 py-2.5 ${editorClassName}`,
@@ -282,7 +286,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
 
       const normalized = normalizeLinkInput(trimmed);
       if (!normalized) {
-        setLinkError(t('editor.invalid_url', 'Enter a valid http(s) or mailto link.'));
+        setLinkError(t('editor.invalid_link', 'Enter a valid http(s) or mailto link.'));
         return;
       }
 
@@ -291,7 +295,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         const currentVisible = getDocVisibleLength(editor.state.doc);
         const remaining = maxVisibleLength - currentVisible;
         if (remaining <= 0) {
-          setLinkError(t('editor.char_limit_reached', 'Character limit reached.'));
+          setLinkError(t('comments.character_limit', 'Character limit reached'));
           return;
         }
         const label = truncateVisibleCharacters(trimmed, remaining);
@@ -362,7 +366,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
         <div
           ref={toolbarRef}
           role="toolbar"
-          aria-label={t('editor.toolbar', 'Formatting toolbar')}
+          aria-label={t('editor.toolbar_aria', 'Text formatting toolbar')}
           onKeyDown={handleToolbarKeyDown}
           className="flex flex-wrap items-center gap-0.5 sm:gap-1 px-2 py-1.5 bg-stone-100/80 border-b border-stone-200/80"
         >
@@ -371,7 +375,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             disabled={disabled || !editor}
             aria-label={t('editor.bold', 'Bold')}
             aria-pressed={editorState?.bold ?? false}
-            title={t('editor.bold', 'Bold (Ctrl+B)')}
+            title={t('editor.bold_title', 'Bold (Ctrl+B)')}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor?.chain().focus().toggleBold().run()}
             className={`${btnBase} ${editorState?.bold ? btnActive : btnInactive}`}
@@ -384,7 +388,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             disabled={disabled || !editor}
             aria-label={t('editor.italic', 'Italic')}
             aria-pressed={editorState?.italic ?? false}
-            title={t('editor.italic', 'Italic (Ctrl+I)')}
+            title={t('editor.italic_title', 'Italic (Ctrl+I)')}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor?.chain().focus().toggleItalic().run()}
             className={`${btnBase} ${editorState?.italic ? btnActive : btnInactive}`}
@@ -398,9 +402,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
               <button
                 type="button"
                 disabled={disabled || !editor}
-                aria-label={t('editor.heading2', 'Heading 2')}
+                aria-label={t('editor.h2', 'Heading 2')}
                 aria-pressed={editorState?.h2 ?? false}
-                title={t('editor.heading2', 'Heading 2')}
+                title={t('editor.h2', 'Heading 2')}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
                 className={`${btnBase} ${editorState?.h2 ? btnActive : btnInactive}`}
@@ -411,9 +415,9 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
               <button
                 type="button"
                 disabled={disabled || !editor}
-                aria-label={t('editor.heading3', 'Heading 3')}
+                aria-label={t('editor.h3', 'Heading 3')}
                 aria-pressed={editorState?.h3 ?? false}
-                title={t('editor.heading3', 'Heading 3')}
+                title={t('editor.h3', 'Heading 3')}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
                 className={`${btnBase} ${editorState?.h3 ? btnActive : btnInactive}`}
@@ -469,7 +473,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             disabled={disabled || !editor}
             aria-label={t('editor.link', 'Add or edit link')}
             aria-pressed={editorState?.link || isLinkBarOpen}
-            title={t('editor.link', 'Add or edit link')}
+            title={t('editor.link_title', 'Add or edit link (Ctrl+K)')}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => (isLinkBarOpen ? setIsLinkBarOpen(false) : openLinkBar())}
             className={`${btnBase} ${editorState?.link || isLinkBarOpen ? btnActive : btnInactive}`}
@@ -481,8 +485,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
             <button
               type="button"
               disabled={disabled || !editor}
-              aria-label={t('editor.unlink', 'Remove link')}
-              title={t('editor.unlink', 'Remove link')}
+              aria-label={t('editor.remove_link', 'Remove link')}
+              title={t('editor.remove_link', 'Remove link')}
               onMouseDown={(e) => e.preventDefault()}
               onClick={removeLink}
               className={`${btnBase} text-rose-600 hover:bg-rose-100`}
@@ -496,7 +500,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
               type="button"
               disabled={disabled || !editorState?.canUndo}
               aria-label={t('editor.undo', 'Undo')}
-              title={t('editor.undo', 'Undo (Ctrl+Z)')}
+              title={t('editor.undo_title', 'Undo (Ctrl+Z)')}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => editor?.chain().focus().undo().run()}
               className={`${btnBase} ${btnInactive}`}
@@ -508,7 +512,7 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
               type="button"
               disabled={disabled || !editorState?.canRedo}
               aria-label={t('editor.redo', 'Redo')}
-              title={t('editor.redo', 'Redo (Ctrl+Shift+Z)')}
+              title={t('editor.redo_title', 'Redo (Ctrl+Shift+Z)')}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => editor?.chain().focus().redo().run()}
               className={`${btnBase} ${btnInactive}`}
@@ -541,8 +545,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
                     editor?.commands.focus();
                   }
                 }}
-                placeholder="https://example.com"
-                aria-label={t('editor.link_url', 'Link URL')}
+                placeholder={t('editor.link_placeholder', 'https://example.com')}
+                aria-label={t('editor.link_input_aria', 'Link URL')}
                 className="flex-1 min-w-0 px-2.5 py-1 text-xs bg-stone-50 border border-stone-200 rounded-lg outline-none focus:ring-2 focus:ring-emerald-500 text-stone-800"
               />
               <button
@@ -561,8 +565,8 @@ export const RichTextEditor = forwardRef<RichTextEditorHandle, RichTextEditorPro
                   setLinkError(null);
                   editor?.commands.focus();
                 }}
-                aria-label={t('editor.cancel_link', 'Cancel')}
-                title={t('editor.cancel_link', 'Cancel')}
+                aria-label={t('editor.cancel_link', 'Cancel link')}
+                title={t('editor.cancel_link', 'Cancel link')}
                 className="p-1.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-lg transition-colors shrink-0"
               >
                 <X className="w-3.5 h-3.5" />

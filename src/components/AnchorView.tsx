@@ -23,8 +23,9 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Note, calculateDistance, SUPPORTED_LANGUAGES } from '../types';
+import { Note, calculateDistance } from '../types';
 import { User } from 'firebase/auth';
+import { resolveNoteLanguageDisplay } from '../lib/language';
 import { SpeechButton } from './SpeechButton';
 import { RichTextViewer } from './RichTextViewer';
 import { isNoteExpired } from '../lib/expiration';
@@ -297,7 +298,7 @@ export const AnchorView = ({
           const onlyKey = values[0];
           const entry = filterEntries.find((item) => item.key === onlyKey);
           groupLabel = `${t('groups.filter_button', 'Groups')}: ${t('groups.all_except_one', {
-            label: entry?.label || onlyKey,
+            name: entry?.label || onlyKey,
             defaultValue: `All except ${entry?.label || onlyKey}`,
           })}`;
         } else {
@@ -342,20 +343,24 @@ export const AnchorView = ({
     if (authorSel.mode === 'none') {
       chips.push({
         key: 'author-none',
-        label: `${t('filters.author_section', 'Author')}: ${t('filters.none_selected', 'None')}`,
+        label: `${t('filters.author_section', 'Author')}: ${t('filters.none_selected_label', 'None')}`,
         onClear: () =>
           updateCurrentFilters((prev) => withAuthorSelection(prev, { mode: 'all' })),
       });
     } else if (authorSel.mode === 'include' || authorSel.mode === 'exclude') {
       for (const authorKey of authorSel.values) {
         const found = facets.authors.find((a) => a.value === authorKey);
-        const prefix =
+        const authorDisplay = found?.label || authorKey;
+        const label =
           authorSel.mode === 'exclude'
-            ? `${t('filters.author_section', 'Author')} (${t('filters.excluded_prefix', 'Excluded')})`
-            : t('filters.author_section', 'Author');
+            ? `${t('filters.author_section', 'Author')}: ${t('filters.excluded_prefix', {
+                label: authorDisplay,
+                defaultValue: `Except: ${authorDisplay}`,
+              })}`
+            : `${t('filters.author_section', 'Author')}: ${authorDisplay}`;
         chips.push({
           key: `author-${authorSel.mode}-${authorKey}`,
-          label: `${prefix}: ${found?.label || authorKey}`,
+          label,
           onClear: () =>
             updateCurrentFilters((prev) => {
               const curr = getAuthorSelectionState(prev);
@@ -457,7 +462,7 @@ export const AnchorView = ({
     if (emojiSel.mode === 'none') {
       chips.push({
         key: 'emoji-none',
-        label: `${t('filters.emoji_section', 'Pin emoji')}: ${t('filters.none_selected', 'None')}`,
+        label: `${t('filters.emoji_section', 'Pin emoji')}: ${t('filters.none_selected_label', 'None')}`,
         onClear: () =>
           updateCurrentFilters((prev) => withEmojiSelection(prev, { mode: 'all' })),
       });
@@ -467,7 +472,10 @@ export const AnchorView = ({
           emoji === NO_EMOJI_FILTER_KEY ? t('filters.emoji_none', 'No emoji') : emoji;
         const label =
           emojiSel.mode === 'exclude'
-            ? `${t('filters.emoji_section', 'Pin emoji')} (${t('filters.excluded_prefix', 'Excluded')}): ${emojiValueLabel}`
+            ? `${t('filters.emoji_section', 'Pin emoji')}: ${t('filters.excluded_prefix', {
+                label: emojiValueLabel,
+                defaultValue: `Except: ${emojiValueLabel}`,
+              })}`
             : emoji === NO_EMOJI_FILTER_KEY
               ? emojiValueLabel
               : `${t('filters.emoji_section', 'Pin emoji')}: ${emojiValueLabel}`;
@@ -605,7 +613,7 @@ export const AnchorView = ({
               <div
                 className="flex items-center gap-1 p-1 bg-stone-100 rounded-2xl"
                 role="tablist"
-                aria-label="Notes view tabs"
+                aria-label={t('anchor.view_tabs_aria', 'Notes view tabs')}
               >
                 <button
                   type="button"
@@ -651,7 +659,7 @@ export const AnchorView = ({
                 <Globe className="w-4 h-4 text-[#0d9488] shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
                   <p className="font-bold text-[#081e2b]">
-                    {t('shareFilters.active_banner', 'Viewing shared filter link')}
+                    {t('shareFilters.shared_session_banner', 'Shared filters active')}
                   </p>
                   {sharedUrlBudgetExceeded && (
                     <p
@@ -751,9 +759,9 @@ export const AnchorView = ({
                     }
                   >
                     {showSearchLimitWarning
-                      ? t('filters.limit_search_reached', {
-                          max: MAX_SEARCH_TERM_CODE_POINTS,
-                          defaultValue: `Search terms are limited to ${MAX_SEARCH_TERM_CODE_POINTS} characters.`,
+                      ? t('filters.search_limit_reached', {
+                          limit: MAX_SEARCH_TERM_CODE_POINTS,
+                          defaultValue: `Search is limited to ${MAX_SEARCH_TERM_CODE_POINTS} characters.`,
                         })
                       : ''}
                   </span>
@@ -772,11 +780,7 @@ export const AnchorView = ({
                   {sharedGeoArea && (
                     <div className="flex items-center gap-2 normal-case tracking-normal text-[11px] font-semibold text-[#0d9488]">
                       <span data-testid="nearby-shared-area-indicator">
-                        {t('shareFilters.shared_area_badge', {
-                          lat: sharedGeoArea.lat.toFixed(3),
-                          lng: sharedGeoArea.lng.toFixed(3),
-                          defaultValue: `Area: ${sharedGeoArea.lat.toFixed(3)}, ${sharedGeoArea.lng.toFixed(3)}`,
-                        })}
+                        {`${t('shareFilters.scope_area_active_badge', 'Shared area')} (${sharedGeoArea.lat.toFixed(3)}, ${sharedGeoArea.lng.toFixed(3)})`}
                       </span>
                       {userLocation && (
                         <button
@@ -785,7 +789,7 @@ export const AnchorView = ({
                           data-testid="use-my-location-button"
                           className="underline hover:text-[#081e2b]"
                         >
-                          {t('shareFilters.use_my_location', 'Use my location')}
+                          {t('shareFilters.scope_area_clear', 'Use my location')}
                         </button>
                       )}
                     </div>
@@ -908,7 +912,7 @@ export const AnchorView = ({
             {activeChips.length > 0 && (
               <div
                 className="flex flex-wrap items-center gap-1.5 pt-1"
-                aria-label="Active filters"
+                aria-label={t('anchor.active_filters_aria', 'Active filters')}
                 data-testid="nearby-active-filters-strip"
               >
                 {activeChips.map((chip) => (
@@ -988,7 +992,7 @@ export const AnchorView = ({
                         </div>
                         {expired && (
                           <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-black uppercase tracking-wider shrink-0">
-                            {t('expiration.expired_badge', 'Vencida')}
+                            {t('expiration.expired_badge', 'Expired')}
                           </span>
                         )}
                       </div>
@@ -1006,7 +1010,7 @@ export const AnchorView = ({
                           ) : getEffectiveNotePrivacy(note) === 'unlisted' ? (
                             <div className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-50 text-amber-600 rounded text-[8px] font-bold">
                               <Link className="w-2.5 h-2.5" />
-                              UNLISTED
+                              {t('common.unlisted', 'UNLISTED')}
                             </div>
                           ) : (
                             <div className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-50 text-emerald-600 rounded text-[8px] font-bold">
@@ -1057,8 +1061,7 @@ export const AnchorView = ({
                           {note.language && (
                             <div className="flex items-center gap-1 px-1.5 py-0.5 bg-stone-100 rounded text-[9px] font-bold text-stone-500 uppercase tracking-wider">
                               <Languages className="w-2.5 h-2.5" />
-                              {SUPPORTED_LANGUAGES.find((l) => l.code === note.language)?.label ||
-                                note.language}
+                              {resolveNoteLanguageDisplay(note.language)}
                             </div>
                           )}
                           <div className="flex items-center gap-2 flex-wrap justify-start">
@@ -1109,7 +1112,7 @@ export const AnchorView = ({
                               <button
                                 onClick={() => onReportNote(note)}
                                 className="p-2.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-full transition-colors flex items-center justify-center"
-                                title="Report Note"
+                                title={t('anchor.report_note', 'Report Note')}
                               >
                                 <AlertTriangle className="w-4 h-4" />
                               </button>
@@ -1120,10 +1123,10 @@ export const AnchorView = ({
                                   <button
                                     onClick={() => setEditingNote(note)}
                                     className="px-3.5 py-2 bg-[#081e2b] hover:bg-[#0e2a38] text-white rounded-full transition-colors flex items-center gap-1.5 text-xs font-bold"
-                                    title={t('anchor.renew_note', 'Renovar')}
+                                    title={t('anchor.renew_note', 'Renew')}
                                   >
                                     <Pencil className="w-3.5 h-3.5 text-[#00a88f]" />
-                                    <span>{t('anchor.renew_note', 'Renovar')}</span>
+                                    <span>{t('anchor.renew_note', 'Renew')}</span>
                                   </button>
                                 ) : (
                                   <button

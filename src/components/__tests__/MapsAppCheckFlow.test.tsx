@@ -163,7 +163,9 @@ describe('Google Maps App Check attachment and fallback flow', () => {
     await waitFor(() => {
       expect(screen.getByTestId('map-auth-fallback')).toBeInTheDocument();
     });
-    expect(screen.getByText('Map App Check Verification Failed')).toBeInTheDocument();
+    expect(
+      screen.getByText('Firebase App Check blocked Maps API key verification')
+    ).toBeInTheDocument();
     expect(screen.getByText('InvalidAppCheckTokenMapError')).toBeInTheDocument();
 
     consoleErrorSpy.mockRestore();

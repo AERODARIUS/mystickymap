@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { doc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { Search, MapPin, Eye, EyeOff, Trash2, AlertCircle, Calendar, CheckCircle2, Download, Folder } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { db, logAnalyticsEvent } from '../firebase';
 import { ModerationState, Note, NotePrivacy } from '../types';
 import { getPlainTextExcerpt, markdownToPlainText } from '../lib/richText';
@@ -25,6 +26,7 @@ export const AdminNotesManager = ({
   error,
   onFocusNote,
 }: AdminNotesManagerProps) => {
+  const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [privacyFilter, setPrivacyFilter] = useState<'all' | NotePrivacy>('all');
   const [modFilter, setModFilter] = useState<'all' | ModerationState>('all');
@@ -122,7 +124,12 @@ export const AdminNotesManager = ({
         await batch.commit();
         updated += slice.length;
       }
-      setBackfillMessage(`Se inicializó expiresAt = null en ${updated} notas existentes.`);
+      setBackfillMessage(
+        t('admin.notes.backfill_success', {
+          count: updated,
+          defaultValue: `Initialized expiresAt = null on ${updated} existing notes.`,
+        })
+      );
       logAnalyticsEvent('admin_notes_expires_at_backfill', { updated_count: updated });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
@@ -186,10 +193,16 @@ export const AdminNotesManager = ({
             <Calendar className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
             <div>
               <p className="font-semibold">
-                Hay {legacyNotesMissingExpiresAt.length} notas existentes sin el campo <span className="font-mono">expiresAt</span>.
+                {t('admin.notes.backfill_banner_title', {
+                  count: legacyNotesMissingExpiresAt.length,
+                  defaultValue: `There are ${legacyNotesMissingExpiresAt.length} existing notes missing the expiresAt field.`,
+                })}
               </p>
               <p className="text-amber-800 mt-0.5">
-                Ejecutá la migración para asignarles <span className="font-mono">expiresAt: null</span> y hacerlas visibles en las consultas públicas filtradas por vencimiento.
+                {t(
+                  'admin.notes.backfill_banner_desc',
+                  'Run the migration to assign expiresAt: null and make them visible in public expiration-filtered queries.'
+                )}
               </p>
             </div>
           </div>
@@ -199,7 +212,9 @@ export const AdminNotesManager = ({
             onClick={handleBackfillExpiresAt}
             className="px-4 py-2 bg-[#081e2b] hover:bg-[#0e2a38] disabled:opacity-50 text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
           >
-            {isBackfilling ? 'Migrando...' : 'Inicializar expiresAt: null'}
+            {isBackfilling
+              ? t('admin.notes.backfill_migrating', 'Migrating...')
+              : t('admin.notes.backfill_button', 'Initialize expiresAt: null')}
           </button>
         </div>
       )}
@@ -218,55 +233,60 @@ export const AdminNotesManager = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por contenido, autor, grupo o ID..."
+            placeholder={t('admin.notes.search_placeholder', 'Search by content, author, group, or ID...')}
             className="w-full pl-9 pr-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#0d9488]"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <select
-            aria-label="Filtrar por privacidad"
+            aria-label={t('admin.notes.filter_privacy_aria', 'Filter by privacy')}
             value={privacyFilter}
             onChange={(e) => setPrivacyFilter(e.target.value as 'all' | NotePrivacy)}
             className="px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium text-stone-700"
           >
-            <option value="all">Privacidad: Todas</option>
-            <option value="public">public</option>
-            <option value="unlisted">unlisted</option>
-            <option value="private">private</option>
+            <option value="all">{t('admin.notes.filter_privacy_all', 'Privacy: All')}</option>
+            <option value="public">{t('filters.privacy_public', 'Public')}</option>
+            <option value="unlisted">{t('filters.privacy_unlisted', 'Unlisted')}</option>
+            <option value="private">{t('filters.privacy_private', 'Private')}</option>
           </select>
 
           <select
-            aria-label="Filtrar por estado de moderación"
+            aria-label={t('admin.notes.filter_mod_aria', 'Filter by moderation state')}
             value={modFilter}
             onChange={(e) => setModFilter(e.target.value as 'all' | ModerationState)}
             className="px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium text-stone-700"
           >
-            <option value="all">Estado: Todos</option>
-            <option value="visible">visible</option>
-            <option value="pending_review">pending_review</option>
-            <option value="removed">removed</option>
+            <option value="all">{t('admin.notes.filter_mod_all', 'Status: All')}</option>
+            <option value="visible">{t('filters.mod_visible', 'Visible')}</option>
+            <option value="pending_review">{t('filters.mod_pending_review', 'Pending review')}</option>
+            <option value="removed">{t('filters.mod_removed', 'Removed')}</option>
           </select>
 
           <select
-            aria-label="Filtrar por vencimiento"
+            aria-label={t('admin.notes.filter_expiration_aria', 'Filter by expiration')}
             value={expirationFilter}
             onChange={(e) => setExpirationFilter(e.target.value as 'all' | 'active' | 'expired')}
             className="px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium text-stone-700"
           >
-            <option value="all">Vencimiento: Todos</option>
-            <option value="active">Activas</option>
-            <option value="expired">Vencidas</option>
+            <option value="all">{t('admin.notes.filter_expiration_all', 'Expiration: All')}</option>
+            <option value="active">{t('admin.notes.filter_active', 'Active')}</option>
+            <option value="expired">{t('admin.notes.filter_expired', 'Expired')}</option>
           </select>
 
           <select
-            aria-label="Filtrar por grupo"
+            aria-label={t('admin.notes.filter_group_aria', 'Filter by group')}
             value={effectiveGroupFilter}
             onChange={(e) => setGroupFilter(e.target.value)}
             className="px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs font-medium text-stone-700 max-w-[200px]"
           >
-            <option value="all">Grupo: Todos</option>
-            <option value="__ungrouped__">Sin grupo ({ungroupedCount})</option>
+            <option value="all">{t('admin.notes.filter_group_all', 'Group: All')}</option>
+            <option value="__ungrouped__">
+              {t('admin.notes.filter_ungrouped', {
+                count: ungroupedCount,
+                defaultValue: `Ungrouped (${ungroupedCount})`,
+              })}
+            </option>
             {groupOptions.map((g) => (
               <option key={g.key} value={g.key}>
                 {g.label} ({g.count})
@@ -285,7 +305,7 @@ export const AdminNotesManager = ({
             className="px-3 py-2 bg-[#081e2b] hover:bg-[#0e2a38] disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5 text-[#00a88f]" />
-            Exportar CSV
+            {t('admin.notes.export_csv', 'Export CSV')}
           </button>
         </div>
       </div>
@@ -299,20 +319,20 @@ export const AdminNotesManager = ({
 
       {loading ? (
         <div className="bg-white border border-stone-200 rounded-xl p-10 text-center text-xs text-stone-500">
-          Cargando notas de Firestore...
+          {t('admin.notes.loading', 'Loading notes from Firestore...')}
         </div>
       ) : (
         <div className="bg-white border border-stone-200 rounded-xl overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold">
-                <th className="py-2.5 px-3 whitespace-nowrap">ID / Autor</th>
-                <th className="py-2.5 px-3">Contenido</th>
-                <th className="py-2.5 px-3 whitespace-nowrap text-right">Coordenadas</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Privacidad / Estado</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Vencimiento</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Creada</th>
-                <th className="py-2.5 px-3 whitespace-nowrap text-right">Acciones</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">{t('admin.notes.col_id_author', 'ID / Author')}</th>
+                <th className="py-2.5 px-3">{t('admin.notes.col_content', 'Content')}</th>
+                <th className="py-2.5 px-3 whitespace-nowrap text-right">{t('admin.notes.col_coordinates', 'Coordinates')}</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">{t('admin.notes.col_privacy_status', 'Privacy / Status')}</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">{t('admin.notes.col_expiration', 'Expiration')}</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">{t('admin.notes.col_created', 'Created')}</th>
+                <th className="py-2.5 px-3 whitespace-nowrap text-right">{t('admin.notes.col_actions', 'Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -325,7 +345,7 @@ export const AdminNotesManager = ({
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       <p className="font-semibold text-stone-900">
                         {note.emoji ? `${note.emoji} ` : ''}
-                        {note.authorName || 'Explorer'}
+                        {note.authorName || t('common.explorer', 'Explorer')}
                       </p>
                       <p className="font-mono text-[11px] text-stone-500">{note.id}</p>
                     </td>
@@ -333,7 +353,7 @@ export const AdminNotesManager = ({
                       <p className="text-stone-800 line-clamp-2 break-words">
                         {note.content
                           ? getPlainTextExcerpt(note.content, note.contentFormat, 160)
-                          : '(Nota de audio)'}
+                          : t('admin.notes.audio_note', '(Audio note)')}
                       </p>
                       {normalizeGroupName(note.group) && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-50 text-[#0d9488] border border-teal-100 text-[10px] font-semibold">
@@ -348,7 +368,7 @@ export const AdminNotesManager = ({
                         : '—'}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap text-stone-700">
-                      <span>{note.privacy}</span>
+                      <span>{t(`filters.privacy_${note.privacy}`, note.privacy)}</span>
                       <span aria-hidden="true" className="mx-1.5 text-stone-300">
                         ·
                       </span>
@@ -361,16 +381,18 @@ export const AdminNotesManager = ({
                             : 'text-emerald-700 font-semibold'
                         }
                       >
-                        {modState}
+                        {t(`filters.mod_${modState}`, modState)}
                       </span>
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       {expired ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-bold">
-                          Vencida
+                          {t('admin.notes.expired_status', 'Expired')}
                         </span>
                       ) : (
-                        <span className="text-stone-600 font-medium">Activa</span>
+                        <span className="text-stone-600 font-medium">
+                          {t('admin.notes.active_status', 'Active')}
+                        </span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 font-mono tabular-nums text-stone-600 whitespace-nowrap">
@@ -383,7 +405,7 @@ export const AdminNotesManager = ({
                             type="button"
                             onClick={() => onFocusNote(note)}
                             className="p-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-md transition-colors"
-                            title="Ver en mapa"
+                            title={t('admin.notes.view_on_map', 'View on map')}
                           >
                             <MapPin className="w-3.5 h-3.5" />
                           </button>
@@ -393,7 +415,11 @@ export const AdminNotesManager = ({
                           disabled={isBusy}
                           onClick={() => handleToggleModeration(note)}
                           className="p-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-md transition-colors disabled:opacity-50"
-                          title={modState === 'removed' ? 'Restaurar nota' : 'Ocultar nota (removed)'}
+                          title={
+                            modState === 'removed'
+                              ? t('admin.notes.restore_note', 'Restore note')
+                              : t('admin.notes.hide_note', 'Hide note (removed)')
+                          }
                         >
                           {modState === 'removed' ? (
                             <Eye className="w-3.5 h-3.5" />
@@ -409,14 +435,14 @@ export const AdminNotesManager = ({
                               onClick={() => handleDeleteNote(note)}
                               className="px-2 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-[11px] font-semibold"
                             >
-                              Confirmar
+                              {t('admin.notes.confirm_delete', 'Confirm')}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
                               className="px-2 py-1 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded text-[11px] font-semibold"
                             >
-                              Cancelar
+                              {t('admin.notes.cancel_delete', 'Cancel')}
                             </button>
                           </div>
                         ) : (
@@ -425,7 +451,7 @@ export const AdminNotesManager = ({
                             disabled={isBusy}
                             onClick={() => setConfirmDeleteId(note.id)}
                             className="p-1.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-md transition-colors disabled:opacity-50"
-                            title="Eliminar nota"
+                            title={t('admin.notes.delete_note', 'Delete note')}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -438,7 +464,7 @@ export const AdminNotesManager = ({
               {filteredNotes.length === 0 && (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-stone-500">
-                    No se encontraron notas con los filtros actuales.
+                    {t('admin.notes.empty', 'No notes found matching the current filters.')}
                   </td>
                 </tr>
               )}
@@ -446,7 +472,10 @@ export const AdminNotesManager = ({
           </table>
           {filteredNotes.length > 150 && (
             <div className="px-3 py-2 bg-stone-50 border-t border-stone-200 text-[11px] text-stone-500">
-              Mostrando 150 de {filteredNotes.length} notas. Usá el buscador para acotar resultados.
+              {t('admin.notes.truncated', {
+                total: filteredNotes.length,
+                defaultValue: `Showing 150 of ${filteredNotes.length} notes. Use search to narrow results.`,
+              })}
             </div>
           )}
         </div>

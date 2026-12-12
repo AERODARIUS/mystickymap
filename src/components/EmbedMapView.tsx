@@ -825,7 +825,7 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
             <button
               type="button"
               onClick={() => setIsListOpen(false)}
-              aria-label={t('cluster.close', 'Close')}
+              aria-label={t('common.close', 'Close')}
               className={`p-1 rounded-lg ${mutedTextClass}`}
             >
               <X className="w-4 h-4" />
@@ -897,7 +897,9 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
                 {selectedNote.emoji || '📍'}
               </span>
               <div className="min-w-0">
-                <p className="text-xs font-bold truncate">{selectedNote.authorName || 'Explorer'}</p>
+                <p className="text-xs font-bold truncate">
+                  {selectedNote.authorName || t('common.explorer', 'Explorer')}
+                </p>
                 {normalizeGroupName(selectedNote.group) && (
                   <p className={`text-[10px] truncate ${mutedTextClass}`}>
                     {normalizeGroupName(selectedNote.group)}
@@ -908,7 +910,7 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
             <button
               type="button"
               onClick={() => setSelectedNoteId(null)}
-              aria-label={t('cluster.close', 'Close')}
+              aria-label={t('common.close', 'Close')}
               className={`p-1 rounded-lg shrink-0 ${mutedTextClass}`}
             >
               <X className="w-4 h-4" />

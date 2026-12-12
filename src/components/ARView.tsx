@@ -141,7 +141,7 @@ export const ARView = ({
                           )}
                         </div>
                         <span className="text-[11px] font-bold tracking-tight truncate">
-                          {note.authorId === user?.uid ? t('qr.view.you') : (note.authorName || 'Explorer')}
+                          {note.authorId === user?.uid ? t('qr.view.you') : (note.authorName || t('common.explorer', 'Explorer'))}
                         </span>
                         <div className="flex items-center gap-1 opacity-60">
                           {note.privacy === 'private' && <Lock className="w-2.5 h-2.5" />}
@@ -202,7 +202,7 @@ export const ARView = ({
                             onReportNote(note);
                           }}
                           className="p-1.5 rounded-xl bg-white/20 text-white hover:bg-white/40 border border-white/10 transition-all hover:scale-110 active:scale-95"
-                          title="Report Note"
+                          title={t('anchor.report_note', 'Report Note')}
                         >
                           <AlertTriangle className="w-3.5 h-3.5" />
                         </button>

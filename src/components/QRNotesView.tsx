@@ -260,7 +260,7 @@ export const QRNotesView = ({
             <div className="flex items-center gap-2 min-w-0 opacity-95">
               <UserIcon className="w-4 h-4 shrink-0" />
               <span className="text-sm font-bold truncate">
-                {scannedNote.authorId === user?.uid ? t('qr.view.you') : (scannedNote.authorName || 'Explorer')}
+                {scannedNote.authorId === user?.uid ? t('qr.view.you') : (scannedNote.authorName || t('common.explorer', 'Explorer'))}
               </span>
               {scannedNote.privacy === 'private' && <EyeOff className="w-4 h-4 text-white/85 shrink-0" />}
               {scannedNote.privacy === 'unlisted' && <Link className="w-4 h-4 text-white/85 shrink-0" />}
@@ -269,7 +269,7 @@ export const QRNotesView = ({
             <button
               type="button"
               onClick={resumeScanning}
-              aria-label="Close"
+              aria-label={t('common.close', 'Close')}
               className="min-w-[44px] min-h-[44px] rounded-full bg-black/20 hover:bg-black/35 text-white flex items-center justify-center transition-colors shrink-0"
             >
               <X className="w-5 h-5" />
@@ -326,7 +326,7 @@ export const QRNotesView = ({
                     onReportNote(scannedNote);
                   }}
                   className="min-w-[44px] min-h-[44px] p-2 rounded-full bg-white/20 text-white hover:bg-white/30 transition-all flex items-center justify-center"
-                  title="Report Note"
+                  title={t('anchor.report_note', 'Report Note')}
                 >
                   <AlertTriangle className="w-4 h-4" />
                 </button>
@@ -336,10 +336,10 @@ export const QRNotesView = ({
             <div className="flex justify-between items-center gap-2 text-[10px] opacity-85 font-bold uppercase tracking-wider">
               <span>
                 {isNoteExpired(scannedNote)
-                  ? t('expiration.expired_badge', 'Vencida')
+                  ? t('expiration.expired_badge', 'Expired')
                   : scannedNote.createdAt?.toDate
                   ? new Date(scannedNote.createdAt.toDate()).toLocaleDateString()
-                  : 'Recent'}
+                  : t('common.recent', 'Recent')}
               </span>
               <span>{t('qr.view.captured_via')}</span>
             </div>
@@ -398,8 +398,10 @@ export const QRNotesView = ({
               <div className="absolute -top-3 left-1/2 -translate-x-1/2 w-6 h-6 bg-red-500 rounded-full shadow-inner border-2 border-red-600" />
               
               <div className="relative pt-2">
-                <button 
+                <button
+                  type="button"
                   onClick={resumeScanning}
+                  aria-label={t('common.close', 'Close')}
                   className="absolute -top-2 -right-2 p-1 bg-black/20 hover:bg-black/40 rounded-full transition-colors"
                 >
                   <X className="w-4 h-4" />
@@ -410,7 +412,7 @@ export const QRNotesView = ({
                     <div className="flex items-center gap-2 mb-2 opacity-80">
                       <UserIcon className="w-4 h-4" />
                       <span className="text-xs font-bold truncate max-w-[150px]">
-                        {scannedNote.authorId === user?.uid ? t('qr.view.you') : (scannedNote.authorName || 'Explorer')}
+                        {scannedNote.authorId === user?.uid ? t('qr.view.you') : (scannedNote.authorName || t('common.explorer', 'Explorer'))}
                       </span>
                       { scannedNote.privacy === 'private' && <EyeOff className="w-4 h-4 text-white/80" /> }
                       { scannedNote.privacy === 'unlisted' && <Link className="w-4 h-4 text-white/80" /> }
@@ -455,7 +457,7 @@ export const QRNotesView = ({
                           onReportNote(scannedNote);
                         }}
                         className="p-2 rounded-full bg-white/20 text-white hover:bg-white/30 transition-all hover:scale-110"
-                        title="Report Note"
+                        title={t('anchor.report_note', 'Report Note')}
                       >
                         <AlertTriangle className="w-4 h-4" />
                       </button>
@@ -466,10 +468,10 @@ export const QRNotesView = ({
                 <div className="pt-4 border-t border-white/20 flex justify-between items-center gap-2 text-[10px] opacity-80 font-bold uppercase tracking-wider">
                   <span>
                     {isNoteExpired(scannedNote)
-                      ? t('expiration.expired_badge', 'Vencida')
+                      ? t('expiration.expired_badge', 'Expired')
                       : scannedNote.createdAt?.toDate
                       ? new Date(scannedNote.createdAt.toDate()).toLocaleDateString()
-                      : 'Recent'}
+                      : t('common.recent', 'Recent')}
                   </span>
                   <span>{t('qr.view.captured_via')}</span>
                 </div>

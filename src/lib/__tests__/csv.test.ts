@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Editor } from '@tiptap/core';
+import i18n from '../../i18n';
 import {
   autoMapHeaders,
   buildCsvTemplate,
@@ -32,6 +33,10 @@ const baseDefaults: ImportDefaults = {
   skipDuplicates: true,
   batchSize: 20,
 };
+
+afterEach(async () => {
+  await i18n.changeLanguage('en');
+});
 
 describe('CSV Importer rich-text parsing, validation, and payload generation', () => {
   it('keeps legacy CSV files without contentFormat working as plain text without inferring Markdown', () => {
@@ -131,8 +136,8 @@ describe('CSV Importer rich-text parsing, validation, and payload generation', (
 
     expect(result.validCount).toBe(0);
     expect(result.errorCount).toBe(2);
-    expect(result.rows[0].errors[0]).toContain('contentFormat inválido "html"');
-    expect(result.rows[1].errors[0]).toContain('contentFormat inválido "md"');
+    expect(result.rows[0].errors[0]).toContain('Invalid contentFormat "html"');
+    expect(result.rows[1].errors[0]).toContain('Invalid contentFormat "md"');
   });
 
   it('handles multiline Markdown, embedded commas, escaped quotes (""), CRLF, Unicode, and emojis', () => {
@@ -193,7 +198,7 @@ describe('CSV Importer rich-text parsing, validation, and payload generation', (
     expect(result.rows[0].payload?.content).toContain('\\n literal');
 
     expect(result.rows[1].status).toBe('error');
-    expect(result.rows[1].errors[0]).toContain('vacío');
+    expect(result.rows[1].errors[0]).toContain('empty');
   });
 
   it('validates visible length (<= 1000) and serialized length independently using Tiptap/ProseMirror', () => {
@@ -230,7 +235,7 @@ describe('CSV Importer rich-text parsing, validation, and payload generation', (
 
     // overVisibleMarkdown MUST fail even when maxContentLength is 2000 or 4000
     expect(res2000.rows[1].status).toBe('error');
-    expect(res2000.rows[1].errors.some((e) => e.includes('texto visible'))).toBe(true);
+    expect(res2000.rows[1].errors.some((e) => e.includes('Visible text'))).toBe(true);
 
     // With maxContentLength = 1000: linkHeavyMarkdown fails serialized limit
     const res1000 = validateAndPrepareNotes(
@@ -242,7 +247,7 @@ describe('CSV Importer rich-text parsing, validation, and payload generation', (
       'admin-uid'
     );
     expect(res1000.rows[0].status).toBe('error');
-    expect(res1000.rows[0].errors.some((e) => e.includes('serializado'))).toBe(true);
+    expect(res1000.rows[0].errors.some((e) => e.includes('Serialized content'))).toBe(true);
 
     // Exceeding MAX_NOTE_STORAGE_LENGTH (4000) must fail regardless of defaults
     const hugeUrl = `https://example.com/${'x'.repeat(4000)}`;
@@ -292,7 +297,7 @@ describe('CSV Importer rich-text parsing, validation, and payload generation', (
     // Unsupported formatting row warns clearly
     expect(result.rows[5].status).toBe('valid');
     expect(result.rows[5].warnings.length).toBeGreaterThan(0);
-    expect(result.rows[5].warnings[0]).toContain('no soportado');
+    expect(result.rows[5].warnings[0]).toContain('not supported');
 
     // Valid row remains unaffected
     expect(result.rows[6].status).toBe('valid');
@@ -391,7 +396,7 @@ describe('CSV Importer rich-text parsing, validation, and payload generation', (
     expect(res.rows[2].status).toBe('duplicate');
     expect(res.rows[3].status).toBe('valid');
     expect(res.rows[3].payload?.contentFormat).toBe('markdown');
-    expect(res.rows[3].warnings.some((w) => w.includes('distinto formato'))).toBe(true);
+    expect(res.rows[3].warnings.some((w) => w.includes('different formatting'))).toBe(true);
   });
 
   it('produces valid Firestore payloads and round-trips buildCsvTemplate() cleanly', () => {
@@ -585,5 +590,29 @@ describe('CSV Importer rich-text parsing, validation, and payload generation', (
     expect(parsedExport.headers[13]).toBe('group');
     expect(parsedExport.rows[0][13]).toBe('Events');
     expect(parsedExport.rows[1][13]).toBe('');
+  });
+
+  it('localizes CSV and Markdown validation errors cleanly when active language switches to Spanish', async () => {
+    await i18n.changeLanguage('es');
+
+    const csv = [
+      'id,content,contentFormat,lat,lng',
+      'bad_fmt,"<b>Hola</b>",html,-34.9,-56.2',
+      'ws_empty,"   ",markdown,-34.91,-56.21',
+    ].join('\n');
+
+    const parsed = parseCsv(csv);
+    const result = validateAndPrepareNotes(
+      parsed.rows,
+      parsed.headers,
+      autoMapHeaders(parsed.headers),
+      baseDefaults,
+      [],
+      'admin-uid'
+    );
+
+    expect(result.errorCount).toBe(2);
+    expect(result.rows[0].errors[0]).toContain('contentFormat inválido "html"');
+    expect(result.rows[1].errors[0]).toContain('vacío');
   });
 });

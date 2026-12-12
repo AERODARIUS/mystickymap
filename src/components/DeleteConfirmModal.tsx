@@ -35,7 +35,9 @@ export const DeleteConfirmModal = ({
           >
             <div className="relative p-8 text-center">
               <button
+                type="button"
                 onClick={onClose}
+                aria-label={t('common.close', 'Close')}
                 className="absolute top-4 right-4 p-2 text-stone-400 hover:text-stone-600 transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -70,11 +72,12 @@ export const DeleteConfirmModal = ({
                 </button>
                 
                 <button
+                  type="button"
                   onClick={onClose}
                   disabled={isLoading}
                   className="w-full py-4 bg-stone-100 hover:bg-stone-200 disabled:opacity-50 text-stone-600 font-bold rounded-2xl transition-all"
                 >
-                  Cancel
+                  {t('common.cancel', 'Cancel')}
                 </button>
               </div>
             </div>

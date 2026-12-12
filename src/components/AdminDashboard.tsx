@@ -10,6 +10,7 @@ import {
   deleteDoc,
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
+import { useTranslation } from 'react-i18next';
 import { db, logAnalyticsEvent } from '../firebase';
 import { NoteReport, Note, ModerationState, Comment } from '../types';
 import {
@@ -40,6 +41,7 @@ interface AdminDashboardProps {
 type AdminSection = 'moderation' | 'notes' | 'custom_maps' | 'import_csv';
 
 export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardProps) => {
+  const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<AdminSection>('moderation');
 
   // Reports state
@@ -71,13 +73,16 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
         setReportsError(
           error instanceof Error
             ? error.message
-            : 'No se pudieron leer los reportes. Verificá que tu UID esté en la colección admins.'
+            : t(
+                'admin.reports.load_error',
+                'Could not read reports. Verify that your UID is in the admins collection.'
+              )
         );
         setReportsLoading(false);
       }
     );
     return unsubscribe;
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     const q = query(collection(db, 'notes'), orderBy('createdAt', 'desc'));
@@ -97,13 +102,16 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
         setNotesError(
           error instanceof Error
             ? error.message
-            : 'No se pudieron listar todas las notas. Verificá permisos de administrador en /admins/{uid}.'
+            : t(
+                'admin.notes.load_error',
+                'Could not list all notes. Verify administrator permissions in /admins/{uid}.'
+              )
         );
         setNotesLoading(false);
       }
     );
     return unsubscribe;
-  }, []);
+  }, [t]);
 
   const handleAction = async (report: NoteReport, action: 'dismiss' | 'remove') => {
     try {
@@ -142,10 +150,10 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
           </div>
           <div className="min-w-0">
             <h2 className="text-base font-bold text-stone-900 leading-tight whitespace-nowrap">
-              Spotheon Admin Panel
+              {t('admin.title', 'Spotheon Admin Panel')}
             </h2>
             <p className="text-xs text-stone-500 truncate">
-              {user?.displayName || 'Admin'}
+              {user?.displayName || t('admin.admin_fallback', 'Admin')}
               {user?.email ? ` · ${user.email}` : ''}
             </p>
           </div>
@@ -156,7 +164,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
           onClick={onClose}
           className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
         >
-          Cerrar panel
+          {t('admin.close_panel', 'Close panel')}
         </button>
       </header>
 
@@ -175,7 +183,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
           >
             <span className="flex items-center gap-2.5">
               <Flag className="w-4 h-4" />
-              Moderación
+              {t('admin.tabs.moderation', 'Moderation')}
             </span>
             <span className="font-mono tabular-nums text-[11px] opacity-80">
               {pendingReportsCount}
@@ -193,7 +201,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
           >
             <span className="flex items-center gap-2.5">
               <Notebook className="w-4 h-4" />
-              Notas
+              {t('admin.tabs.notes', 'Notes')}
             </span>
             <span className="font-mono tabular-nums text-[11px] opacity-80">
               {adminNotes.length}
@@ -211,7 +219,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
           >
             <span className="flex items-center gap-2.5">
               <Layers className="w-4 h-4" />
-              Mapas personalizados
+              {t('admin.tabs.custom_maps', 'Custom maps')}
             </span>
           </button>
 
@@ -226,7 +234,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
           >
             <span className="flex items-center gap-2.5">
               <FileSpreadsheet className="w-4 h-4" />
-              Importar CSV
+              {t('admin.tabs.import_csv', 'Import CSV')}
             </span>
           </button>
         </aside>
@@ -249,11 +257,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
                             : 'text-stone-600 hover:text-stone-900'
                         }`}
                       >
-                        {f === 'pending'
-                          ? 'Pendientes'
-                          : f === 'resolved'
-                          ? 'Resueltos'
-                          : 'Descartados'}{' '}
+                        {t(`admin.reports.status_${f}`, f)}{' '}
                         <span className="font-mono tabular-nums">
                           ({reports.filter((r) => r.status === f).length})
                         </span>
@@ -271,15 +275,20 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
 
                 {reportsLoading ? (
                   <div className="bg-white border border-stone-200 rounded-xl p-12 text-center text-xs text-stone-500">
-                    Cargando reportes...
+                    {t('admin.reports.loading', 'Loading reports...')}
                   </div>
                 ) : filteredReports.length === 0 ? (
                   <div className="bg-white border border-stone-200 rounded-xl p-16 flex flex-col items-center text-center gap-3">
                     <CheckCircle className="w-10 h-10 text-stone-300" />
                     <div>
-                      <p className="text-base font-bold text-stone-900">Sin reportes pendientes</p>
+                      <p className="text-base font-bold text-stone-900">
+                        {t('admin.reports.empty_title', 'No pending reports')}
+                      </p>
                       <p className="text-xs text-stone-500 mt-1">
-                        No hay elementos en estado {filter} en este momento.
+                        {t('admin.reports.empty_desc', {
+                          status: t(`admin.reports.status_${filter}`, filter),
+                          defaultValue: `There are no items in "${filter}" status right now.`,
+                        })}
                       </p>
                     </div>
                   </div>
@@ -327,6 +336,7 @@ const ReportCard = ({
   report: NoteReport;
   onAction: (r: NoteReport, a: 'dismiss' | 'remove') => void;
 }) => {
+  const { t } = useTranslation();
   const [note, setNote] = useState<Note | null>(null);
   const [comment, setComment] = useState<Comment | null>(null);
   const [loading, setLoading] = useState(true);
@@ -370,7 +380,7 @@ const ReportCard = ({
                 : 'text-amber-700'
             }`}
           >
-            {report.reason.replace('_', ' ')}
+            {t(`report.reasons.${report.reason}`, report.reason.replace('_', ' '))}
           </span>
           <span aria-hidden="true">·</span>
           <span className="flex items-center gap-1 font-mono tabular-nums">
@@ -380,9 +390,11 @@ const ReportCard = ({
         </div>
 
         <div>
-          <h4 className="text-xs font-semibold text-stone-700 mb-1.5">Detalles del reporte</h4>
+          <h4 className="text-xs font-semibold text-stone-700 mb-1.5">
+            {t('admin.reports.details_heading', 'Report details')}
+          </h4>
           <p className="text-xs text-stone-700 bg-stone-50 border border-stone-200 p-3 rounded-lg leading-relaxed">
-            {report.details || 'Sin comentarios adicionales.'}
+            {report.details || t('admin.reports.no_details', 'No additional comments.')}
           </p>
         </div>
 
@@ -394,7 +406,7 @@ const ReportCard = ({
               className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              Retirar contenido
+              {t('admin.reports.remove_content', 'Remove content')}
             </button>
             <button
               type="button"
@@ -402,7 +414,7 @@ const ReportCard = ({
               className="px-4 py-2 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <CheckCircle className="w-3.5 h-3.5" />
-              Descartar
+              {t('admin.reports.dismiss', 'Dismiss')}
             </button>
           </div>
         )}
@@ -411,14 +423,21 @@ const ReportCard = ({
       {/* Right: Content Preview */}
       <div className="w-full md:w-96 bg-stone-50 p-5 border-t md:border-t-0 md:border-l border-stone-200 flex flex-col">
         <h4 className="text-xs font-semibold text-stone-600 mb-3">
-          Vista previa ({report.commentId ? 'Comentario' : 'Nota'})
+          {t('admin.reports.preview_heading', {
+            type: report.commentId
+              ? t('admin.reports.content_comment', 'Comment')
+              : t('admin.reports.content_note', 'Note'),
+            defaultValue: `Preview (${report.commentId ? 'Comment' : 'Note'})`,
+          })}
         </h4>
         {loading ? (
-          <div className="text-xs text-stone-400">Cargando contenido...</div>
+          <div className="text-xs text-stone-400">
+            {t('admin.reports.loading_content', 'Loading content...')}
+          </div>
         ) : !note && !comment ? (
           <div className="flex flex-col items-center justify-center flex-1 text-stone-400 text-xs py-6 gap-1.5">
             <AlertCircle className="w-5 h-5" />
-            Contenido no disponible o eliminado.
+            {t('admin.reports.unavailable', 'Content unavailable or deleted.')}
           </div>
         ) : (
           <div className="space-y-3">
@@ -441,7 +460,7 @@ const ReportCard = ({
                   <MapPin className="w-3 h-3" />
                   {note
                     ? `${note.location.lat.toFixed(4)}, ${note.location.lng.toFixed(4)}`
-                    : 'Ubicación desconocida'}
+                    : t('admin.reports.unknown_location', 'Unknown location')}
                 </div>
               </div>
             </div>
@@ -455,7 +474,10 @@ const ReportCard = ({
             </div>
             {comment && (
               <p className="text-[11px] text-stone-500">
-                Respuesta a nota de {note?.authorName}
+                {t('admin.reports.reply_to', {
+                  author: note?.authorName || t('common.explorer', 'Explorer'),
+                  defaultValue: `Reply to note by ${note?.authorName || 'Explorer'}`,
+                })}
               </p>
             )}
           </div>

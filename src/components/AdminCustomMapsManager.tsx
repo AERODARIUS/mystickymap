@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { db, logAnalyticsEvent } from '../firebase';
 import {
   CustomMap,
@@ -36,6 +37,7 @@ interface AdminCustomMapsManagerProps {
 }
 
 export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ user }) => {
+  const { t } = useTranslation();
   const { settings } = useCustomMapConfig(null);
   const [maps, setMaps] = useState<CustomMap[]>([]);
   const [usageByUid, setUsageByUid] = useState<Record<string, UserCustomMapUsage>>({});
@@ -131,7 +133,7 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
     try {
       await adminUpdateGlobalCustomMapSettings(user.uid, effectiveDraft);
       setDraftOverride(null);
-      setSaveMessage('Configuración global guardada.');
+      setSaveMessage(t('admin.customMaps.global_saved', 'Global settings saved.'));
       logAnalyticsEvent('admin_custom_maps_settings_update', {
         enabled: effectiveDraft.enabled,
       });
@@ -150,7 +152,7 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
       await adminToggleCustomMapDisabled(
         map.id,
         nextDisabled,
-        nextDisabled ? 'Disabled by administrator' : undefined
+        nextDisabled ? t('admin.customMaps.disable_reason', 'Disabled by administrator') : undefined
       );
       logAnalyticsEvent('admin_custom_map_toggle_disable', {
         map_id: map.id,
@@ -206,7 +208,7 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
       }
       await adminUpdateUserLimitsOverride(overrideTargetUid, nextOverride);
       setOverrideTargetUid(null);
-      setSaveMessage('Límites del usuario actualizados.');
+      setSaveMessage(t('admin.customMaps.override_saved', 'User limits updated.'));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -226,10 +228,13 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-stone-900">
-              Configuración global y cuotas de Mapas Personalizados
+              {t('admin.customMaps.title', 'Global Custom Maps settings & quotas')}
             </h3>
             <p className="text-xs text-stone-500 mt-0.5">
-              Controla el acceso global y los límites operativos por usuario para mantener costos previsibles.
+              {t(
+                'admin.customMaps.subtitle',
+                'Control global access and per-user operational limits to keep costs predictable.'
+              )}
             </p>
           </div>
 
@@ -242,14 +247,14 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
               }
               className="w-4 h-4 accent-[#0d9488] rounded cursor-pointer"
             />
-            <span>Habilitar mapas personalizados</span>
+            <span>{t('admin.customMaps.enable_toggle', 'Enable custom maps')}</span>
           </label>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-              Máx. mapas / usuario
+              {t('admin.customMaps.max_maps_per_user', 'Max maps / user')}
             </label>
             <input
               type="number"
@@ -268,7 +273,7 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
 
           <div>
             <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-              Máx. notas / mapa
+              {t('admin.customMaps.max_notes_per_map', 'Max notes / map')}
             </label>
             <input
               type="number"
@@ -287,7 +292,7 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
 
           <div>
             <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-              Máx. sitios web / mapa
+              {t('admin.customMaps.max_websites_per_map', 'Max websites / map')}
             </label>
             <input
               type="number"
@@ -309,7 +314,7 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
 
           <div>
             <label className="block text-[11px] font-semibold text-stone-600 mb-1">
-              Cargas embed / mes / usuario
+              {t('admin.customMaps.monthly_loads_per_user', 'Embed loads / month / user')}
             </label>
             <input
               type="number"
@@ -343,7 +348,9 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
             className="px-4 py-2 rounded-lg bg-[#081e2b] hover:bg-[#0e2a38] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Save className="w-3.5 h-3.5 text-[#00a88f]" />
-            {isSavingGlobal ? 'Guardando...' : 'Guardar configuración'}
+            {isSavingGlobal
+              ? t('admin.customMaps.saving', 'Saving...')
+              : t('admin.customMaps.save_settings', 'Save settings')}
           </button>
         </div>
       </form>
@@ -363,30 +370,39 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por mapa, autor, UID o dominio..."
+            placeholder={t('admin.customMaps.search_placeholder', 'Search by map, owner, UID, or domain...')}
             className="w-full pl-9 pr-3 py-2 bg-stone-50 border border-stone-200 rounded-lg text-xs text-stone-800 outline-none focus:ring-2 focus:ring-[#0d9488]"
           />
         </div>
         <span className="text-xs font-mono tabular-nums text-stone-500">
-          {filteredMaps.length} / {maps.length} mapas
+          {t('admin.customMaps.maps_count', {
+            shown: filteredMaps.length,
+            total: maps.length,
+            defaultValue: `${filteredMaps.length} / ${maps.length} maps`,
+          })}
         </span>
       </div>
 
       {loading ? (
         <div className="bg-white border border-stone-200 rounded-xl p-10 text-center text-xs text-stone-500">
-          Cargando mapas personalizados...
+          {t('admin.customMaps.loading', 'Loading custom maps...')}
         </div>
       ) : (
         <div className="bg-white border border-stone-200 rounded-xl overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold">
-                <th className="py-2.5 px-3">Mapa</th>
-                <th className="py-2.5 px-3">Propietario</th>
-                <th className="py-2.5 px-3">Estado</th>
-                <th className="py-2.5 px-3">Sitios autorizados</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Cargas ({currentMonth})</th>
-                <th className="py-2.5 px-3 text-right">Acciones</th>
+                <th className="py-2.5 px-3">{t('admin.customMaps.col_map', 'Map')}</th>
+                <th className="py-2.5 px-3">{t('admin.customMaps.col_owner', 'Owner')}</th>
+                <th className="py-2.5 px-3">{t('admin.customMaps.col_status', 'Status')}</th>
+                <th className="py-2.5 px-3">{t('admin.customMaps.col_websites', 'Authorized websites')}</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">
+                  {t('admin.customMaps.col_loads', {
+                    month: currentMonth,
+                    defaultValue: `Loads (${currentMonth})`,
+                  })}
+                </th>
+                <th className="py-2.5 px-3 text-right">{t('admin.customMaps.col_actions', 'Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
@@ -400,31 +416,41 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
                     <td className="py-2.5 px-3">
                       <p className="font-semibold text-stone-900">{m.name}</p>
                       <p className="font-mono text-[11px] text-stone-500">
-                        {m.id} · {m.noteCount ?? 0} notas
+                        {m.id} ·{' '}
+                        {t('admin.customMaps.notes_count', {
+                          count: m.noteCount ?? 0,
+                          defaultValue: `${m.noteCount ?? 0} notes`,
+                        })}
                       </p>
                     </td>
                     <td className="py-2.5 px-3">
-                      <p className="font-medium text-stone-800">{m.ownerName || 'Explorer'}</p>
+                      <p className="font-medium text-stone-800">
+                        {m.ownerName || t('common.explorer', 'Explorer')}
+                      </p>
                       <p className="font-mono text-[11px] text-stone-500">{m.ownerId}</p>
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       {m.adminDisabled ? (
                         <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[11px] font-bold">
-                          Deshabilitado (Admin)
+                          {t('admin.customMaps.status_disabled', 'Disabled (Admin)')}
                         </span>
                       ) : m.status === 'published' ? (
                         <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-                          {m.externalAccessPaused ? 'Publicado (Pausado)' : 'Publicado'}
+                          {m.externalAccessPaused
+                            ? t('admin.customMaps.status_published_paused', 'Published (Paused)')
+                            : t('admin.customMaps.status_published', 'Published')}
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[11px] font-bold">
-                          Borrador
+                          {t('admin.customMaps.status_draft', 'Draft')}
                         </span>
                       )}
                     </td>
                     <td className="py-2.5 px-3 max-w-xs">
                       {(m.authorizedWebsites || []).length === 0 ? (
-                        <span className="text-stone-400">Ninguno</span>
+                        <span className="text-stone-400">
+                          {t('admin.customMaps.none_websites', 'None')}
+                        </span>
                       ) : (
                         <div className="flex flex-wrap gap-1">
                           {m.authorizedWebsites.map((site) => (
@@ -447,7 +473,8 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
                         <button
                           type="button"
                           onClick={() => openUserOverrideModal(m.ownerId)}
-                          title="Ajustar límites de este usuario"
+                          title={t('admin.customMaps.adjust_limits', 'Adjust limits for this user')}
+                          aria-label={t('admin.customMaps.adjust_limits', 'Adjust limits for this user')}
                           className="p-1.5 rounded-md bg-stone-100 hover:bg-stone-200 text-stone-700 cursor-pointer"
                         >
                           <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -456,7 +483,11 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleToggleDisableMap(m)}
-                          title={m.adminDisabled ? 'Rehabilitar mapa' : 'Deshabilitar mapa'}
+                          title={
+                            m.adminDisabled
+                              ? t('admin.customMaps.enable_map', 'Re-enable map')
+                              : t('admin.customMaps.disable_map', 'Disable map')
+                          }
                           className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
                             m.adminDisabled
                               ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
@@ -466,12 +497,12 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
                           {m.adminDisabled ? (
                             <>
                               <ShieldCheck className="w-3.5 h-3.5" />
-                              Rehabilitar
+                              {t('admin.customMaps.enable_action', 'Re-enable')}
                             </>
                           ) : (
                             <>
                               <Ban className="w-3.5 h-3.5" />
-                              Deshabilitar
+                              {t('admin.customMaps.disable_action', 'Disable')}
                             </>
                           )}
                         </button>
@@ -483,7 +514,7 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
               {filteredMaps.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-stone-500">
-                    No hay mapas personalizados que coincidan con la búsqueda.
+                    {t('admin.customMaps.empty', 'No custom maps match your search.')}
                   </td>
                 </tr>
               )}
@@ -505,12 +536,15 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
           >
             <div className="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-stone-900">Excepción de cuota por usuario</h3>
+                <h3 className="text-sm font-bold text-stone-900">
+                  {t('admin.customMaps.override_title', 'Per-user quota override')}
+                </h3>
                 <p className="font-mono text-[11px] text-stone-500">{overrideTargetUid}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setOverrideTargetUid(null)}
+                aria-label={t('common.close', 'Close')}
                 className="p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -518,7 +552,9 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
             </div>
             <div className="p-5 grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-stone-600 mb-1">Máx. mapas</label>
+                <label className="block font-semibold text-stone-600 mb-1">
+                  {t('admin.customMaps.override_max_maps', 'Max maps')}
+                </label>
                 <input
                   type="number"
                   min={0}
@@ -529,7 +565,9 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
                 />
               </div>
               <div>
-                <label className="block font-semibold text-stone-600 mb-1">Máx. notas / mapa</label>
+                <label className="block font-semibold text-stone-600 mb-1">
+                  {t('admin.customMaps.override_max_notes', 'Max notes / map')}
+                </label>
                 <input
                   type="number"
                   min={1}
@@ -540,7 +578,9 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
                 />
               </div>
               <div>
-                <label className="block font-semibold text-stone-600 mb-1">Máx. sitios / mapa</label>
+                <label className="block font-semibold text-stone-600 mb-1">
+                  {t('admin.customMaps.override_max_websites', 'Max websites / map')}
+                </label>
                 <input
                   type="number"
                   min={1}
@@ -551,7 +591,9 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
                 />
               </div>
               <div>
-                <label className="block font-semibold text-stone-600 mb-1">Cargas / mes</label>
+                <label className="block font-semibold text-stone-600 mb-1">
+                  {t('admin.customMaps.override_monthly_loads', 'Loads / month')}
+                </label>
                 <input
                   type="number"
                   min={0}
@@ -568,14 +610,16 @@ export const AdminCustomMapsManager: React.FC<AdminCustomMapsManagerProps> = ({ 
                 onClick={() => setOverrideTargetUid(null)}
                 className="px-3.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs font-semibold text-stone-700 cursor-pointer"
               >
-                Cancelar
+                {t('admin.customMaps.cancel', 'Cancel')}
               </button>
               <button
                 type="submit"
                 disabled={isSavingOverride}
                 className="px-4 py-1.5 rounded-lg bg-[#081e2b] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
-                {isSavingOverride ? 'Guardando...' : 'Guardar límites'}
+                {isSavingOverride
+                  ? t('admin.customMaps.saving', 'Saving...')
+                  : t('admin.customMaps.save_limits', 'Save limits')}
               </button>
             </div>
           </form>

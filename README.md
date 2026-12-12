@@ -57,7 +57,8 @@ Spotheon is engineered as a high-performance **Progressive Web App**, providing 
 
 ### 5. 🎙️ Accessibility & Localization
 - **Text-to-Speech**: Have the app read notes aloud to you—ideal for eyes-up navigation.
-- **Multilingual Support**: Fully localized in **English, Spanish, French, and Portuguese** with automatic language detection.
+- **Multilingual Support**: Fully localized in **English, Spanish, French, and Portuguese** (`en`, `es`, `pt`, `fr`) driven automatically by the user's browser language (`navigator.languages` / `navigator.language`, falling back to `en`), including synchronized `<html lang>`, default note language selection (`src/lib/language.ts`), and localized validation messages.
+- **Localization Guardrails**: Strict no-hardcoded-copy and full-parity rules are documented in [`AGENTS.md`](AGENTS.md) and enforced automatically in [`src/lib/__tests__/i18nParity.test.ts`](src/lib/__tests__/i18nParity.test.ts) via `npm test`.
 
 ---
 

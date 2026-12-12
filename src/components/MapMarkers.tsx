@@ -22,7 +22,8 @@ import {
   X,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
-import { Note, SUPPORTED_LANGUAGES } from '../types';
+import { Note } from '../types';
+import { resolveNoteLanguageDisplay } from '../lib/language';
 import { normalizeGroupName } from '../lib/groups';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { useIsSmallScreen } from '../hooks/useIsSmallScreen';
@@ -456,7 +457,7 @@ export const MapMarkers = ({
               setSelectedNote(null);
               setLastGroupContext(null);
             }}
-            aria-label="Close"
+            aria-label={t('common.close', 'Close')}
             className="min-w-[44px] min-h-[44px] rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0d9488]"
           >
             <X className="w-5 h-5" />
@@ -491,7 +492,7 @@ export const MapMarkers = ({
                 <p id="fullscreen-note-author" className="text-sm font-bold text-stone-900 truncate">
                   {user && resolvedSelectedNote.authorId === user.uid
                     ? t('qr.view.you')
-                    : resolvedSelectedNote.authorName || 'Explorer'}
+                    : resolvedSelectedNote.authorName || t('common.explorer', 'Explorer')}
                 </p>
               </div>
             </div>
@@ -504,7 +505,7 @@ export const MapMarkers = ({
             ) : resolvedSelectedNote.privacy === 'unlisted' ? (
               <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-50 text-amber-600 rounded-md text-[10px] font-bold whitespace-nowrap shrink-0">
                 <Link className="w-3 h-3" />
-                UNLISTED
+                {t('common.unlisted', 'UNLISTED')}
               </div>
             ) : (
               <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 text-emerald-600 rounded-md text-[10px] font-bold whitespace-nowrap shrink-0">
@@ -526,8 +527,7 @@ export const MapMarkers = ({
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1 font-semibold text-stone-600 uppercase text-[11px]">
                     <Languages className="w-3.5 h-3.5" aria-hidden="true" />
-                    {SUPPORTED_LANGUAGES.find((l) => l.code === resolvedSelectedNote.language)?.label ||
-                      resolvedSelectedNote.language}
+                    {resolveNoteLanguageDisplay(resolvedSelectedNote.language)}
                   </span>
                 </>
               )}
@@ -624,7 +624,7 @@ export const MapMarkers = ({
                     type="button"
                     onClick={() => onReportNote(resolvedSelectedNote)}
                     className="min-w-[44px] min-h-[44px] p-2.5 bg-amber-50 hover:bg-amber-100 text-amber-600 rounded-full transition-colors flex items-center justify-center"
-                    title="Report Note"
+                    title={t('anchor.report_note', 'Report Note')}
                   >
                     <AlertTriangle className="w-4 h-4" />
                   </button>
@@ -696,10 +696,11 @@ export const MapMarkers = ({
           const excerpt =
             getPlainTextExcerpt(note.content || '', note.contentFormat, 60) ||
             t('cluster.empty_note', 'Untitled note');
+          const fallbackAuthor = t('common.explorer', 'Explorer');
           const ariaLabel = t('cluster.single_aria', {
-            author: note.authorName || 'Explorer',
+            author: note.authorName || fallbackAuthor,
             excerpt,
-            defaultValue: `Note by ${note.authorName || 'Explorer'}: ${excerpt}`,
+            defaultValue: `Note by ${note.authorName || fallbackAuthor}: ${excerpt}`,
           });
 
           return (
@@ -873,7 +874,7 @@ export const MapMarkers = ({
                 <p className="text-[10px] font-bold text-stone-900 truncate">
                   {user && resolvedSelectedNote.authorId === user.uid
                     ? t('qr.view.you')
-                    : resolvedSelectedNote.authorName || 'Explorer'}
+                    : resolvedSelectedNote.authorName || t('common.explorer', 'Explorer')}
                 </p>
               </div>
               {resolvedSelectedNote.privacy === 'private' ? (
@@ -884,7 +885,7 @@ export const MapMarkers = ({
               ) : resolvedSelectedNote.privacy === 'unlisted' ? (
                 <div className="flex items-center gap-1 px-1.5 py-0.5 bg-amber-50 text-amber-600 rounded text-[8px] font-bold">
                   <Link className="w-2.5 h-2.5" />
-                  UNLISTED
+                  {t('common.unlisted', 'UNLISTED')}
                 </div>
               ) : (
                 <div className="flex items-center gap-1 px-1.5 py-0.5 bg-emerald-50 text-emerald-600 rounded text-[8px] font-bold">
@@ -922,8 +923,7 @@ export const MapMarkers = ({
               {resolvedSelectedNote.language && (
                 <div className="flex items-center gap-1 px-1.5 py-0.5 bg-stone-100 rounded text-[9px] font-bold text-stone-500 uppercase tracking-wider shrink-0">
                   <Languages className="w-2.5 h-2.5" />
-                  {SUPPORTED_LANGUAGES.find((l) => l.code === resolvedSelectedNote.language)?.label ||
-                    resolvedSelectedNote.language}
+                  {resolveNoteLanguageDisplay(resolvedSelectedNote.language)}
                 </div>
               )}
             </div>
@@ -990,7 +990,7 @@ export const MapMarkers = ({
                       <button
                         onClick={() => onReportNote(resolvedSelectedNote)}
                         className="p-2.5 bg-amber-50 hover:bg-amber-100 text-amber-600 rounded-full transition-colors flex items-center justify-center"
-                        title="Report Note"
+                        title={t('anchor.report_note', 'Report Note')}
                       >
                         <AlertTriangle className="w-4 h-4" />
                       </button>

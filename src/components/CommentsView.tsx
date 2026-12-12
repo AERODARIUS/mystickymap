@@ -123,7 +123,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
               <button
                 onClick={onClose}
                 className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 hover:bg-stone-100 rounded-full transition-colors shrink-0"
-                aria-label="Close"
+                aria-label={t('common.close', 'Close')}
               >
                 <X className="w-6 h-6 text-stone-400" />
               </button>
@@ -135,7 +135,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
                     <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black uppercase tracking-wider">
-                      {t('expiration.expired_badge', 'Vencida')}
+                      {t('expiration.expired_badge', 'Expired')}
                     </span>
                   </div>
                   {user && note.authorId === user.uid && onEditNote && (
@@ -145,7 +145,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
                       className="px-2.5 py-1 rounded-lg bg-[#081e2b] text-white hover:bg-[#0e2a38] text-[11px] font-bold flex items-center gap-1 transition-colors"
                     >
                       <Pencil className="w-3 h-3 text-[#00a88f]" />
-                      <span>{t('anchor.renew_note', 'Renovar')}</span>
+                      <span>{t('anchor.renew_note', 'Renew')}</span>
                     </button>
                   )}
                 </div>
@@ -163,7 +163,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
                   <button
                     onClick={() => onReportNote(note)}
                     className="p-2 text-stone-600 hover:text-amber-500 transition-colors shrink-0"
-                    title="Report Note"
+                    title={t('comments.report_note', 'Report Note')}
                   >
                     <AlertTriangle className="w-4 h-4" />
                   </button>
@@ -216,7 +216,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
                             <button
                               onClick={() => onReportComment(comment)}
                               className="p-1 text-stone-600 hover:text-amber-500 transition-colors"
-                              title="Report Comment"
+                              title={t('comments.report_comment', 'Report Comment')}
                             >
                               <AlertTriangle className="w-3.5 h-3.5" />
                             </button>
@@ -266,7 +266,7 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
                   <Suspense
                     fallback={
                       <div className="w-full h-24 bg-stone-100 rounded-2xl flex items-center justify-center text-xs text-stone-400">
-                        Loading editor...
+                        {t('comments.loading_editor', 'Loading editor...')}
                       </div>
                     }
                   >
@@ -287,7 +287,11 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
 
                   {validation.exceedsStorage && (
                     <p className="text-[11px] font-semibold text-red-600 px-1" role="alert">
-                      Formatting exceeds comment storage limit ({storageLength} / {MAX_COMMENT_STORAGE_LENGTH}).
+                      {t(
+                        'comments.storage_limit_error',
+                        'Formatted comment is too long to save. Please shorten the text or links.'
+                      )}{' '}
+                      ({storageLength} / {MAX_COMMENT_STORAGE_LENGTH})
                     </p>
                   )}
 

@@ -250,7 +250,7 @@ export const ClusterNotesSheet: React.FC<ClusterNotesSheetProps> = ({
                 const isOwn = Boolean(user && note.authorId === user.uid);
                 const authorLabel = isOwn
                   ? t('qr.view.you', 'You')
-                  : note.authorName || 'Explorer';
+                  : note.authorName || t('common.explorer', 'Explorer');
                 const dateLabel =
                   note.createdAt && typeof note.createdAt.toDate === 'function'
                     ? note.createdAt.toDate().toLocaleDateString()
@@ -292,7 +292,7 @@ export const ClusterNotesSheet: React.FC<ClusterNotesSheetProps> = ({
                             {note.privacy === 'unlisted' && (
                               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[9px] font-bold">
                                 <Link className="w-2.5 h-2.5" />
-                                UNLISTED
+                                {t('common.unlisted', 'UNLISTED')}
                               </span>
                             )}
                             {dateLabel && (

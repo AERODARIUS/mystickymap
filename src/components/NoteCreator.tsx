@@ -24,6 +24,7 @@ import {
   validateExpirationDateInput,
 } from '../lib/expiration';
 import { normalizeGroupName, validateGroupName } from '../lib/groups';
+import { resolveDefaultNoteLanguage, resolveNoteLanguageDisplay } from '../lib/language';
 import {
   DEFAULT_CUSTOM_MAP_LIMITS,
   getEffectiveNotePrivacy,
@@ -116,7 +117,9 @@ export const NoteCreator = ({
   const [localContentFormat, setLocalContentFormat] = useState<ContentFormat>(
     editingNote ? (editingNote.contentFormat || 'plain') : 'markdown'
   );
-  const [localLanguage, setLocalLanguage] = useState(editingNote?.language || navigator.language || 'en-US');
+  const [localLanguage, setLocalLanguage] = useState(
+    () => editingNote?.language || resolveDefaultNoteLanguage()
+  );
   const [localPrivacy, setLocalPrivacy] = useState<NotePrivacy>(() =>
     editingNote ? getEffectiveNotePrivacy(editingNote) : 'public'
   );
@@ -217,7 +220,7 @@ export const NoteCreator = ({
     // Smileys
     '😀', '😃', '😄', '😁', '😅', '😂', '🤣', '😊', '😇', '🙂', '🙃', '😉', '😌', '😍', '🥰', '😘', '😗', '😙', '😚', '😋', '😛', '😝', '😜', '🤪', '🤨', '🧐', '🤓', '😎', '🤩', '🥳', '😏', '😒', '😞', '😔', '😟', '😕', '🙁', '☹️', '😣', '😖', '😫', '😩', '🥺', '😢', '😭', '😤', '😠', '😡', '🤬', '🤯', '😳', '🥵', '🥶', '😱', '😨', '😰', '😥', '😓', '🤗', '🤔', '🤭', '🤫', '🤥', '😶', '😐', '😑', '😬', '🙄', '😯', '😦', '😧', '😮', '😲', '🥱', '😴', '🤤', '😪', '😵', '🤐', '🥴', '🤢', '🤮', '🤧', '😷', '🤒', '🤕',
     // Hearts & Symbols
-    '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❣️', '💕', '💞', '💓', '💗', '💖', '💘', '💝', '💟', '☮️', '✝️', '☪️', '🕉️', '☸️', '✡️', '🔯', '🕎', '☯️', '☦️', '🛐', '⛎', '♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑', '♒', '♓', '🆔', '⚛️', '🉑', '☢️', '☣️', '📴', '📳', '🈶', '🈚', '🈸', '🈺', '🈷️', '✴️', '🆚', '💮', '🉐', '㊙️', '㊗️', '🈴', '🈵', '🈹', '🈲', '🅰️', '🅱️', '🆎', '🆏', '🅾️', '🆘', '❌', '⭕', '🛑', '⛔', '📛', '🚫', '💯', '💢', '♨️', '🚷', '🚯', '🚳', '🚱', '🔞', '📵', '🚭', '❗', '❕', '❓', '❔', '‼️', '⁉️', '🔅', '🔆', '🔱', '⚜️', '〽️', '⚠️', '🚸', '🔰', '♻️', '🈯', '💹', '❇️', '✳️', '❎', '✅', '💠', '🌀', '➿', '🌐', 'Ⓜ️', '🏧', '🈂️', '🛂', 'Customs', '🛃', 'Baggage', '🛄', '🛅',
+    '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❣️', '💕', '💞', '💓', '💗', '💖', '💘', '💝', '💟', '☮️', '✝️', '☪️', '🕉️', '☸️', '✡️', '🔯', '🕎', '☯️', '☦️', '🛐', '⛎', '♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑', '♒', '♓', '🆔', '⚛️', '🉑', '☢️', '☣️', '📴', '📳', '🈶', '🈚', '🈸', '🈺', '🈷️', '✴️', '🆚', '💮', '🉐', '㊙️', '㊗️', '🈴', '🈵', '🈹', '🈲', '🅰️', '🅱️', '🆎', '🆏', '🅾️', '🆘', '❌', '⭕', '🛑', '⛔', '📛', '🚫', '💯', '💢', '♨️', '🚷', '🚯', '🚳', '🚱', '🔞', '📵', '🚭', '❗', '❕', '❓', '❔', '‼️', '⁉️', '🔅', '🔆', '🔱', '⚜️', '〽️', '⚠️', '🚸', '🔰', '♻️', '🈯', '💹', '❇️', '✳️', '❎', '✅', '💠', '🌀', '➿', '🌐', 'Ⓜ️', '🏧', '🈂️', '🛂', '🛃', '🛄', '🛅',
     // Activities & Objects
     '📝', '🔥', '💡', '💬', '🏠', '📍', '🗺️', '📸', '🎨', '🎉', '⭐', '✨', '🌈', '☀️', '🌙', '☁️', '❄️', '🍔', '🍕', '🍺', '☕', '🏢', '🚗', '🚲', '⚡', '👣', '🎒', '🧗', '🐕', '🐱', '🌳', '🌊', '⚽', '🏀', '🎮', '🎧', '📱', '💻', '⌚', '🎁', '🎈', '🛒', '🔑', '🔒', '💎', '💰'
   ];
@@ -225,6 +228,7 @@ export const NoteCreator = ({
   // Audio transcription state
   const [isRecording, setIsRecording] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState('');
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const [isSpeechSupported] = useState(!!RecognitionConstructor && flags.enableAudioNotes);
   const [speechDetected, setSpeechDetected] = useState(false);
@@ -250,8 +254,11 @@ export const NoteCreator = ({
   }, [setContent, setContentFormat]);
 
   const startRecording = () => {
+    setVoiceError(null);
     if (!RecognitionConstructor) {
-      alert("Your browser does not support voice recognition. Please try Chrome or Safari.");
+      setVoiceError(
+        t('creator.voice_not_supported', 'Voice recognition is not supported in this browser.')
+      );
       return;
     }
 
@@ -283,7 +290,12 @@ export const NoteCreator = ({
         setIsRecording(false);
         setSpeechDetected(false);
         if (event.error === 'not-allowed') {
-          alert("Microphone access denied. Please enable permissions.");
+          setVoiceError(
+            t(
+              'creator.voice_mic_denied',
+              'Microphone access was denied. Please enable permissions in your browser settings.'
+            )
+          );
         }
       };
 
@@ -327,7 +339,9 @@ export const NoteCreator = ({
       recognition.start();
     } catch (err) {
       console.error("Error starting speech recognition:", err);
-      alert("Could not start voice recognition.");
+      setVoiceError(
+        t('creator.voice_start_error', 'Could not start speech recognition. Please try again.')
+      );
     }
   };
 
@@ -410,24 +424,24 @@ export const NoteCreator = ({
     switch (p) {
       case 'public':
         return {
-          label: 'Public',
+          label: t('creator.privacy_public_label', 'Public'),
           icon: <Globe className="w-3.5 h-3.5" />,
           color: 'bg-emerald-50 border-emerald-100 text-emerald-600',
-          desc: 'Discoverable by everyone on map and AR.'
+          desc: t('creator.privacy_public_desc', 'Visible to everyone on the map, search, and nearby views.'),
         };
       case 'unlisted':
         return {
-          label: 'Unlisted',
+          label: t('creator.privacy_unlisted_label', 'Unlisted'),
           icon: <Link className="w-3.5 h-3.5" />,
           color: 'bg-amber-50 border-amber-100 text-amber-600',
-          desc: 'Hidden from public discovery, but shareable via link or QR.'
+          desc: t('creator.privacy_unlisted_desc', 'Hidden from discovery; accessible via direct link or QR code.'),
         };
       case 'private':
         return {
-          label: 'Private',
+          label: t('creator.privacy_private_label', 'Private'),
           icon: <Lock className="w-3.5 h-3.5" />,
           color: 'bg-rose-50 border-rose-100 text-rose-600',
-          desc: 'Only visible to you.'
+          desc: t('creator.privacy_private_desc', 'Only visible to you when signed in.'),
         };
     }
   };
@@ -446,7 +460,7 @@ export const NoteCreator = ({
           <button
             type="button"
             onClick={onCancel}
-            aria-label="Close"
+            aria-label={t('common.close', 'Close')}
             className="sm:hidden min-w-[44px] min-h-[44px] rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center justify-self-end transition-colors"
           >
             <X className="w-5 h-5" />
@@ -462,7 +476,7 @@ export const NoteCreator = ({
                 onClick={() => setColor(c)}
                 className={`w-6 h-6 sm:w-5 sm:h-5 rounded-full border-2 transition-transform hover:scale-110 ${color === c ? 'border-stone-900 scale-110' : 'border-stone-100'}`}
                 style={{ backgroundColor: c }}
-                aria-label={`Color ${c}`}
+                aria-label={t('creator.color_aria', { color: c, defaultValue: `Select color ${c}` })}
               />
             ))}
           </div>
@@ -473,7 +487,7 @@ export const NoteCreator = ({
                 type="button"
                 onClick={() => setIsEmojiPopoverOpen(!isEmojiPopoverOpen)}
                 className="p-2 bg-stone-100 hover:bg-stone-200 rounded-xl transition-colors flex items-center gap-2"
-                aria-label="Choose emoji"
+                aria-label={t('creator.choose_emoji', 'Choose marker emoji')}
               >
                 <span className="text-xl leading-none">{emoji}</span>
                 <Smile className="w-4 h-4 text-stone-500" />
@@ -507,7 +521,7 @@ export const NoteCreator = ({
           <Suspense
             fallback={
               <div className="w-full h-36 p-4 bg-stone-50 border border-stone-200 rounded-2xl flex items-center justify-center text-xs text-stone-400">
-                Loading editor...
+                {t('creator.loading_editor', 'Loading editor...')}
               </div>
             }
           >
@@ -563,7 +577,17 @@ export const NoteCreator = ({
 
         {validation.exceedsStorage && (
           <p className="text-xs font-semibold text-red-600 px-1" role="alert">
-            Formatted content exceeds storage limit ({storageLength} / {MAX_NOTE_STORAGE_LENGTH}). Please shorten links or text.
+            {t(
+              'creator.storage_limit_error',
+              'Formatted note is too long to save. Please shorten the text or links.'
+            )}{' '}
+            ({storageLength} / {MAX_NOTE_STORAGE_LENGTH})
+          </p>
+        )}
+
+        {voiceError && (
+          <p className="text-xs font-semibold text-red-600 px-1" role="alert">
+            {voiceError}
           </p>
         )}
 
@@ -591,7 +615,11 @@ export const NoteCreator = ({
                       ? 'bg-red-600 text-white animate-pulse'
                       : 'bg-red-500 text-white hover:bg-red-600 transform hover:scale-105'
                   }`}
-                  aria-label={isRecording ? 'Stop voice dictation' : 'Start voice dictation'}
+                  aria-label={
+                    isRecording
+                      ? t('creator.stop_dictation', 'Stop voice dictation')
+                      : t('creator.start_dictation', 'Start voice dictation')
+                  }
                 >
                   {isRecording ? (
                     <Square className="w-5 h-5 fill-current" />
@@ -607,8 +635,11 @@ export const NoteCreator = ({
                    value={language}
                    onChange={(e) => setLanguage(e.target.value)}
                    className="text-xs bg-transparent outline-none font-medium text-stone-600 appearance-none cursor-pointer pr-1"
-                   aria-label="Note language"
+                   aria-label={t('creator.note_language_aria', 'Note language')}
                 >
+                   {!SUPPORTED_LANGUAGES.some((lang) => lang.code === language) && language && (
+                     <option value={language}>{resolveNoteLanguageDisplay(language)}</option>
+                   )}
                    {SUPPORTED_LANGUAGES.map(lang => (
                      <option key={lang.code} value={lang.code}>{lang.label}</option>
                    ))}
@@ -621,11 +652,17 @@ export const NoteCreator = ({
           <div className="px-1">
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-xs font-bold text-stone-500">Privacy</span>
+                <span className="text-xs font-bold text-stone-500">
+                  {t('creator.privacy_label', 'Visibility')}
+                </span>
                 <Tooltip.Provider>
                   <Tooltip.Root>
                     <Tooltip.Trigger asChild>
-                      <button type="button" className="p-1 text-stone-400 hover:text-stone-600 outline-none">
+                      <button
+                        type="button"
+                        aria-label={t('creator.privacy_label', 'Visibility')}
+                        className="p-1 text-stone-400 hover:text-stone-600 outline-none"
+                      >
                         <Info className="w-3.5 h-3.5" />
                       </button>
                     </Tooltip.Trigger>
@@ -635,9 +672,9 @@ export const NoteCreator = ({
                         sideOffset={5}
                       >
                         <div className="space-y-2">
-                          <p><span className="font-bold text-emerald-400">Public:</span> Discoverable by everyone.</p>
-                          <p><span className="font-bold text-amber-400">Unlisted:</span> Hidden from public discovery but shareable via direct link or QR code.</p>
-                          <p><span className="font-bold text-rose-400">Private:</span> Completely restricted to you.</p>
+                          <p>{t('creator.privacy_tooltip_public', 'Public: Everyone can see this note')}</p>
+                          <p>{t('creator.privacy_tooltip_unlisted', 'Unlisted: Only people with the link or QR code can see this note')}</p>
+                          <p>{t('creator.privacy_tooltip_private', 'Private: Only you can see this note')}</p>
                         </div>
                         <Tooltip.Arrow className="fill-stone-900" />
                       </Tooltip.Content>
@@ -650,11 +687,12 @@ export const NoteCreator = ({
                 <select
                   value={privacy}
                   onChange={(e) => setPrivacy(e.target.value as NotePrivacy)}
+                  aria-label={t('creator.privacy_label', 'Visibility')}
                   className={`w-fit pl-8 pr-8 py-2 rounded-xl border appearance-none outline-none focus:ring-2 focus:ring-emerald-500/20 text-xs font-bold cursor-pointer transition-all ${getPrivacyConfig(privacy).color}`}
                 >
-                  <option value="public">Public</option>
-                  <option value="unlisted">Unlisted</option>
-                  <option value="private">Private</option>
+                  <option value="public">{t('creator.privacy_public_label', 'Public')}</option>
+                  <option value="unlisted">{t('creator.privacy_unlisted_label', 'Unlisted')}</option>
+                  <option value="private">{t('creator.privacy_private_label', 'Private')}</option>
                 </select>
                 <div className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
                   {getPrivacyConfig(privacy).icon}
@@ -772,9 +810,14 @@ export const NoteCreator = ({
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                 <div>
                   <span className="inline-block px-1.5 py-0.5 mr-1.5 rounded bg-amber-200/80 text-amber-900 text-[10px] font-bold uppercase tracking-wide">
-                    {t('expiration.expired_badge', 'Vencida')}
+                    {t('expiration.expired_badge', 'Expired')}
                   </span>
-                  <span>{t('creator.expired_edit_notice', 'Esta nota está vencida y oculta al público. Elige una nueva fecha futura o desactiva la expiración para volver a publicarla.')}</span>
+                  <span>
+                    {t(
+                      'creator.expired_edit_notice',
+                      'This note is expired and hidden from the public. Pick a new future date or disable expiration to publish it again.'
+                    )}
+                  </span>
                 </div>
               </div>
             )}
@@ -799,7 +842,7 @@ export const NoteCreator = ({
                   className="w-4 h-4 accent-[#0d9488] rounded cursor-pointer"
                 />
                 <Calendar className="w-3.5 h-3.5 text-stone-500" />
-                <span>{t('creator.enable_expiration', 'Establecer fecha de expiración')}</span>
+                <span>{t('creator.enable_expiration', 'Set expiration date')}</span>
               </label>
             </div>
 
@@ -810,7 +853,7 @@ export const NoteCreator = ({
                     htmlFor="note-expiration-date"
                     className="text-xs font-semibold text-stone-600 whitespace-nowrap"
                   >
-                    {t('creator.visible_until', 'Visible hasta')}
+                    {t('creator.visible_until', 'Visible until')}
                   </label>
                   <input
                     id="note-expiration-date"
@@ -836,7 +879,10 @@ export const NoteCreator = ({
                   />
                 </div>
                 <p id="note-expiration-helper" className="text-[11px] text-stone-500">
-                  {t('creator.expiration_helper', 'La nota dejará de mostrarse públicamente después de esta fecha.')}
+                  {t(
+                    'creator.expiration_helper',
+                    'The note will stop being publicly displayed after this date.'
+                  )}
                 </p>
                 {showExpirationError && expirationValidation.errorKey && (
                   <p id="note-expiration-error" role="alert" className="text-xs font-semibold text-red-600">
@@ -856,7 +902,7 @@ export const NoteCreator = ({
             className="w-full sm:w-fit px-10 py-3.5 bg-[#081e2b] text-white rounded-2xl font-black flex items-center justify-center gap-2 hover:bg-[#0e2a38] disabled:opacity-50 disabled:cursor-not-allowed transition-all mx-auto shadow-lg active:scale-95 border border-[#0d9488]/40"
           >
             {isSubmitting ? <div className="w-5 h-5 border-2 border-white/30 border-t-[#00a88f] rounded-full animate-spin" /> : <Send className="w-5 h-5 text-[#00a88f]" />}
-            {submitLabel || 'Place Note'}
+            {submitLabel || t('creator.place_note', 'Place Note')}
           </button>
         </div>
       </form>

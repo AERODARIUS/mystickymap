@@ -16,6 +16,7 @@ import {
   resolveGroupSpelling,
   validateGroupName,
 } from './groups';
+import i18n from '../i18n';
 
 export type SpotheonImportField =
   | 'id'
@@ -109,41 +110,165 @@ export interface ImportManifestItem {
   group?: string;
 }
 
-export const SPOTHEON_FIELD_DEFS: Array<{
+export interface SpotheonFieldDef {
   field: SpotheonImportField;
   label: string;
+  labelKey?: string;
   required?: boolean;
   hint: string;
-}> = [
+  hintKey: string;
+  hintParams?: Record<string, number>;
+}
+
+export const SPOTHEON_FIELD_DEFS: SpotheonFieldDef[] = [
   {
     field: 'content',
     label: 'content',
     required: true,
-    hint: `Texto o Markdown (máx. ${MAX_NOTE_LENGTH} visibles; hasta ${MAX_NOTE_STORAGE_LENGTH} almacenados)`,
+    hintKey: 'csv.hints.content',
+    hintParams: { maxVisible: MAX_NOTE_LENGTH, maxStorage: MAX_NOTE_STORAGE_LENGTH },
+    get hint() {
+      return i18n.t('csv.hints.content', {
+        maxVisible: MAX_NOTE_LENGTH,
+        maxStorage: MAX_NOTE_STORAGE_LENGTH,
+      });
+    },
   },
   {
     field: 'contentFormat',
     label: 'contentFormat',
-    hint: 'plain (por defecto) | markdown',
+    hintKey: 'csv.hints.contentFormat',
+    get hint() {
+      return i18n.t('csv.hints.contentFormat');
+    },
   },
-  { field: 'lat', label: 'lat', required: true, hint: 'Latitud decimal (-90 a 90), o usar campo location' },
-  { field: 'lng', label: 'lng', required: true, hint: 'Longitud decimal (-180 a 180), o usar campo location' },
-  { field: 'location', label: 'location (opcional)', hint: 'Par "lat,lng" combinado si no hay lat/lng separados' },
-  { field: 'privacy', label: 'privacy', hint: 'public | unlisted | private' },
-  { field: 'type', label: 'type', hint: 'text | audio (por defecto text)' },
-  { field: 'audioUrl', label: 'audioUrl', hint: 'URL https:// si type es audio' },
-  { field: 'color', label: 'color', hint: 'Hex #RRGGBB (ej. #0d9488)' },
-  { field: 'emoji', label: 'emoji', hint: 'Emoji del marcador (máx. 10 caracteres)' },
-  { field: 'language', label: 'language', hint: 'Código de idioma (ej. es-ES)' },
-  { field: 'authorName', label: 'authorName', hint: 'Nombre visible del autor (máx. 100 caracteres)' },
-  { field: 'updatedAt', label: 'updatedAt', hint: 'Fecha ISO/RFC/YYYY-MM-DD de actualización' },
-  { field: 'expiresAt', label: 'expiresAt (opcional)', hint: 'Fecha futura YYYY-MM-DD (America/Montevideo) o ISO 8601' },
+  {
+    field: 'lat',
+    label: 'lat',
+    required: true,
+    hintKey: 'csv.hints.lat',
+    get hint() {
+      return i18n.t('csv.hints.lat');
+    },
+  },
+  {
+    field: 'lng',
+    label: 'lng',
+    required: true,
+    hintKey: 'csv.hints.lng',
+    get hint() {
+      return i18n.t('csv.hints.lng');
+    },
+  },
+  {
+    field: 'location',
+    labelKey: 'csv.labels.location_optional',
+    get label() {
+      return i18n.t('csv.labels.location_optional');
+    },
+    hintKey: 'csv.hints.location',
+    get hint() {
+      return i18n.t('csv.hints.location');
+    },
+  },
+  {
+    field: 'privacy',
+    label: 'privacy',
+    hintKey: 'csv.hints.privacy',
+    get hint() {
+      return i18n.t('csv.hints.privacy');
+    },
+  },
+  {
+    field: 'type',
+    label: 'type',
+    hintKey: 'csv.hints.type',
+    get hint() {
+      return i18n.t('csv.hints.type');
+    },
+  },
+  {
+    field: 'audioUrl',
+    label: 'audioUrl',
+    hintKey: 'csv.hints.audioUrl',
+    get hint() {
+      return i18n.t('csv.hints.audioUrl');
+    },
+  },
+  {
+    field: 'color',
+    label: 'color',
+    hintKey: 'csv.hints.color',
+    get hint() {
+      return i18n.t('csv.hints.color');
+    },
+  },
+  {
+    field: 'emoji',
+    label: 'emoji',
+    hintKey: 'csv.hints.emoji',
+    get hint() {
+      return i18n.t('csv.hints.emoji');
+    },
+  },
+  {
+    field: 'language',
+    label: 'language',
+    hintKey: 'csv.hints.language',
+    get hint() {
+      return i18n.t('csv.hints.language');
+    },
+  },
+  {
+    field: 'authorName',
+    label: 'authorName',
+    hintKey: 'csv.hints.authorName',
+    get hint() {
+      return i18n.t('csv.hints.authorName');
+    },
+  },
+  {
+    field: 'updatedAt',
+    label: 'updatedAt',
+    hintKey: 'csv.hints.updatedAt',
+    get hint() {
+      return i18n.t('csv.hints.updatedAt');
+    },
+  },
+  {
+    field: 'expiresAt',
+    labelKey: 'csv.labels.expiresAt_optional',
+    get label() {
+      return i18n.t('csv.labels.expiresAt_optional');
+    },
+    hintKey: 'csv.hints.expiresAt',
+    get hint() {
+      return i18n.t('csv.hints.expiresAt');
+    },
+  },
   {
     field: 'group',
-    label: 'group (opcional)',
-    hint: `Grupo opcional (máx. ${MAX_GROUP_LENGTH} caracteres; vacío = sin grupo)`,
+    labelKey: 'csv.labels.group_optional',
+    get label() {
+      return i18n.t('csv.labels.group_optional');
+    },
+    hintKey: 'csv.hints.group',
+    hintParams: { maxGroup: MAX_GROUP_LENGTH },
+    get hint() {
+      return i18n.t('csv.hints.group', { maxGroup: MAX_GROUP_LENGTH });
+    },
   },
-  { field: 'id', label: 'id (opcional)', hint: 'ID estable [a-zA-Z0-9_-], máx. 128 caracteres' },
+  {
+    field: 'id',
+    labelKey: 'csv.labels.id_optional',
+    get label() {
+      return i18n.t('csv.labels.id_optional');
+    },
+    hintKey: 'csv.hints.id',
+    get hint() {
+      return i18n.t('csv.hints.id');
+    },
+  },
 ];
 
 const HEADER_SYNONYMS: Record<SpotheonImportField, string[]> = {
@@ -430,7 +555,7 @@ export function validateAndPrepareNotes(
         contentFormat = normalizedFormat;
       } else {
         hasInvalidFormat = true;
-        errors.push(`contentFormat inválido "${rawFormat}" (usar plain o markdown).`);
+        errors.push(i18n.t('csv.errors.invalid_format', { value: rawFormat }));
       }
     }
 
@@ -444,7 +569,7 @@ export function validateAndPrepareNotes(
     let visibleTextForDup: string;
 
     if (!rawContent || rawContent.trim().length === 0) {
-      errors.push('El campo content está vacío.');
+      errors.push(i18n.t('csv.errors.empty_content'));
       visibleLength = 0;
       storageLength = 0;
       visibleTextForDup = '';
@@ -463,16 +588,22 @@ export function validateAndPrepareNotes(
 
     if (visibleLength > MAX_NOTE_LENGTH) {
       errors.push(
-        `El texto visible (${visibleLength}) excede el límite máximo de ${MAX_NOTE_LENGTH} caracteres.`
+        i18n.t('csv.errors.visible_limit', { length: visibleLength, max: MAX_NOTE_LENGTH })
       );
     }
     if (storageLength > MAX_NOTE_STORAGE_LENGTH) {
       errors.push(
-        `El contenido serializado (${storageLength}) excede el límite máximo de firestore.rules (${MAX_NOTE_STORAGE_LENGTH}).`
+        i18n.t('csv.errors.storage_rules_limit', {
+          length: storageLength,
+          max: MAX_NOTE_STORAGE_LENGTH,
+        })
       );
     } else if (storageLength > configuredStorageLimit) {
       errors.push(
-        `El contenido serializado (${storageLength}) excede el límite configurado (${configuredStorageLimit}).`
+        i18n.t('csv.errors.configured_limit', {
+          length: storageLength,
+          limit: configuredStorageLimit,
+        })
       );
     }
 
@@ -481,7 +612,7 @@ export function validateAndPrepareNotes(
     let existingNote: Note | undefined;
     if (sourceId) {
       if (!VALID_ID_REGEX.test(sourceId)) {
-        errors.push('ID inválido (solo letras, números, "_" o "-", máx. 128 caracteres).');
+        errors.push(i18n.t('csv.errors.invalid_id'));
       } else if (defaults.skipDuplicates && existingIds.has(sourceId)) {
         return {
           rowIndex,
@@ -493,7 +624,7 @@ export function validateAndPrepareNotes(
           raw: rawObj,
           status: 'duplicate',
           errors: [],
-          warnings: [`ID "${sourceId}" ya existe en Firestore (omitido).`],
+          warnings: [i18n.t('csv.errors.duplicate_id_firestore', { id: sourceId })],
         };
       } else if (seenCsvIds.has(sourceId)) {
         return {
@@ -506,7 +637,7 @@ export function validateAndPrepareNotes(
           raw: rawObj,
           status: 'duplicate',
           errors: [],
-          warnings: [`ID "${sourceId}" duplicado dentro del mismo CSV (omitido).`],
+          warnings: [i18n.t('csv.errors.duplicate_id_csv', { id: sourceId })],
         };
       } else if (!defaults.skipDuplicates && existingById.has(sourceId)) {
         isExistingUpdate = true;
@@ -530,11 +661,11 @@ export function validateAndPrepareNotes(
     }
 
     if (lat === null || lng === null) {
-      errors.push('Coordenadas lat/lng inválidas o faltantes.');
+      errors.push(i18n.t('csv.errors.invalid_coordinates'));
     } else {
-      if (lat < -90 || lat > 90) errors.push(`Latitud fuera de rango (${lat}).`);
-      if (lng < -180 || lng > 180) errors.push(`Longitud fuera de rango (${lng}).`);
-      if (lat === 0 && lng === 0) errors.push('Coordenadas (0, 0) no válidas.');
+      if (lat < -90 || lat > 90) errors.push(i18n.t('csv.errors.lat_out_of_range', { lat }));
+      if (lng < -180 || lng > 180) errors.push(i18n.t('csv.errors.lng_out_of_range', { lng }));
+      if (lat === 0 && lng === 0) errors.push(i18n.t('csv.errors.zero_coordinates'));
     }
 
     // 5. Duplicate signature check (only auto-skip exact matches when row has no errors)
@@ -558,7 +689,7 @@ export function validateAndPrepareNotes(
             raw: rawObj,
             status: 'duplicate',
             errors: [],
-            warnings: ['Ya existe una nota con la misma ubicación, formato y contenido en Firestore (omitida).'],
+            warnings: [i18n.t('csv.errors.duplicate_exact_firestore')],
           };
         }
         if (seenCsvExactSignatures.has(exactSig)) {
@@ -572,7 +703,7 @@ export function validateAndPrepareNotes(
             raw: rawObj,
             status: 'duplicate',
             errors: [],
-            warnings: ['Fila duplicada dentro del CSV (misma ubicación, formato y contenido, omitida).'],
+            warnings: [i18n.t('csv.errors.duplicate_exact_csv')],
           };
         }
       }
@@ -580,13 +711,9 @@ export function validateAndPrepareNotes(
       // Ambiguous duplicate check: same location and visible text, but different formatting/syntax
       if (visibleSig && !isExistingUpdate) {
         if (existingVisibleSignatures.has(visibleSig)) {
-          warnings.push(
-            'Posible duplicado con distinto formato: ya existe una nota en Firestore en esta ubicación con el mismo texto visible (no se descartó automáticamente).'
-          );
+          warnings.push(i18n.t('csv.errors.possible_duplicate_firestore'));
         } else if (seenCsvVisibleSignatures.has(visibleSig)) {
-          warnings.push(
-            'Posible duplicado dentro del CSV con distinto formato en la misma ubicación (no se descartó automáticamente).'
-          );
+          warnings.push(i18n.t('csv.errors.possible_duplicate_csv'));
         }
       }
     }
@@ -598,17 +725,17 @@ export function validateAndPrepareNotes(
       if (rawType === 'text' || rawType === 'audio') {
         noteType = rawType;
       } else {
-        errors.push(`type inválido "${rawType}" (usar text o audio).`);
+        errors.push(i18n.t('csv.errors.invalid_type', { value: rawType }));
       }
     }
 
     const audioUrl = getTrimmedVal(row, 'audioUrl');
     if (noteType === 'audio') {
       if (!audioUrl || !audioUrl.startsWith('https://') || audioUrl.length > 500) {
-        errors.push('audioUrl debe comenzar con "https://" y tener máx. 500 caracteres.');
+        errors.push(i18n.t('csv.errors.invalid_audio_url'));
       }
     } else if (audioUrl && (!audioUrl.startsWith('https://') || audioUrl.length > 500)) {
-      errors.push('audioUrl debe comenzar con "https://" y tener máx. 500 caracteres.');
+      errors.push(i18n.t('csv.errors.invalid_audio_url'));
     }
 
     // 7. Privacy
@@ -618,7 +745,7 @@ export function validateAndPrepareNotes(
       if (rawPrivacy === 'public' || rawPrivacy === 'unlisted' || rawPrivacy === 'private') {
         privacy = rawPrivacy;
       } else {
-        errors.push(`privacy inválido "${rawPrivacy}" (usar public, unlisted o private).`);
+        errors.push(i18n.t('csv.errors.invalid_privacy', { value: rawPrivacy }));
       }
     }
 
@@ -630,7 +757,7 @@ export function validateAndPrepareNotes(
       if (normalized) {
         color = normalized;
       } else {
-        errors.push(`color inválido "${rawColor}" (debe ser hex #RRGGBB).`);
+        errors.push(i18n.t('csv.errors.invalid_color', { value: rawColor }));
       }
     }
 
@@ -638,21 +765,25 @@ export function validateAndPrepareNotes(
     const rawEmoji = getTrimmedVal(row, 'emoji');
     const emoji = rawEmoji || defaults.emoji;
     if (emoji.length > 10) {
-      errors.push(`emoji excede 10 caracteres (${emoji.length}).`);
+      errors.push(i18n.t('csv.errors.emoji_too_long', { length: emoji.length }));
     }
 
     // 10. Language
     const rawLang = getTrimmedVal(row, 'language');
     const language = rawLang || defaults.language;
     if (language.length > 20) {
-      errors.push(`language excede 20 caracteres (${language.length}).`);
+      errors.push(i18n.t('csv.errors.language_too_long', { length: language.length }));
     }
 
     // 11. AuthorName
     const rawAuthorName = getTrimmedVal(row, 'authorName');
-    const authorName = (rawAuthorName || defaults.authorName || 'Admin').slice(0, 100);
+    const authorName = (
+      rawAuthorName ||
+      defaults.authorName ||
+      i18n.t('admin.admin_fallback', 'Admin')
+    ).slice(0, 100);
     if (rawAuthorName.length > 100) {
-      warnings.push('authorName truncado a 100 caracteres según reglas.');
+      warnings.push(i18n.t('csv.errors.author_truncated'));
     }
 
     // 12. UpdatedAt
@@ -661,7 +792,7 @@ export function validateAndPrepareNotes(
     if (rawUpdatedAt) {
       const parsedDate = parseFlexibleDate(rawUpdatedAt);
       if (!parsedDate) {
-        errors.push(`updatedAt inválido "${rawUpdatedAt}" (usar ISO 8601 o YYYY-MM-DD).`);
+        errors.push(i18n.t('csv.errors.invalid_updated_at', { value: rawUpdatedAt }));
       } else {
         customUpdatedAt = Timestamp.fromDate(parsedDate);
       }
@@ -675,9 +806,9 @@ export function validateAndPrepareNotes(
         ? calendarDateToUtcEndOfDay(rawExpiresAt)
         : parseFlexibleDate(rawExpiresAt);
       if (!expDate) {
-        errors.push(`expiresAt inválido "${rawExpiresAt}" (usar YYYY-MM-DD o ISO 8601).`);
+        errors.push(i18n.t('csv.errors.invalid_expires_at', { value: rawExpiresAt }));
       } else if (expDate.getTime() <= Date.now()) {
-        errors.push(`expiresAt "${rawExpiresAt}" debe ser una fecha futura.`);
+        errors.push(i18n.t('csv.errors.past_expires_at', { value: rawExpiresAt }));
       } else {
         expiresAt = Timestamp.fromDate(expDate);
       }
@@ -694,7 +825,7 @@ export function validateAndPrepareNotes(
         const csvGroupValidation = validateGroupName(rawCsvGroup);
         if (!csvGroupValidation.valid) {
           errors.push(
-            `group inválido "${rawCsvGroup}" (máx. ${MAX_GROUP_LENGTH} caracteres, sin saltos de línea ni caracteres de control).`
+            i18n.t('csv.errors.invalid_csv_group', { value: rawCsvGroup, max: MAX_GROUP_LENGTH })
           );
         } else {
           resolvedGroup = resolveGroupSpelling(csvGroupValidation.normalized, knownGroups);
@@ -706,9 +837,7 @@ export function validateAndPrepareNotes(
         groupDisplay = undefined;
       } else if (defaults.group && defaults.group.trim().length > 0) {
         if (!batchGroupValidation.valid) {
-          errors.push(
-            `group por defecto inválido (máx. ${MAX_GROUP_LENGTH} caracteres, sin saltos de línea ni caracteres de control).`
-          );
+          errors.push(i18n.t('csv.errors.invalid_default_group', { max: MAX_GROUP_LENGTH }));
         } else {
           resolvedGroup = resolveGroupSpelling(batchGroupValidation.normalized, knownGroups);
           groupDisplay = resolvedGroup;
@@ -716,9 +845,7 @@ export function validateAndPrepareNotes(
       }
     } else if (defaults.group && defaults.group.trim().length > 0) {
       if (!batchGroupValidation.valid) {
-        errors.push(
-          `group por defecto inválido (máx. ${MAX_GROUP_LENGTH} caracteres, sin saltos de línea ni caracteres de control).`
-        );
+        errors.push(i18n.t('csv.errors.invalid_default_group', { max: MAX_GROUP_LENGTH }));
       } else {
         resolvedGroup = resolveGroupSpelling(batchGroupValidation.normalized, knownGroups);
         groupDisplay = resolvedGroup;

@@ -226,7 +226,7 @@ describe('Public query filtering, access control, and owner partitioning', () =>
     expect(result.rows[0].status).toBe('valid');
     expect(result.rows[0].payload?.expiresAt?.toDate().toISOString()).toBe('2099-12-21T02:59:59.999Z');
     expect(result.rows[1].status).toBe('error');
-    expect(result.rows[1].errors[0]).toContain('debe ser una fecha futura');
+    expect(result.rows[1].errors[0]).toContain('must be a future date');
     expect(result.rows[2].status).toBe('valid');
     expect(result.rows[2].payload?.expiresAt).toBeNull();
   });
