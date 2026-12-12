@@ -27,7 +27,7 @@ import { Note, calculateDistance } from '../types';
 import { User } from 'firebase/auth';
 import { resolveNoteLanguageDisplay } from '../lib/language';
 import { SpeechButton } from './SpeechButton';
-import { RichTextViewer } from './RichTextViewer';
+import { NoteContent } from './NoteTranslation';
 import { isNoteExpired } from '../lib/expiration';
 import { normalizeGroupName } from '../lib/groups';
 import {
@@ -1043,9 +1043,10 @@ export const AnchorView = ({
                         </div>
                         {note.type === 'text' ? (
                           <div className="max-h-60 overflow-y-auto touch-pan-y scrollbar-thin">
-                            <RichTextViewer
+                            <NoteContent
                               content={note.content || ''}
                               contentFormat={note.contentFormat}
+                              language={note.language}
                               variant="note"
                               tone="light"
                             />

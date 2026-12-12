@@ -5,6 +5,8 @@ import { ChevronRight, FileText, Folder, Layers, Link, Lock, Search, X } from 'l
 import { Note } from '../types';
 import { normalizeGroupName } from '../lib/groups';
 import { getPlainTextExcerpt, markdownToPlainText } from '../lib/richText';
+import { getNoteLanguageTag } from '../lib/noteTranslation';
+import { NoteTranslation } from './NoteTranslation';
 
 interface ClusterNotesSheetProps {
   isOpen: boolean;
@@ -85,19 +87,14 @@ export const ClusterNotesSheet: React.FC<ClusterNotesSheetProps> = ({
   const indexedNotes = useMemo(() => {
     return notes.map((note) => {
       const plain = markdownToPlainText(note.content || '', note.contentFormat);
-      const excerpt =
-        note.type === 'audio' && !plain
-          ? t('cluster.audio_note', 'Audio note')
-          : getPlainTextExcerpt(note.content || '', note.contentFormat, 130) ||
-            t('cluster.empty_note', 'Untitled note');
       return {
         note,
         plainLower: plain.toLowerCase(),
         authorLower: (note.authorName || '').toLowerCase(),
-        excerpt,
+        excerpt: getPlainTextExcerpt(note.content || '', note.contentFormat, 130),
       };
     });
-  }, [notes, t]);
+  }, [notes]);
 
   const filteredItems = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
@@ -122,6 +119,7 @@ export const ClusterNotesSheet: React.FC<ClusterNotesSheetProps> = ({
     if (buttons.length === 0) return;
 
     const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (currentIndex < 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       const nextIndex = currentIndex < buttons.length - 1 ? currentIndex + 1 : 0;
@@ -315,8 +313,14 @@ export const ClusterNotesSheet: React.FC<ClusterNotesSheetProps> = ({
                           </div>
                         )}
 
-                        <p className="text-sm text-stone-700 leading-snug line-clamp-2 break-words">
-                          {excerpt}
+                        <p
+                          className="text-sm text-stone-700 leading-snug line-clamp-2 break-words"
+                          lang={excerpt ? getNoteLanguageTag(note.language) : undefined}
+                          dir="auto"
+                        >
+                          {excerpt || (note.type === 'audio'
+                            ? t('cluster.audio_note', 'Audio note')
+                            : t('cluster.empty_note', 'Untitled note'))}
                         </p>
                       </div>
 
@@ -325,6 +329,13 @@ export const ClusterNotesSheet: React.FC<ClusterNotesSheetProps> = ({
                         aria-hidden="true"
                       />
                     </button>
+                    <div className="mx-3 pt-1 empty:hidden">
+                      <NoteTranslation
+                        content={note.content || ''}
+                        contentFormat={note.contentFormat}
+                        language={note.language}
+                      />
+                    </div>
                   </li>
                 );
               })}

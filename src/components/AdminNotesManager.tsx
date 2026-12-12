@@ -8,10 +8,12 @@ import { getPlainTextExcerpt, markdownToPlainText } from '../lib/richText';
 import { isNoteExpired } from '../lib/expiration';
 import { buildNotesExportCsv } from '../lib/csv';
 import { extractAvailableGroups, getGroupKey, normalizeGroupName } from '../lib/groups';
+import { getNoteLanguageTag } from '../lib/noteTranslation';
 import {
   deleteNoteAndPublishedCopies,
   syncAdminModerationToCustomMaps,
 } from '../services/customMapsService';
+import { NoteTranslation } from './NoteTranslation';
 
 interface AdminNotesManagerProps {
   notes: Note[];
@@ -350,11 +352,20 @@ export const AdminNotesManager = ({
                       <p className="font-mono text-[11px] text-stone-500">{note.id}</p>
                     </td>
                     <td className="py-2.5 px-3 max-w-md space-y-1">
-                      <p className="text-stone-800 line-clamp-2 break-words">
+                      <p
+                        className="text-stone-800 line-clamp-2 break-words"
+                        lang={note.content ? getNoteLanguageTag(note.language) : undefined}
+                        dir="auto"
+                      >
                         {note.content
                           ? getPlainTextExcerpt(note.content, note.contentFormat, 160)
                           : t('admin.notes.audio_note', '(Audio note)')}
                       </p>
+                      <NoteTranslation
+                        content={note.content || ''}
+                        contentFormat={note.contentFormat}
+                        language={note.language}
+                      />
                       {normalizeGroupName(note.group) && (
                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-50 text-[#0d9488] border border-teal-100 text-[10px] font-semibold">
                           <Folder className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />

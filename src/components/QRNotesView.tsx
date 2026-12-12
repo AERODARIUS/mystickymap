@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { User } from 'firebase/auth';
 import { Note } from '../types';
 import { SpeechButton } from './SpeechButton';
-import { RichTextViewer } from './RichTextViewer';
+import { NoteContent } from './NoteTranslation';
 import { doc, getDoc } from 'firebase/firestore';
 import { db, logAnalyticsEvent } from '../firebase';
 import { measureAsync } from '../services/performance';
@@ -278,9 +278,11 @@ export const QRNotesView = ({
 
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin px-5 py-6">
             <div className="text-lg font-handwriting leading-relaxed">
-              <RichTextViewer
+              <NoteContent
+                key={scannedNote.id}
                 content={scannedNote.content || ''}
                 contentFormat={scannedNote.contentFormat}
+                language={scannedNote.language}
                 variant="note"
                 tone="dark"
                 stopLinkPropagation
@@ -419,9 +421,11 @@ export const QRNotesView = ({
                       { scannedNote.privacy === 'public' && <Globe className="w-4 h-4 text-white/80" /> }
                     </div>
                     <div className="text-base font-handwriting leading-relaxed max-h-[50dvh] overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin">
-                      <RichTextViewer
+                      <NoteContent
+                        key={scannedNote.id}
                         content={scannedNote.content || ''}
                         contentFormat={scannedNote.contentFormat}
+                        language={scannedNote.language}
                         variant="note"
                         tone="dark"
                         stopLinkPropagation

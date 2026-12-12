@@ -322,6 +322,16 @@ const resources = {
         stop: "Stop listening",
         listen: "Listen to note"
       },
+      note_translation: {
+        translate: "Translate to {{language}} with Google Translate",
+        hide: "Hide translation",
+        loading: "Translating…",
+        ready: "Translation ready.",
+        machine: "Machine translation",
+        error: "The note couldn't be translated. Try again.",
+        attribution: "Powered by Google Translate",
+        disclaimer: "Translation disclaimer"
+      },
       comments: {
         title: "Discussion",
         reply: "Reply",
@@ -1320,6 +1330,16 @@ const resources = {
       speech: {
         stop: "Dejar de escuchar",
         listen: "Escuchar nota"
+      },
+      note_translation: {
+        translate: "Traducir al {{language}} con Google Translate",
+        hide: "Ocultar traducción",
+        loading: "Traduciendo…",
+        ready: "Traducción lista.",
+        machine: "Traducción automática",
+        error: "No se pudo traducir la nota. Volvé a intentarlo.",
+        attribution: "Con la tecnología de Google Translate",
+        disclaimer: "Aviso sobre la traducción"
       },
       comments: {
         title: "Discusión",
@@ -2320,6 +2340,16 @@ const resources = {
         stop: "Parar de ouvir",
         listen: "Ouvir nota"
       },
+      note_translation: {
+        translate: "Traduzir para {{language}} com o Google Translate",
+        hide: "Ocultar tradução",
+        loading: "Traduzindo…",
+        ready: "Tradução pronta.",
+        machine: "Tradução automática",
+        error: "Não foi possível traduzir a nota. Tente novamente.",
+        attribution: "Com a tecnologia do Google Translate",
+        disclaimer: "Aviso sobre a tradução"
+      },
       comments: {
         title: "Discussão",
         reply: "Responder",
@@ -3318,6 +3348,16 @@ const resources = {
       speech: {
         stop: "Arrêter l'écoute",
         listen: "Écouter la note"
+      },
+      note_translation: {
+        translate: "Traduire en {{language}} avec Google Translate",
+        hide: "Masquer la traduction",
+        loading: "Traduction en cours…",
+        ready: "Traduction prête.",
+        machine: "Traduction automatique",
+        error: "Impossible de traduire la note. Réessayez.",
+        attribution: "Fourni par Google Translate",
+        disclaimer: "Avertissement sur la traduction"
       },
       comments: {
         title: "Discussion",

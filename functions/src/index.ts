@@ -4,6 +4,7 @@ import * as logger from "firebase-functions/logger";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { contactEmailConfig, deliverContactMessage } from "./contact";
+export { translateNoteText } from "./translation";
 
 const DATABASE_ID =
   process.env.FIRESTORE_DATABASE_ID || "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6";

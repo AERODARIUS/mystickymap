@@ -41,7 +41,7 @@ import {
 } from '../lib/markerClustering';
 import { ClusterNotesSheet } from './ClusterNotesSheet';
 import { SpeechButton } from './SpeechButton';
-import { RichTextViewer } from './RichTextViewer';
+import { NoteContent } from './NoteTranslation';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { MapOverlayErrorBoundary } from './MapOverlayErrorBoundary';
@@ -544,9 +544,11 @@ export const MapMarkers = ({
           )}
 
           <div className="mt-5 text-base text-stone-800 font-medium leading-relaxed">
-            <RichTextViewer
+            <NoteContent
+              key={resolvedSelectedNote.id}
               content={resolvedSelectedNote.content || ''}
               contentFormat={resolvedSelectedNote.contentFormat}
+              language={resolvedSelectedNote.language}
               variant="note"
               tone="light"
               stopLinkPropagation
@@ -906,9 +908,11 @@ export const MapMarkers = ({
               </div>
             )}
             <div className="text-sm text-stone-800 font-medium leading-relaxed">
-              <RichTextViewer
+              <NoteContent
+                key={resolvedSelectedNote.id}
                 content={resolvedSelectedNote.content || ''}
                 contentFormat={resolvedSelectedNote.contentFormat}
+                language={resolvedSelectedNote.language}
                 variant="compact"
                 tone="light"
                 stopLinkPropagation

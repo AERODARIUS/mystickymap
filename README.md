@@ -115,6 +115,17 @@ in the app bundle. Returning users see them once per browser or installed app
 after opening the new version. A redeploy with the same release number keeps
 the notice dismissed.
 
+### Note translation
+
+Spotheon uses [Google Translate](https://cloud.google.com/translate/) to translate notes on request. The app sends the note's plain text and language codes to the Cloud Translation API when the reader selects the translation action. The original stays visible beside the labeled result. See the [Google translation disclaimer](https://docs.cloud.google.com/translate/attribution#disclaimer).
+
+To enable the feature in a Firebase deployment, enable `translate.googleapis.com` in its Google Cloud project with billing enabled. Grant the runtime service account for `translateNoteText` the Cloud Translation API User role (`roles/cloudtranslate.user`). The callable requires Firebase App Check from the web client and supports readers who haven't signed in. Deploy it together with the updated Hosting build.
+
+```bash
+npm run build
+firebase deploy --only functions:translateNoteText,hosting --project mystickymap
+```
+
 ### Contact email
 
 The contact form calls the `sendContactMessage` Firebase function in

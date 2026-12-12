@@ -10,6 +10,7 @@ export interface RichTextViewerProps {
   tone?: 'light' | 'dark';
   className?: string;
   stopLinkPropagation?: boolean;
+  lang?: string;
 }
 
 const NOTE_ALLOWED_ELEMENTS = [
@@ -35,6 +36,7 @@ export const RichTextViewer: React.FC<RichTextViewerProps> = ({
   tone = 'light',
   className = '',
   stopLinkPropagation = false,
+  lang,
 }) => {
   if (!content) {
     return null;
@@ -43,7 +45,7 @@ export const RichTextViewer: React.FC<RichTextViewerProps> = ({
   // Backward compatibility: render legacy plain-text notes/comments literally
   if (contentFormat !== 'markdown') {
     return (
-      <div className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${className}`}>
+      <div lang={lang} dir={lang ? 'auto' : undefined} className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${className}`}>
         {content}
       </div>
     );
@@ -115,6 +117,8 @@ export const RichTextViewer: React.FC<RichTextViewerProps> = ({
 
   return (
     <div
+      lang={lang}
+      dir={lang ? 'auto' : undefined}
       className={`rich-text-viewer break-words [overflow-wrap:anywhere] ${
         isComment ? 'text-sm leading-relaxed' : ''
       } ${className}`}

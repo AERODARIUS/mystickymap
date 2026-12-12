@@ -29,6 +29,7 @@ import {
 import { AdminCsvImporter } from './AdminCsvImporter';
 import { AdminNotesManager } from './AdminNotesManager';
 import { AdminCustomMapsManager } from './AdminCustomMapsManager';
+import { NoteContent } from './NoteTranslation';
 import { RichTextViewer } from './RichTextViewer';
 import { syncAdminModerationToCustomMaps } from '../services/customMapsService';
 
@@ -465,12 +466,11 @@ const ReportCard = ({
               </div>
             </div>
             <div className="text-xs text-stone-800 leading-relaxed bg-white p-3 rounded-lg border border-stone-200 max-h-44 overflow-y-auto">
-              <RichTextViewer
-                content={comment ? comment.content : (note?.content || '')}
-                contentFormat={comment ? comment.contentFormat : note?.contentFormat}
-                variant={comment ? 'comment' : 'note'}
-                tone="light"
-              />
+              {comment ? (
+                <RichTextViewer content={comment.content} contentFormat={comment.contentFormat} variant="comment" />
+              ) : (
+                <NoteContent content={note?.content || ''} contentFormat={note?.contentFormat} language={note?.language} />
+              )}
             </div>
             {comment && (
               <p className="text-[11px] text-stone-500">

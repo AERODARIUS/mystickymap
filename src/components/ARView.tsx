@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Note } from '../types';
 import { calculateBearing, calculateDistance } from '../lib/utils';
 import { SpeechButton } from './SpeechButton';
-import { RichTextViewer } from './RichTextViewer';
+import { NoteContent } from './NoteTranslation';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { logAnalyticsEvent } from '../firebase';
 import { AppView } from '../lib/viewRouting';
@@ -150,9 +150,10 @@ export const ARView = ({
                         </div>
                       </div>
                       <div className="text-[13px] leading-snug font-medium max-h-48 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin">
-                        <RichTextViewer
+                        <NoteContent
                           content={note.content || ''}
                           contentFormat={note.contentFormat}
+                          language={note.language}
                           variant="compact"
                           tone="dark"
                           stopLinkPropagation

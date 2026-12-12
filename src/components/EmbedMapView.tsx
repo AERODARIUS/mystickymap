@@ -53,9 +53,10 @@ import {
 import { resolveMapId, WORLD_VIEW_CENTER } from '../lib/mapConfig';
 import { extractAvailableGroups, getGroupKey, normalizeGroupName } from '../lib/groups';
 import { getPlainTextExcerpt, markdownToPlainText } from '../lib/richText';
+import { getNoteLanguageTag } from '../lib/noteTranslation';
 import { checkAndRecordEmbedLoad } from '../services/customMapsService';
 import { Logo } from './Logo';
-import { RichTextViewer } from './RichTextViewer';
+import { NoteContent, NoteTranslation } from './NoteTranslation';
 
 export type EmbedBlockReason =
   | 'feature_disabled'
@@ -839,42 +840,55 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
             ) : (
               filteredNotes.map((note) => {
                 const groupLabel = normalizeGroupName(note.group);
+                const excerpt = getPlainTextExcerpt(note.content || '', note.contentFormat, 90);
                 return (
-                  <button
-                    key={note.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedNoteId(note.id);
-                      if (compact) setIsListOpen(false);
-                    }}
-                    className={`w-full text-left px-3.5 py-2.5 flex items-start gap-2.5 transition-colors cursor-pointer ${
-                      selectedNoteId === note.id
-                        ? isDark
-                          ? 'bg-stone-800'
-                          : 'bg-teal-50/70'
-                        : isDark
-                          ? 'hover:bg-stone-800/60'
-                          : 'hover:bg-stone-50'
-                    }`}
-                  >
-                    <span
-                      className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 border border-white/20"
-                      style={{ backgroundColor: note.color || accentColor }}
+                  <div key={note.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedNoteId(note.id);
+                        if (compact) setIsListOpen(false);
+                      }}
+                      className={`w-full text-left px-3.5 py-2.5 flex items-start gap-2.5 transition-colors cursor-pointer ${
+                        selectedNoteId === note.id
+                          ? isDark
+                            ? 'bg-stone-800'
+                            : 'bg-teal-50/70'
+                          : isDark
+                            ? 'hover:bg-stone-800/60'
+                            : 'hover:bg-stone-50'
+                      }`}
                     >
-                      {note.emoji || '📍'}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold line-clamp-2">
-                        {getPlainTextExcerpt(note.content || '', note.contentFormat, 90) ||
-                          t('cluster.empty_note', 'Untitled note')}
-                      </p>
-                      {groupLabel && (
-                        <span className={`text-[10px] font-medium ${mutedTextClass}`}>
-                          {groupLabel}
-                        </span>
-                      )}
+                      <span
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 border border-white/20"
+                        style={{ backgroundColor: note.color || accentColor }}
+                      >
+                        {note.emoji || '📍'}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className="text-xs font-semibold line-clamp-2"
+                          lang={excerpt ? getNoteLanguageTag(note.language) : undefined}
+                          dir="auto"
+                        >
+                          {excerpt || t('cluster.empty_note', 'Untitled note')}
+                        </p>
+                        {groupLabel && (
+                          <span className={`text-[10px] font-medium ${mutedTextClass}`}>
+                            {groupLabel}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                    <div className="px-3.5 pb-2 empty:hidden">
+                      <NoteTranslation
+                        content={note.content || ''}
+                        contentFormat={note.contentFormat}
+                        language={note.language}
+                        tone={isDark ? 'dark' : 'light'}
+                      />
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -918,9 +932,11 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
           </div>
 
           <div className="text-xs max-h-36 overflow-y-auto pr-1">
-            <RichTextViewer
+            <NoteContent
+              key={selectedNote.id}
               content={selectedNote.content || ''}
               contentFormat={selectedNote.contentFormat}
+              language={selectedNote.language}
               variant="compact"
               tone={isDark ? 'dark' : 'light'}
             />

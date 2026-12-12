@@ -45,6 +45,7 @@ import { resolveDefaultNoteLanguage } from '../lib/language';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { isNoteExpired, timestampToCalendarDate } from '../lib/expiration';
 import { normalizeGroupName } from '../lib/groups';
+import { getNoteLanguageTag } from '../lib/noteTranslation';
 import { getPlainTextExcerpt } from '../lib/richText';
 import {
   assignExistingNoteToMap,
@@ -55,6 +56,7 @@ import {
 import { EmbedMapView } from './EmbedMapView';
 import { EmbedMapDialog } from './EmbedMapDialog';
 import { NoteCreator } from './NoteCreator';
+import { NoteTranslation } from './NoteTranslation';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 
 interface CustomMapEditorProps {
@@ -848,6 +850,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
                   const expired = isNoteExpired(note);
                   const isBusy = noteActionBusyId === note.id;
                   const grp = normalizeGroupName(note.group);
+                  const excerpt = getPlainTextExcerpt(note.content || '', note.contentFormat, 90);
                   return (
                     <div
                       key={note.id}
@@ -862,9 +865,12 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
                             {note.emoji || '📍'}
                           </span>
                           <div className="min-w-0">
-                            <p className="text-xs font-semibold text-stone-900 line-clamp-2">
-                              {getPlainTextExcerpt(note.content || '', note.contentFormat, 90) ||
-                                t('cluster.empty_note', 'Untitled note')}
+                            <p
+                              className="text-xs font-semibold text-stone-900 line-clamp-2"
+                              lang={excerpt ? getNoteLanguageTag(note.language) : undefined}
+                              dir="auto"
+                            >
+                              {excerpt || t('cluster.empty_note', 'Untitled note')}
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
                               <span className="px-1.5 py-0.5 rounded bg-white border border-stone-200 font-bold text-stone-600 uppercase">
@@ -890,6 +896,14 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
                           </div>
                         </div>
                       </div>
+
+                      {!noteModalState.open && !isExistingPickerOpen && (
+                        <NoteTranslation
+                          content={note.content || ''}
+                          contentFormat={note.contentFormat}
+                          language={note.language}
+                        />
+                      )}
 
                       <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-stone-200/70">
                         <button

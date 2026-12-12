@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { useComments } from '../hooks/useComments';
+import { NoteContent } from './NoteTranslation';
 import { RichTextViewer } from './RichTextViewer';
 import type { RichTextEditorChangeMeta, RichTextEditorHandle } from './RichTextEditor';
 import { validateContentLimits } from '../lib/richText';
@@ -152,9 +153,11 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
               )}
               <div className="flex items-center justify-between gap-4">
                 <div className="text-sm text-stone-600 flex-1 max-h-36 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin min-w-0">
-                  <RichTextViewer
+                  <NoteContent
+                    key={note.id}
                     content={note.content || ''}
                     contentFormat={note.contentFormat}
+                    language={note.language}
                     variant="compact"
                     tone="light"
                   />
