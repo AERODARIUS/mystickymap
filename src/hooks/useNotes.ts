@@ -67,13 +67,47 @@ interface SkewRetryState {
   minAnchorMs: number;
 }
 
-export const useNotes = (user: User | null, isAuthReady: boolean) => {
+export interface UseNotesOptions {
+  skipPublic?: boolean;
+  pauseAll?: boolean;
+  initialOwnerPageSize?: number;
+}
+
+const DEFAULT_SPATIAL_OWNER_PAGE_SIZE = 200;
+
+export const useNotes = (
+  user: User | null,
+  isAuthReady: boolean,
+  options: UseNotesOptions = {}
+) => {
+  const skipPublic = Boolean(options.skipPublic);
+  const pauseAll = Boolean(options.pauseAll);
+  const initialOwnerPageSize =
+    options.initialOwnerPageSize ??
+    (skipPublic ? DEFAULT_SPATIAL_OWNER_PAGE_SIZE : 0);
+
   const [notes, setNotes] = useState<Note[]>([]);
   const [myNotes, setMyNotes] = useState<Note[]>([]);
   const [loading, setLoading] = useState(true);
   const [queryCycle, setQueryCycle] = useState(0);
-
   const userId = user?.uid ?? null;
+  const paginationScopeKey = `${userId ?? 'anon'}:${initialOwnerPageSize}`;
+  const [ownerPagination, setOwnerPagination] = useState<{
+    scopeKey: string;
+    limit: number;
+  }>({ scopeKey: paginationScopeKey, limit: initialOwnerPageSize });
+  const ownerLimit =
+    ownerPagination.scopeKey === paginationScopeKey
+      ? ownerPagination.limit
+      : initialOwnerPageSize;
+  const [hasMoreOwnerState, setHasMoreOwnerState] = useState<{
+    uid: string;
+    hasMore: boolean;
+  } | null>(null);
+  const hasMoreMyNotes = Boolean(
+    userId && hasMoreOwnerState?.uid === userId && hasMoreOwnerState.hasMore
+  );
+
   const publicDocsRef = useRef<Note[]>([]);
   const ownerDocsRef = useRef<Note[]>([]);
   const clockOffsetMsRef = useRef(0);
@@ -108,6 +142,19 @@ export const useNotes = (user: User | null, isAuthReady: boolean) => {
     [userId, getAlignedNowMs]
   );
 
+  const loadMoreMyNotes = useCallback(() => {
+    setOwnerPagination((prev) => {
+      const current = prev.scopeKey === paginationScopeKey ? prev.limit : initialOwnerPageSize;
+      return {
+        scopeKey: paginationScopeKey,
+        limit:
+          current > 0
+            ? current + DEFAULT_SPATIAL_OWNER_PAGE_SIZE
+            : DEFAULT_SPATIAL_OWNER_PAGE_SIZE,
+      };
+    });
+  }, [paginationScopeKey, initialOwnerPageSize]);
+
   const refresh = useCallback(() => {
     skewStateRef.current = {
       userId,
@@ -116,9 +163,11 @@ export const useNotes = (user: User | null, isAuthReady: boolean) => {
       minAnchorMs: 0,
     };
     recomputePartition(getAlignedNowMs());
-    setQueryCycle((c) => c + 1);
+    if (!skipPublic) {
+      setQueryCycle((c) => c + 1);
+    }
     void syncServerClock();
-  }, [userId, recomputePartition, getAlignedNowMs, syncServerClock]);
+  }, [userId, skipPublic, recomputePartition, getAlignedNowMs, syncServerClock]);
 
   // Pre-align clock offset with authoritative server UTC time on mount
   useEffect(() => {
@@ -141,16 +190,17 @@ export const useNotes = (user: User | null, isAuthReady: boolean) => {
   const hasRecordedInitialLoadRef = useRef(false);
 
   useEffect(() => {
-    if (!isAuthReady) return;
+    if (!isAuthReady || pauseAll) return;
 
     let isActive = true;
     let retryingPublic = false;
-    let publicLoaded = false;
+    let publicLoaded = skipPublic;
     let ownerLoaded = !userId;
 
     if (!hasRecordedInitialLoadRef.current && !initialLoadTraceRef.current) {
       initialLoadTraceRef.current = startTrace('notes_initial_load', {
         authenticated: userId ? 'true' : 'false',
+        spatial_mode: skipPublic ? 'true' : 'false',
       });
     }
 
@@ -230,31 +280,40 @@ export const useNotes = (user: User | null, isAuthReady: boolean) => {
       }
     };
 
-    const publicQuery = buildPublicActiveNotesQuery(db, anchorMs);
-    const unsubscribePublic = onSnapshot(
-      publicQuery,
-      (snapshot) => {
-        if (!isActive) return;
-        skewStateRef.current.attempt = 0;
-        skewStateRef.current.serverSynced = false;
-        skewStateRef.current.minAnchorMs = 0;
+    let unsubscribePublic: (() => void) | undefined;
+    if (skipPublic) {
+      publicDocsRef.current = [];
+      publicLoaded = true;
+      recomputePartition(getAlignedNowMs());
+      finishIfReady();
+    } else {
+      const publicQuery = buildPublicActiveNotesQuery(db, anchorMs);
+      unsubscribePublic = onSnapshot(
+        publicQuery,
+        (snapshot) => {
+          if (!isActive) return;
+          skewStateRef.current.attempt = 0;
+          skewStateRef.current.serverSynced = false;
+          skewStateRef.current.minAnchorMs = 0;
 
-        publicDocsRef.current = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        })) as Note[];
-        publicLoaded = true;
-        recomputePartition(getAlignedNowMs());
-        finishIfReady();
-      },
-      (error) => {
-        void handlePublicError(error);
-      }
-    );
+          publicDocsRef.current = snapshot.docs.map((docSnap) => ({
+            id: docSnap.id,
+            ...docSnap.data(),
+          })) as Note[];
+          publicLoaded = true;
+          recomputePartition(getAlignedNowMs());
+          finishIfReady();
+        },
+        (error) => {
+          void handlePublicError(error);
+        }
+      );
+    }
 
     let unsubscribeOwner: (() => void) | undefined;
     if (userId) {
-      const ownerQuery = buildOwnerNotesQuery(db, userId);
+      const pageSizeArg = ownerLimit > 0 ? ownerLimit : undefined;
+      const ownerQuery = buildOwnerNotesQuery(db, userId, pageSizeArg);
       unsubscribeOwner = onSnapshot(
         ownerQuery,
         (snapshot) => {
@@ -263,6 +322,10 @@ export const useNotes = (user: User | null, isAuthReady: boolean) => {
             id: docSnap.id,
             ...docSnap.data(),
           })) as Note[];
+          setHasMoreOwnerState({
+            uid: userId,
+            hasMore: Boolean(pageSizeArg && snapshot.docs.length >= pageSizeArg),
+          });
           ownerLoaded = true;
           recomputePartition(getAlignedNowMs());
           finishIfReady();
@@ -282,10 +345,20 @@ export const useNotes = (user: User | null, isAuthReady: boolean) => {
 
     return () => {
       isActive = false;
-      unsubscribePublic();
+      if (unsubscribePublic) unsubscribePublic();
       if (unsubscribeOwner) unsubscribeOwner();
     };
-  }, [isAuthReady, userId, queryCycle, recomputePartition, getAlignedNowMs, syncServerClock]);
+  }, [
+    isAuthReady,
+    pauseAll,
+    skipPublic,
+    userId,
+    ownerLimit,
+    queryCycle,
+    recomputePartition,
+    getAlignedNowMs,
+    syncServerClock,
+  ]);
 
-  return { notes, myNotes, loading, refresh };
+  return { notes, myNotes, loading, refresh, hasMoreMyNotes, loadMoreMyNotes };
 };

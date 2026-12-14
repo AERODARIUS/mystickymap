@@ -17,6 +17,7 @@ import type { RichTextEditorChangeMeta, RichTextEditorHandle } from './RichTextE
 import { validateContentLimits } from '../lib/richText';
 import { isNoteExpired } from '../lib/expiration';
 import { verifyProtectedAction } from '../lib/fraudDefense';
+import { useSpatialNotesOptional } from '../context/SpatialNotesContext';
 
 const LazyRichTextEditor = lazy(() => import('./RichTextEditor'));
 
@@ -29,11 +30,14 @@ interface CommentsViewProps {
   onReportComment: (comment: Comment) => void;
   onReportNote: (note: Note) => void;
   onRequestVerifyEmail?: () => void;
+  onEnsureNoteDetail?: (noteId: string) => Promise<Note | null> | void;
 }
 
-export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReportComment, onReportNote, onRequestVerifyEmail }: CommentsViewProps) => {
+export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReportComment, onReportNote, onRequestVerifyEmail, onEnsureNoteDetail }: CommentsViewProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
+  const spatial = useSpatialNotesOptional();
+  const [hydratedNote, setHydratedNote] = useState<Note | null>(null);
   const [commentMarkdown, setCommentMarkdown] = useState('');
   const [visibleLength, setVisibleLength] = useState(0);
   const [storageLength, setStorageLength] = useState(0);
@@ -41,6 +45,26 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
   const { comments, loading, addComment, deleteComment } = useComments(note?.id || null, user);
   const scrollRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<RichTextEditorHandle>(null);
+
+  useEffect(() => {
+    if (!isOpen || !note?.isPartialBody) return;
+    const loader = onEnsureNoteDetail ?? (spatial?.enabled ? spatial.ensureNoteDetail : undefined);
+    if (!loader) return;
+    let active = true;
+    Promise.resolve(loader(note.id)).then((fullNote) => {
+      if (active && fullNote) {
+        setHydratedNote(fullNote);
+      }
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen, note?.id, note?.isPartialBody, onEnsureNoteDetail, spatial]);
+
+  const effectiveNote =
+    note && hydratedNote && hydratedNote.id === note.id && note.isPartialBody
+      ? hydratedNote
+      : note;
 
   // Auto-scroll to bottom when comments change
   useEffect(() => {
@@ -154,10 +178,10 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
               <div className="flex items-center justify-between gap-4">
                 <div className="text-sm text-stone-600 flex-1 max-h-36 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin min-w-0">
                   <NoteContent
-                    key={note.id}
-                    content={note.content || ''}
-                    contentFormat={note.contentFormat}
-                    language={note.language}
+                    key={effectiveNote?.id || note.id}
+                    content={effectiveNote?.content || ''}
+                    contentFormat={effectiveNote?.contentFormat}
+                    language={effectiveNote?.language}
                     variant="compact"
                     tone="light"
                   />

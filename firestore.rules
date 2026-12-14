@@ -437,5 +437,35 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if false; // Backend only
     }
+
+    // Derived spatial cell metadata, pins, bounded change feeds, and coarse cluster summaries.
+    // All writes are strictly forbidden from clients and managed exclusively by trusted backend code.
+    match /spatialCells/{cellKey} {
+      allow get: if isValidId(cellKey);
+      allow list: if false;
+      allow write: if false;
+
+      match /pins/{noteId} {
+        allow get, list: if isValidId(cellKey) &&
+                          resource.data.privacy == 'public' &&
+                          (!('moderationState' in resource.data) || resource.data.moderationState == 'visible') &&
+                          isNotExpired(resource.data);
+        allow write: if false;
+      }
+
+      match /changes/{changeId} {
+        allow get, list: if isValidId(cellKey);
+        allow write: if false;
+      }
+    }
+
+    match /spatialClusterCells/{coarseKey} {
+      allow get, list: if isValidId(coarseKey);
+      allow write: if false;
+    }
+
+    match /spatialNoteIndex/{noteId} {
+      allow read, write: if false;
+    }
   }
 }

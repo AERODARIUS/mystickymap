@@ -10,6 +10,8 @@ import {
 } from '../lib/mapConfig';
 import type { SharedGeographicArea } from '../lib/filterUrlCodec';
 
+import type { TileBounds } from '../lib/spatialTypes';
+
 function zoomFromRadiusMeters(radius?: number): number {
   if (!radius || !Number.isFinite(radius)) return DEFAULT_USER_ZOOM;
   if (radius <= 250) return 17;
@@ -49,7 +51,7 @@ export const MapController = ({
   onInitialPositionComplete: () => void;
   isLocationDenied?: boolean;
   sharedGeoArea?: SharedGeographicArea | null;
-  onViewportChange?: (viewport: { lat: number; lng: number; zoom: number }) => void;
+  onViewportChange?: (viewport: { lat: number; lng: number; zoom: number; bounds?: TileBounds | null }) => void;
 }) => {
   const map = useMap();
   const hasJumpedToInitial = useRef(false);
@@ -58,7 +60,7 @@ export const MapController = ({
   const lastHandledFocusNonceRef = useRef(0);
   const lastAppliedSharedGeoKeyRef = useRef<string | null>(null);
 
-  // Report current viewport center & zoom on map idle so Share Filters can optionally include map area
+  // Report current viewport center, zoom & bounds on map idle so Share Filters and spatial loading stay bounded
   useEffect(() => {
     if (!map || !onViewportChange) return;
 
@@ -66,10 +68,25 @@ export const MapController = ({
       const center = typeof map.getCenter === 'function' ? map.getCenter() : null;
       const zoom = typeof map.getZoom === 'function' ? map.getZoom() : undefined;
       if (!center) return;
+      let bounds: TileBounds | null = null;
+      const rawBounds = typeof map.getBounds === 'function' ? map.getBounds() : null;
+      if (rawBounds) {
+        const ne = rawBounds.getNorthEast?.();
+        const sw = rawBounds.getSouthWest?.();
+        if (ne && sw) {
+          bounds = {
+            north: ne.lat(),
+            south: sw.lat(),
+            east: ne.lng(),
+            west: sw.lng(),
+          };
+        }
+      }
       onViewportChange({
         lat: center.lat(),
         lng: center.lng(),
         zoom: zoom ?? DEFAULT_USER_ZOOM,
+        bounds,
       });
     };
 

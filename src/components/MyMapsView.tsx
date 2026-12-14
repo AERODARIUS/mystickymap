@@ -29,6 +29,7 @@ import { CustomMapEditor } from './CustomMapEditor';
 import { EmbedMapView } from './EmbedMapView';
 import { EmbedMapDialog } from './EmbedMapDialog';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
+import { useSpatialNotesOptional } from '../context/SpatialNotesContext';
 
 interface MyMapsViewProps {
   user: User;
@@ -102,6 +103,7 @@ export const MyMapsView: React.FC<MyMapsViewProps> = ({
   isMapUnavailable = false,
 }) => {
   const { t } = useTranslation();
+  const spatial = useSpatialNotesOptional();
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createDesc, setCreateDesc] = useState('');
@@ -614,7 +616,7 @@ export const MyMapsView: React.FC<MyMapsViewProps> = ({
               previewNotes={ownerNotes.filter(
                 (n) => Array.isArray(n.customMapIds) && n.customMapIds.includes(previewingMap.id)
               )}
-              publicNotes={publicNotes}
+              publicNotes={spatial?.enabled ? undefined : publicNotes}
               isOwnerPreview
               isMapUnavailable={isMapUnavailable}
             />

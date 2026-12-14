@@ -57,6 +57,9 @@ import { getNoteLanguageTag } from '../lib/noteTranslation';
 import { checkAndRecordEmbedLoad } from '../services/customMapsService';
 import { Logo } from './Logo';
 import { NoteContent, NoteTranslation } from './NoteTranslation';
+import { useFeatureFlags } from '../hooks/useFeatureFlags';
+import { useSpatialNotesOptional } from '../context/SpatialNotesContext';
+import type { TileBounds } from '../lib/spatialTypes';
 
 export type EmbedBlockReason =
   | 'feature_disabled'
@@ -73,7 +76,7 @@ interface EmbedMapViewProps {
   previewMap?: CustomMap | null;
   previewNotes?: Note[];
   isOwnerPreview?: boolean;
-  onViewportChange?: (viewport: { lat: number; lng: number; zoom: number }) => void;
+  onViewportChange?: (viewport: { lat: number; lng: number; zoom: number; bounds?: TileBounds | null }) => void;
   compact?: boolean;
 }
 
@@ -98,7 +101,7 @@ function EmbedMapController({
   selectedNote: Note | null;
   visitorLocation: { lat: number; lng: number } | null;
   zoomCommand: { delta: number; nonce: number } | null;
-  onViewportChange?: (viewport: { lat: number; lng: number; zoom: number }) => void;
+  onViewportChange?: (viewport: { lat: number; lng: number; zoom: number; bounds?: TileBounds | null }) => void;
 }) {
   const map = useMap();
   const hasAutoFittedRef = useRef<string | null>(null);
@@ -110,13 +113,29 @@ function EmbedMapController({
       const center = map.getCenter?.();
       const zoom = map.getZoom?.();
       if (center && typeof zoom === 'number') {
+        let bounds: TileBounds | null = null;
+        const rawBounds = typeof map.getBounds === 'function' ? map.getBounds() : null;
+        if (rawBounds) {
+          const ne = rawBounds.getNorthEast?.();
+          const sw = rawBounds.getSouthWest?.();
+          if (ne && sw) {
+            bounds = {
+              north: ne.lat(),
+              south: sw.lat(),
+              east: ne.lng(),
+              west: sw.lng(),
+            };
+          }
+        }
         onViewportChange({
           lat: Number(center.lat().toFixed(6)),
           lng: Number(center.lng().toFixed(6)),
           zoom: Math.round(zoom),
+          bounds,
         });
       }
     };
+    handleIdle();
     const listener = map.addListener?.('idle', handleIdle);
     return () => {
       listener?.remove?.();
@@ -187,7 +206,25 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
   compact = false,
 }) => {
   const { t } = useTranslation();
+  const { flags } = useFeatureFlags();
+  const spatial = useSpatialNotesOptional();
+  const useSpatialPublic = Boolean(flags.enableSpatialLoading && spatial?.enabled);
   const isInlinePreview = Boolean(previewMap);
+
+  const [embedViewport, setEmbedViewport] = useState<{
+    lat: number;
+    lng: number;
+    zoom: number;
+    bounds?: TileBounds | null;
+  } | null>(null);
+
+  const handleEmbedViewportChange = useCallback(
+    (vp: { lat: number; lng: number; zoom: number; bounds?: TileBounds | null }) => {
+      setEmbedViewport(vp);
+      onViewportChange?.(vp);
+    },
+    [onViewportChange]
+  );
 
   const [remoteState, setRemoteState] = useState<{
     resolvedKey: string | null;
@@ -209,6 +246,7 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
   const [selectedGroupKey, setSelectedGroupKey] = useState<string>('all');
   const [isListOpen, setIsListOpen] = useState(false);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [hydratedSelectedNote, setHydratedSelectedNote] = useState<Note | null>(null);
   const [visitorLocation, setVisitorLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [geoStatus, setGeoStatus] = useState<'idle' | 'locating' | 'denied'>('idle');
   const [zoomCommand, setZoomCommand] = useState<{ delta: number; nonce: number } | null>(null);
@@ -397,7 +435,8 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
     };
   }, [isInlinePreview, activeMap, activeBlockReason]);
 
-  // Load public Spotheon notes when includePublicNotes is turned on and caller didn't supply them
+  // Load public Spotheon notes when includePublicNotes is turned on and caller didn't supply them.
+  // When enableSpatialLoading is active, drive bounded spatial viewport/radius queries instead of a global collection query.
   useEffect(() => {
     if (
       !activeMap ||
@@ -405,6 +444,30 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
       !activeMap.includePublicNotes ||
       passedPublicNotes !== undefined
     ) {
+      spatial?.clearEmbedScope();
+      return;
+    }
+
+    if (useSpatialPublic && spatial) {
+      if (activeMap.publicFilter?.center && activeMap.publicFilter?.radiusMeters) {
+        spatial.setEmbedRadiusTarget(
+          activeMap.publicFilter.center,
+          activeMap.publicFilter.radiusMeters
+        );
+      } else if (embedViewport?.bounds) {
+        spatial.setEmbedViewport(embedViewport.bounds, embedViewport.zoom);
+      } else if (activeMap.initialCenter) {
+        const c = activeMap.initialCenter;
+        spatial.setEmbedViewport(
+          {
+            north: c.lat + 0.02,
+            south: c.lat - 0.02,
+            east: c.lng + 0.02,
+            west: c.lng - 0.02,
+          },
+          activeMap.initialZoom || 12
+        );
+      }
       return;
     }
 
@@ -425,7 +488,20 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeMap, activeBlockReason, passedPublicNotes]);
+  }, [
+    activeMap,
+    activeBlockReason,
+    passedPublicNotes,
+    useSpatialPublic,
+    spatial,
+    embedViewport,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      spatial?.clearEmbedScope();
+    };
+  }, [spatial]);
 
   const combinedNotes = useMemo(() => {
     if (!activeMap) return [];
@@ -442,7 +518,9 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
     }
 
     if (activeMap.includePublicNotes) {
-      const publicSource = passedPublicNotes ?? fetchedPublicNotes;
+      const publicSource =
+        passedPublicNotes ??
+        (useSpatialPublic && spatial ? spatial.embedScope.notes : fetchedPublicNotes);
       const eligiblePublic = filterPublicNotesForCustomMap(publicSource, activeMap);
       for (const note of eligiblePublic) {
         if (!byId.has(note.id)) {
@@ -452,7 +530,16 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
     }
 
     return Array.from(byId.values());
-  }, [activeMap, isInlinePreview, previewNotes, publishedNotes, passedPublicNotes, fetchedPublicNotes]);
+  }, [
+    activeMap,
+    isInlinePreview,
+    previewNotes,
+    publishedNotes,
+    passedPublicNotes,
+    useSpatialPublic,
+    spatial,
+    fetchedPublicNotes,
+  ]);
 
   const availableGroups = useMemo(() => extractAvailableGroups(combinedNotes), [combinedNotes]);
 
@@ -481,10 +568,31 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
     });
   }, [combinedNotes, selectedGroupKey, searchQuery]);
 
-  const selectedNote = useMemo(
+  const baseSelectedNote = useMemo(
     () => filteredNotes.find((n) => n.id === selectedNoteId) ?? null,
     [filteredNotes, selectedNoteId]
   );
+
+  useEffect(() => {
+    if (!baseSelectedNote?.isPartialBody || !useSpatialPublic || !spatial) return;
+    let active = true;
+    void spatial.ensureNoteDetail(baseSelectedNote.id).then((full) => {
+      if (active && full) {
+        setHydratedSelectedNote(full);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [baseSelectedNote?.id, baseSelectedNote?.isPartialBody, useSpatialPublic, spatial]);
+
+  const selectedNote =
+    baseSelectedNote &&
+    hydratedSelectedNote &&
+    hydratedSelectedNote.id === baseSelectedNote.id &&
+    baseSelectedNote.isPartialBody
+      ? hydratedSelectedNote
+      : baseSelectedNote;
 
   const handleLocateVisitor = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -624,7 +732,7 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
             selectedNote={selectedNote}
             visitorLocation={visitorLocation}
             zoomCommand={zoomCommand}
-            onViewportChange={onViewportChange}
+            onViewportChange={handleEmbedViewportChange}
           />
 
           {filteredNotes.map((note) => {

@@ -1,9 +1,10 @@
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
-import { onDocumentCreated } from "firebase-functions/v2/firestore";
+import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import * as logger from "firebase-functions/logger";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { contactEmailConfig, deliverContactMessage } from "./contact";
+import { reconcileSingleSpatialCell, syncNoteSpatialProjection } from "./spatial";
 export { translateNoteText } from "./translation";
 
 const DATABASE_ID =
@@ -125,4 +126,54 @@ export const onReportCreated = onDocumentCreated(
     severity: "NOTICE"
   });
 });
+
+export const onNoteWrittenSpatial = onDocumentWritten(
+  {
+    document: "notes/{noteId}",
+    database: DATABASE_ID,
+  },
+  async (event) => {
+    const noteId = event.params.noteId;
+    try {
+      await syncNoteSpatialProjection(db, noteId);
+    } catch (err) {
+      logger.error("Failed to synchronize spatial cell projection", {
+        noteId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+  }
+);
+
+export const reconcileSpatialCell = onCall<{ cellKey?: string }>(
+  {
+    cors: true,
+    maxInstances: 3,
+    timeoutSeconds: 60,
+  },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) {
+      throw new HttpsError("unauthenticated", "Authentication required.");
+    }
+    const adminSnap = await db.collection("admins").doc(uid).get();
+    if (!adminSnap.exists) {
+      throw new HttpsError("permission-denied", "Administrator access required.");
+    }
+    const cellKey = typeof request.data?.cellKey === "string" ? request.data.cellKey.trim() : "";
+    if (!cellKey) {
+      throw new HttpsError("invalid-argument", "cellKey is required.");
+    }
+    try {
+      return await reconcileSingleSpatialCell(db, cellKey);
+    } catch (err) {
+      throw new HttpsError(
+        "invalid-argument",
+        err instanceof Error ? err.message : "Failed to reconcile cell."
+      );
+    }
+  }
+);
+
 

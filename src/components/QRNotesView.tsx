@@ -114,7 +114,7 @@ export const QRNotesView = ({
             const note =
               notesRef.current.find(n => n.id === noteId) ||
               myNotesRef.current.find(n => n.id === noteId);
-            if (note && canUserAccessNote(note, user?.uid)) {
+            if (note && !note.isPartialBody && canUserAccessNote(note, user?.uid)) {
               setScannedNote(note);
               setScanError(false);
               setIsScanning(false);

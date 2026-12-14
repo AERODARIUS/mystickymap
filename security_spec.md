@@ -33,6 +33,10 @@
 11. **Type Poisoning**: `update` `location` with a string instead of a map, or `expiresAt` with a string/number instead of a timestamp/null, or `group` with a non-string / null.
 12. **Past Expiration Injection**: `create` or `update` a note with `expiresAt <= request.time`.
 
-## 3. Test Runner Strategy
-Tests will follow `firestore.rules.test.ts` and Vitest verification patterns.
+## 3. Spatial Index & Projection Invariants
+- **Trusted Write Exclusivity**: `/spatialCells/{cellKey}`, `/spatialCells/{cellKey}/pins/{noteId}`, `/spatialCells/{cellKey}/changes/{changeId}`, `/spatialClusterCells/{coarseKey}`, and `/spatialNoteIndex/{noteId}` strictly deny all client writes (`allow write: if false`). Only Admin SDK triggers and the backfill migration may mutate them.
+- **Zero Restricted Leaks**: Only notes where `privacy == 'public'`, `moderationState == 'visible'`, `publishToPublic != false`, and active (`expiresAt == null || expiresAt > request.time`) are projected into `spatialCells` and `spatialClusterCells`. Removal, moderation, expiration, unpublishing, or privacy restriction removes the pin, excludes it via `isNotExpired(resource.data)`, and emits an ID-only `delete` entry in `changes` (never leaking private/moderated bodies or counts).
+- **Direct Read Verification**: Even when full note bodies are lazy-loaded by ID (`notes/{noteId}`), Firestore Security Rules enforce ownership, visibility, publication, and expiration server-side.
 
+## 4. Test Runner Strategy
+Tests will follow `firestore.rules.test.ts` and Vitest verification patterns.

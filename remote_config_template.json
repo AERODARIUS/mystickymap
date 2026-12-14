@@ -69,6 +69,13 @@
       },
       "valueType": "JSON",
       "description": "Controls Spotheon's What's new announcement dialog (enabled, version, minBuild, localized plain-text changes)."
+    },
+    "enable_spatial_loading": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Enables session-cached spatial geographic loading for public notes (disabled by default until migration and verification complete)."
     }
   }
 }

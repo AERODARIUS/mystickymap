@@ -80,6 +80,8 @@ export interface Note {
   language?: string;
   group?: string;
   moderationState?: ModerationState;
+  spatialCellKey?: string;
+  isPartialBody?: boolean;
 }
 
 export type CustomMapStatus = 'draft' | 'published' | 'disabled';

@@ -58,6 +58,7 @@ import { EmbedMapDialog } from './EmbedMapDialog';
 import { NoteCreator } from './NoteCreator';
 import { NoteTranslation } from './NoteTranslation';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
+import { useSpatialNotesOptional } from '../context/SpatialNotesContext';
 
 interface CustomMapEditorProps {
   map: CustomMap;
@@ -89,6 +90,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
   onBack,
 }) => {
   const { t } = useTranslation();
+  const spatial = useSpatialNotesOptional();
   const [mobileTab, setMobileTab] = useState<'settings' | 'preview'>('settings');
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
   const [isEmbedDialogOpen, setIsEmbedDialogOpen] = useState(false);
@@ -1033,7 +1035,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
               <EmbedMapView
                 previewMap={livePreviewMap}
                 previewNotes={mapNotes}
-                publicNotes={publicNotes}
+                publicNotes={spatial?.enabled ? undefined : publicNotes}
                 isOwnerPreview
                 isMapUnavailable={isMapUnavailable}
                 onViewportChange={setPreviewViewport}
@@ -1092,7 +1094,7 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
             <EmbedMapView
               previewMap={livePreviewMap}
               previewNotes={mapNotes}
-              publicNotes={publicNotes}
+              publicNotes={spatial?.enabled ? undefined : publicNotes}
               isOwnerPreview
               isMapUnavailable={isMapUnavailable}
             />

@@ -33,13 +33,16 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.onReportCreated = exports.logError = exports.sendContactMessage = void 0;
+exports.reconcileSpatialCell = exports.onNoteWrittenSpatial = exports.onReportCreated = exports.logError = exports.sendContactMessage = exports.translateNoteText = void 0;
 const https_1 = require("firebase-functions/v2/https");
 const firestore_1 = require("firebase-functions/v2/firestore");
 const logger = __importStar(require("firebase-functions/logger"));
 const app_1 = require("firebase-admin/app");
 const firestore_2 = require("firebase-admin/firestore");
 const contact_1 = require("./contact");
+const spatial_1 = require("./spatial");
+var translation_1 = require("./translation");
+Object.defineProperty(exports, "translateNoteText", { enumerable: true, get: function () { return translation_1.translateNoteText; } });
 const DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6";
 const app = (0, app_1.initializeApp)();
 const db = (0, firestore_2.getFirestore)(app, DATABASE_ID);
@@ -132,5 +135,45 @@ exports.onReportCreated = (0, firestore_1.onDocumentCreated)({
         // Using a specific severity (NOTICE) to allow filtered alerting in GCP
         severity: "NOTICE"
     });
+});
+exports.onNoteWrittenSpatial = (0, firestore_1.onDocumentWritten)({
+    document: "notes/{noteId}",
+    database: DATABASE_ID,
+}, async (event) => {
+    const noteId = event.params.noteId;
+    try {
+        await (0, spatial_1.syncNoteSpatialProjection)(db, noteId);
+    }
+    catch (err) {
+        logger.error("Failed to synchronize spatial cell projection", {
+            noteId,
+            error: err instanceof Error ? err.message : String(err),
+        });
+        throw err;
+    }
+});
+exports.reconcileSpatialCell = (0, https_1.onCall)({
+    cors: true,
+    maxInstances: 3,
+    timeoutSeconds: 60,
+}, async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) {
+        throw new https_1.HttpsError("unauthenticated", "Authentication required.");
+    }
+    const adminSnap = await db.collection("admins").doc(uid).get();
+    if (!adminSnap.exists) {
+        throw new https_1.HttpsError("permission-denied", "Administrator access required.");
+    }
+    const cellKey = typeof request.data?.cellKey === "string" ? request.data.cellKey.trim() : "";
+    if (!cellKey) {
+        throw new https_1.HttpsError("invalid-argument", "cellKey is required.");
+    }
+    try {
+        return await (0, spatial_1.reconcileSingleSpatialCell)(db, cellKey);
+    }
+    catch (err) {
+        throw new https_1.HttpsError("invalid-argument", err instanceof Error ? err.message : "Failed to reconcile cell.");
+    }
 });
 //# sourceMappingURL=index.js.map

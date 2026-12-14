@@ -137,6 +137,7 @@ export default defineConfig(({mode}) => {
       rollupOptions: {
         output: {
           manualChunks: {
+            'react-vendor': ['react', 'react-dom'],
             'firebase-vendor': [
               'firebase/app',
               'firebase/app-check',
@@ -149,6 +150,14 @@ export default defineConfig(({mode}) => {
             ],
             'google-maps-vendor': ['@vis.gl/react-google-maps'],
             'ui-vendor': ['lucide-react', 'motion/react'],
+            'editor-vendor': [
+              '@tiptap/react',
+              '@tiptap/starter-kit',
+              '@tiptap/markdown',
+              'react-markdown',
+            ],
+            'i18n-vendor': ['i18next', 'react-i18next', 'i18next-browser-languagedetector'],
+            'qr-vendor': ['html5-qrcode', 'qrcode.react'],
           },
         },
       },

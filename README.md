@@ -186,6 +186,73 @@ it picks up the new version. After a successful test submission and delivery,
 revoke the old Resend key and retire the old secret version once you no longer
 need it for rollback.
 
+### Spatial Geographic Loading (`enable_spatial_loading`)
+
+Spotheon supports session-cached geographic loading over fixed Web Mercator level-15 (`z15`, ~1.2 km × 1.2 km at equator) cells, guarded by the Remote Config flag `enable_spatial_loading` (default **`false`** until deployed, backfilled, and verified).
+
+#### Architecture & Data Model
+- **Named Firestore Database**: All spatial collections live in the configured named Enterprise Native database `ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6` (`projectId: "mystickymap"`, region `us-west2`) — never `(default)`.
+- **Derived Read Projections** (client writes denied in `firestore.rules`):
+  - `spatialCells/{cellKey}`: cell metadata (`z`, `x`, `y`, `revision`, `minChangeSeq`, `activeCount`, `updatedAt`).
+  - `spatialCells/{cellKey}/pins/{noteId}`: lightweight public pin payloads (location, style/metadata, `revision`, `expiresAt`, and 240-char plain-text `excerpt` + `contentTruncated` flag). Full `notes/{noteId}` content is lazily hydrated by note ID & `updatedAt`/revision version only when opened, avoiding large markdown payload downloads on initial map browse.
+  - `spatialCells/{cellKey}/changes/{seq}`: bounded change feed (`MAX_CHANGES_PER_CELL = 100`) used on cell revisit to fetch only records changed since `lastSyncedSeq`.
+  - `spatialClusterCells/{coarseKey}`: `z8` and `z11` regional cluster buckets queried at wide map zoom (`zoom < SPATIAL_PIN_MIN_ZOOM = 12`).
+  - `spatialNoteIndex/{noteId}`: server-only idempotency ledger (`allow read, write: if false;` in client rules).
+- **Session Store (`src/lib/spatialStore.ts`)**: Keeps loaded `z15` cells in memory for the lifetime of the open browser tab, subscribes to live updates for currently active cells (`MAX_ACTIVE_CELL_LISTENERS = 36`, max 4 concurrent cell fetches), uses revision checks on revisit to skip downloading unchanged payloads, and prunes locally expired notes between checks.
+
+#### Composite Indexes & Query Explain Verification
+Required composite indexes in [`firestore.indexes.json`](firestore.indexes.json) (including `pins` collection-group indexes on `expiresAt ASC, createdAt DESC, __name__ ASC` and `createdAt DESC, expiresAt ASC, __name__ ASC` for active expiration-filtered cell queries):
+
+```sh
+# 1. Deploy rules and indexes explicitly to the named database
+firebase deploy --only firestore:rules,firestore:indexes --project mystickymap
+
+# 2. Verify indexes are READY on the named database (do not assume checked-in JSON is deployed)
+firebase firestore:indexes --project mystickymap --database=ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6
+```
+
+Run a staging Query Explain check against `ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6` after index creation becomes `READY` to confirm index usage and scanned-document counts:
+
+```sh
+npx tsx -e '
+import { initializeApp, applicationDefault } from "firebase-admin/app";
+import { getFirestore, Filter, Timestamp } from "firebase-admin/firestore";
+const db = getFirestore(initializeApp({ credential: applicationDefault(), projectId: "mystickymap" }), "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6");
+const now = Timestamp.now();
+const snap = await db.collection("spatialCells").doc("z15_11268_19773").collection("pins")
+  .where(Filter.or(Filter.where("expiresAt", "==", null), Filter.where("expiresAt", ">", now)))
+  .orderBy("createdAt", "desc")
+  .limit(200)
+  .explain({ analyze: true });
+console.log(JSON.stringify(snap.metrics.planSummary, null, 2), snap.metrics.executionStats);
+'
+```
+
+#### Operational Overhead, Bounds & Consistency
+- **Extra Metadata & Index Writes**: Each eligible note write updates canonical `notes/{id}` plus `spatialNoteIndex/{id}`, `spatialCells/{cellKey}`, `pins/{id}`, `changes/{seq}`, and two `spatialClusterCells` buckets (`z8`, `z11`), plus composite index entries. Old `changes` beyond `MAX_CHANGES_PER_CELL` (100) are pruned asynchronously in bounded batches.
+- **Read Pattern**: Cell revisits perform tiny `spatialCells/{cellKey}` metadata reads/listeners and incremental `changes` reads (`limit(100)`) instead of re-downloading pins.
+- **Bounded Active Listeners & Concurrency**: Active cell metadata subscriptions are capped at `MAX_ACTIVE_CELL_LISTENERS = 36`, initial/resync cell fetches at `MAX_CONCURRENT_CELL_FETCHES = 4`, and per-cell pin pages at `SPATIAL_PIN_PAGE_SIZE = 200` (`MAX_PAGES_PER_CELL = 5`).
+- **Tab Memory Retention**: Retains visited cells in memory for the open browser tab's lifetime (`sessionStorage`/heap growth scales with unique explored cells) and resets cleanly on logout/account switch or `SpatialNotesProvider` unmount.
+- **Eventual Consistency & Drift Healing**: Cloud Function trigger `onNoteWrittenSpatial` typically reflects note creates/edits/moves/moderations within ~100ms–few seconds. Any drift can be repaired per cell via the admin callable `reconcileSpatialCell` or by re-running the idempotent backfill script.
+
+#### Rollout & Rollback Runbook
+1. **Deploy Rules & Indexes**: Deploy `firestore.rules` and `firestore.indexes.json` to `ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6` and wait until all `pins` indexes report `READY`.
+2. **Deploy Cloud Functions**: Build and deploy `onNoteWrittenSpatial` and `reconcileSpatialCell`:
+   ```sh
+   npm run build --prefix functions
+   firebase deploy --only functions:onNoteWrittenSpatial,functions:reconcileSpatialCell --project mystickymap
+   ```
+3. **Run Backfill Migration (Dry-Run First)**:
+   ```sh
+   npm run migrate:spatial-cells
+   # Review report counts, then execute resumable backfill against named DB only:
+   npm run migrate:spatial-cells -- --execute --checkpoint-file=.spatial-migration-checkpoint.json
+   ```
+   The script enforces `firestoreDatabaseId === "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6"` and refuses `(default)` or mismatched targets.
+4. **Verify Staging**: Confirm `explain({ analyze: true })` output, verify cell `activeCount` and pin documents match canonical `notes`, and test with Remote Config staging condition before broader rollout.
+5. **Canary Enable**: Enable `enable_spatial_loading` (`true`) via Remote Config percentile rollout while monitoring read/write volume, function error logs, and latency.
+6. **Instant Rollback**: Set `enable_spatial_loading` back to `false` in Remote Config. Clients immediately revert to the legacy `buildPublicActiveNotesQuery` discovery path without data loss.
+
 ---
 
 ## Tests

@@ -10,6 +10,7 @@ import { NoteContent } from './NoteTranslation';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { logAnalyticsEvent } from '../firebase';
 import { AppView } from '../lib/viewRouting';
+import { useSpatialNotesOptional } from '../context/SpatialNotesContext';
 
 export const ARView = ({ 
   notes, 
@@ -36,7 +37,28 @@ export const ARView = ({
 }) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
+  const spatial = useSpatialNotesOptional();
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (!spatial?.enabled) return;
+    spatial.setArTarget(userLocation);
+  }, [spatial, userLocation]);
+
+  useEffect(() => {
+    if (!spatial?.enabled || !userLocation || heading === null) return;
+    const partialVisible = notes.filter((note) => {
+      if (!note.isPartialBody) return false;
+      const dist = calculateDistance(userLocation.lat, userLocation.lng, note.location.lat, note.location.lng);
+      if (dist >= 100) return false;
+      const bearing = calculateBearing(userLocation.lat, userLocation.lng, note.location.lat, note.location.lng);
+      const rel = (bearing - heading + 540) % 360 - 180;
+      return Math.abs(rel) < 45;
+    });
+    for (const n of partialVisible.slice(0, 6)) {
+      void spatial.ensureNoteDetail(n.id);
+    }
+  }, [spatial, userLocation, heading, notes]);
 
   useEffect(() => {
     let isMounted = true;

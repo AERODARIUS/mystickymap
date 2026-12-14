@@ -307,6 +307,102 @@
         "status": { "type": "string", "enum": ["pending", "resolved", "dismissed"] }
       },
       "required": ["noteId", "reporterId", "reason", "createdAt", "status"]
+    },
+    "spatialCells": {
+      "title": "Spatial Cell Metadata",
+      "description": "Server-maintained revision metadata for a fixed z15 Web Mercator cell.",
+      "type": "object",
+      "properties": {
+        "cellKey": { "type": "string" },
+        "z": { "type": "number" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "revision": { "type": "number" },
+        "minChangeSeq": { "type": "number" },
+        "activeCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cellKey", "z", "x", "y", "revision", "minChangeSeq", "activeCount"]
+    },
+    "spatialCellPins": {
+      "title": "Spatial Cell Pin Projection",
+      "description": "Compact public note projection stored inside a z15 spatial cell.",
+      "type": "object",
+      "properties": {
+        "noteId": { "type": "string" },
+        "cellKey": { "type": "string" },
+        "location": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          },
+          "required": ["lat", "lng"]
+        },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "type": { "type": "string", "enum": ["text", "audio"] },
+        "excerpt": { "type": "string" },
+        "contentTruncated": { "type": "boolean" },
+        "contentFormat": { "type": "string", "enum": ["plain", "markdown"] },
+        "color": { "type": "string" },
+        "emoji": { "type": "string" },
+        "language": { "type": "string" },
+        "group": { "type": "string" },
+        "privacy": { "type": "string", "enum": ["public"] },
+        "moderationState": { "type": "string", "enum": ["visible"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "revision": { "type": "number" }
+      },
+      "required": ["noteId", "cellKey", "location", "authorId", "authorName", "type", "excerpt", "contentTruncated", "privacy", "moderationState", "createdAt"]
+    },
+    "spatialCellChanges": {
+      "title": "Spatial Cell Change Entry",
+      "description": "Bounded change-feed entry recording a pin upsert or removal without exposing restricted note bodies.",
+      "type": "object",
+      "properties": {
+        "seq": { "type": "number" },
+        "noteId": { "type": "string" },
+        "op": { "type": "string", "enum": ["upsert", "delete"] },
+        "changedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seq", "noteId", "op"]
+    },
+    "spatialClusterCells": {
+      "title": "Spatial Coarse Cluster Summary",
+      "description": "Server-maintained public-only coarse geographic summary for low-zoom map browsing (z8 / z11).",
+      "type": "object",
+      "properties": {
+        "cellKey": { "type": "string" },
+        "z": { "type": "number" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "count": { "type": "number" },
+        "latSum": { "type": "number" },
+        "lngSum": { "type": "number" },
+        "centroid": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          },
+          "required": ["lat", "lng"]
+        },
+        "bounds": {
+          "type": "object",
+          "properties": {
+            "north": { "type": "number" },
+            "south": { "type": "number" },
+            "east": { "type": "number" },
+            "west": { "type": "number" }
+          },
+          "required": ["north", "south", "east", "west"]
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cellKey", "z", "x", "y", "count", "centroid", "bounds"]
     }
   },
   "firestore": {
@@ -349,6 +445,22 @@
     "/errorReportRuns/{runId}": {
       "schema": "errorReportRuns",
       "description": "History of daily report runs."
+    },
+    "/spatialCells/{cellKey}": {
+      "schema": "spatialCells",
+      "description": "Server-maintained fixed z15 cell revision counters (backend write only)."
+    },
+    "/spatialCells/{cellKey}/pins/{noteId}": {
+      "schema": "spatialCellPins",
+      "description": "Compact public active note projections inside a z15 cell (backend write only)."
+    },
+    "/spatialCells/{cellKey}/changes/{changeId}": {
+      "schema": "spatialCellChanges",
+      "description": "Bounded delta feed for a z15 cell (backend write only)."
+    },
+    "/spatialClusterCells/{coarseKey}": {
+      "schema": "spatialClusterCells",
+      "description": "Server-maintained public coarse cluster summaries at z8 and z11 (backend write only)."
     }
   }
 }

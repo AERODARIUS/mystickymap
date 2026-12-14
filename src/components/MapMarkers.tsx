@@ -46,6 +46,7 @@ import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { MapOverlayErrorBoundary } from './MapOverlayErrorBoundary';
 import { deleteNoteAndPublishedCopies } from '../services/customMapsService';
+import type { SpatialClusterCellDoc } from '../lib/spatialTypes';
 
 interface MapMarkersProps {
   user: User | null;
@@ -67,6 +68,13 @@ interface MapMarkersProps {
   onShowComments: (note: Note) => void;
   onReportNote: (note: Note) => void;
   isMapUnavailable?: boolean;
+  spatialClusterCells?: SpatialClusterCellDoc[];
+  isSpatialClustersMode?: boolean;
+  isSpatialFilteredWithClusters?: boolean;
+  spatialOffline?: boolean;
+  spatialFailed?: boolean;
+  onRetrySpatial?: () => void;
+  onEnsureNoteDetail?: (noteId: string) => Promise<Note | null> | void;
 }
 
 interface GroupContext {
@@ -102,6 +110,13 @@ export const MapMarkers = ({
   onShowComments,
   onReportNote,
   isMapUnavailable = false,
+  spatialClusterCells = [],
+  isSpatialClustersMode = false,
+  isSpatialFilteredWithClusters = false,
+  spatialOffline = false,
+  spatialFailed = false,
+  onRetrySpatial,
+  onEnsureNoteDetail,
 }: MapMarkersProps) => {
   const { t } = useTranslation();
   const { flags } = useFeatureFlags();
@@ -178,13 +193,16 @@ export const MapMarkers = ({
   }, []);
 
   const visibleNotes = useMemo(
-    () => notes.filter((n) => n.id !== editingNote?.id),
-    [notes, editingNote?.id]
+    () => (isSpatialClustersMode ? [] : notes.filter((n) => n.id !== editingNote?.id)),
+    [isSpatialClustersMode, notes, editingNote?.id]
   );
 
   const clusters = useMemo(
-    () => clusterNotes(visibleNotes, { zoom: viewport.zoom, bounds: viewport.bounds }),
-    [visibleNotes, viewport.zoom, viewport.bounds]
+    () =>
+      isSpatialClustersMode
+        ? []
+        : clusterNotes(visibleNotes, { zoom: viewport.zoom, bounds: viewport.bounds }),
+    [isSpatialClustersMode, visibleNotes, viewport.zoom, viewport.bounds]
   );
 
   const resolveGroupNotes = useCallback(
@@ -234,11 +252,28 @@ export const MapMarkers = ({
     return () => clearTimeout(timer);
   }, [lastGroupContext, lastGroupNotes.length]);
 
-  // Keep selectedNote synced with latest snapshot updates when available
+  // Keep selectedNote synced with latest snapshot updates when available & hydrate partial body
+  const [hydratedDetail, setHydratedDetail] = useState<Note | null>(null);
   const resolvedSelectedNote = useMemo(() => {
     if (!selectedNote) return null;
-    return notes.find((n) => n.id === selectedNote.id) ?? selectedNote;
-  }, [notes, selectedNote]);
+    const fromList = notes.find((n) => n.id === selectedNote.id);
+    if (fromList && !fromList.isPartialBody) return fromList;
+    if (hydratedDetail && hydratedDetail.id === selectedNote.id) return hydratedDetail;
+    return fromList ?? selectedNote;
+  }, [notes, selectedNote, hydratedDetail]);
+
+  useEffect(() => {
+    if (!selectedNote || !selectedNote.isPartialBody || !onEnsureNoteDetail) return;
+    let active = true;
+    Promise.resolve(onEnsureNoteDetail(selectedNote.id)).then((fullNote) => {
+      if (active && fullNote) {
+        setHydratedDetail(fullNote);
+      }
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selectedNote, onEnsureNoteDetail]);
 
   const selectedNoteGroup = useMemo(
     () => (resolvedSelectedNote ? normalizeGroupName(resolvedSelectedNote.group) : undefined),
@@ -544,6 +579,11 @@ export const MapMarkers = ({
           )}
 
           <div className="mt-5 text-base text-stone-800 font-medium leading-relaxed">
+            {resolvedSelectedNote.isPartialBody && (
+              <p className="text-[11px] font-semibold text-[#0d9488] mb-2">
+                {t('spatial.loading_full_note', 'Loading full note...')}
+              </p>
+            )}
             <NoteContent
               key={resolvedSelectedNote.id}
               content={resolvedSelectedNote.content || ''}
@@ -652,6 +692,55 @@ export const MapMarkers = ({
           ? createPortal(fullScreenNoteDialog, document.body)
           : fullScreenNoteDialog)}
 
+      {(isSpatialClustersMode || spatialOffline || spatialFailed) && !isCreating && !editingNote && (
+        <div
+          data-testid="spatial-map-status-banner"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-30 px-4 max-w-md w-full pointer-events-none flex flex-col items-center gap-1.5"
+        >
+          {isSpatialClustersMode && (
+            <div className="pointer-events-auto px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border border-stone-200 shadow-lg text-xs font-semibold text-stone-700 text-center">
+              {isSpatialFilteredWithClusters
+                ? t(
+                    'spatial.wide_zoom_filtered_notice',
+                    'Zoom in to apply active filters to individual notes.'
+                  )
+                : t(
+                    'spatial.wide_zoom_notice',
+                    'Zoom in to view individual notes and detailed filters.'
+                  )}
+            </div>
+          )}
+          {spatialOffline && (
+            <div
+              role="status"
+              className="pointer-events-auto px-3.5 py-2 rounded-2xl bg-amber-50/95 backdrop-blur-sm border border-amber-200 shadow-lg text-xs font-semibold text-amber-950 text-center"
+            >
+              {t(
+                'spatial.offline_notice',
+                'You are offline. Showing cached public notes; reconnect to refresh.'
+              )}
+            </div>
+          )}
+          {spatialFailed && !spatialOffline && (
+            <div
+              role="status"
+              className="pointer-events-auto inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-red-50/95 backdrop-blur-sm border border-red-200 shadow-lg text-xs font-semibold text-red-900"
+            >
+              <span>{t('spatial.retry_failed', 'Some area notes could not load.')}</span>
+              {onRetrySpatial && (
+                <button
+                  type="button"
+                  onClick={onRetrySpatial}
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-red-100 text-red-700 border border-red-200 font-bold transition-colors"
+                >
+                  {t('spatial.retry_action', 'Retry')}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {areMapOverlaysReady && (
         <MapOverlayErrorBoundary resetKey={map}>
           {userLocation && (
@@ -691,6 +780,48 @@ export const MapMarkers = ({
               </motion.div>
             </AdvancedMarker>
           )}
+
+          {isSpatialClustersMode &&
+            spatialClusterCells
+              .filter((cell) => cell.count > 0)
+              .map((cell) => {
+                const sizeClass =
+                  cell.count >= 100
+                    ? 'w-14 h-14 text-sm'
+                    : cell.count >= 10
+                      ? 'w-12 h-12 text-xs'
+                      : 'w-11 h-11 text-xs';
+                const ariaLabel = t('spatial.cluster_zoom_hint', {
+                  count: cell.count,
+                  defaultValue: `${cell.count} public notes in this area. Activate to zoom in.`,
+                });
+                return (
+                  <AdvancedMarker
+                    key={`coarse-${cell.cellKey}`}
+                    position={cell.centroid}
+                    clickable={true}
+                    zIndex={25}
+                    onClick={() => {
+                      if (!map) return;
+                      if (typeof map.fitBounds === 'function') {
+                        map.fitBounds(cell.bounds, { top: 80, right: 48, bottom: 120, left: 48 });
+                      } else {
+                        map.panTo?.(cell.centroid);
+                        map.setZoom?.(13);
+                      }
+                    }}
+                  >
+                    <button
+                      type="button"
+                      aria-label={ariaLabel}
+                      data-testid={`marker-coarse-cluster-${cell.cellKey}`}
+                      className={`relative flex items-center justify-center ${sizeClass} rounded-full bg-[#081e2b] text-white font-black border-2 border-white ring-4 ring-[#0d9488]/30 shadow-xl transition-transform hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a88f] focus-visible:ring-offset-2 cursor-pointer tabular-nums`}
+                    >
+                      <span aria-hidden="true">{cell.count}</span>
+                    </button>
+                  </AdvancedMarker>
+                );
+              })}
 
           {clusters.map((item) => {
         if (item.kind === 'single') {
@@ -908,6 +1039,11 @@ export const MapMarkers = ({
               </div>
             )}
             <div className="text-sm text-stone-800 font-medium leading-relaxed">
+              {resolvedSelectedNote.isPartialBody && (
+                <p className="text-[11px] font-semibold text-[#0d9488] mb-1.5">
+                  {t('spatial.loading_full_note', 'Loading full note...')}
+                </p>
+              )}
               <NoteContent
                 key={resolvedSelectedNote.id}
                 content={resolvedSelectedNote.content || ''}

@@ -1009,6 +1009,20 @@ const resources = {
           blockquotes: "blockquotes",
           lists: "lists"
         }
+      },
+      spatial: {
+        wide_zoom_notice: "Zoom in to view individual notes and detailed filters.",
+        wide_zoom_filtered_notice: "Zoom in to apply active filters to individual notes.",
+        partial_results_notice: "Showing {{loaded}} of {{total}} areas. Zoom in or narrow the radius to see all notes.",
+        partial_dense_notice: "Showing initial notes for busy areas.",
+        load_more: "Load more notes",
+        loading_more: "Loading more notes...",
+        load_more_my_notes: "Load older personal notes",
+        loading_full_note: "Loading full note...",
+        offline_notice: "You are offline. Showing cached public notes; reconnect to refresh.",
+        retry_failed: "Some area notes could not load.",
+        retry_action: "Retry",
+        cluster_zoom_hint: "{{count}} public notes in this area. Activate to zoom in."
       }
     }
   },
@@ -2018,6 +2032,20 @@ const resources = {
           blockquotes: "citas",
           lists: "listas"
         }
+      },
+      spatial: {
+        wide_zoom_notice: "Acércate para ver notas individuales y filtros detallados.",
+        wide_zoom_filtered_notice: "Acércate para aplicar los filtros activos a notas individuales.",
+        partial_results_notice: "Mostrando {{loaded}} de {{total}} zonas. Acércate o reduce el radio para ver todas las notas.",
+        partial_dense_notice: "Mostrando las notas iniciales en zonas muy concurridas.",
+        load_more: "Cargar más notas",
+        loading_more: "Cargando más notas...",
+        load_more_my_notes: "Cargar notas personales anteriores",
+        loading_full_note: "Cargando nota completa...",
+        offline_notice: "Estás sin conexión. Se muestran notas públicas en caché; conéctate para actualizar.",
+        retry_failed: "Algunas notas de la zona no se pudieron cargar.",
+        retry_action: "Reintentar",
+        cluster_zoom_hint: "{{count}} notas públicas en esta zona. Activa para acercar."
       }
     }
   },
@@ -3027,6 +3055,20 @@ const resources = {
           blockquotes: "citações",
           lists: "listas"
         }
+      },
+      spatial: {
+        wide_zoom_notice: "Aproxime o zoom para ver notas individuais e filtros detalhados.",
+        wide_zoom_filtered_notice: "Aproxime o zoom para aplicar os filtros ativos às notas individuais.",
+        partial_results_notice: "Exibindo {{loaded}} de {{total}} áreas. Aproxime o zoom ou reduza o raio para ver todas as notas.",
+        partial_dense_notice: "Exibindo notas iniciais para áreas movimentadas.",
+        load_more: "Carregar mais notas",
+        loading_more: "Carregando mais notas...",
+        load_more_my_notes: "Carregar notas pessoais mais antigas",
+        loading_full_note: "Carregando nota completa...",
+        offline_notice: "Você está offline. Exibindo notas públicas em cache; reconecte para atualizar.",
+        retry_failed: "Algumas notas da área não puderam ser carregadas.",
+        retry_action: "Tentar novamente",
+        cluster_zoom_hint: "{{count}} notas públicas nesta área. Ative para aproximar."
       }
     }
   },
@@ -4036,6 +4078,20 @@ const resources = {
           blockquotes: "citations",
           lists: "listes"
         }
+      },
+      spatial: {
+        wide_zoom_notice: "Zoomez pour voir les notes individuelles et les filtres détaillés.",
+        wide_zoom_filtered_notice: "Zoomez pour appliquer les filtres actifs aux notes individuelles.",
+        partial_results_notice: "Affichage de {{loaded}} zones sur {{total}}. Zoomez ou réduisez le rayon pour voir toutes les notes.",
+        partial_dense_notice: "Affichage des premières notes pour les zones très actives.",
+        load_more: "Charger plus de notes",
+        loading_more: "Chargement de plus de notes...",
+        load_more_my_notes: "Charger des notes personnelles plus anciennes",
+        loading_full_note: "Chargement de la note complète...",
+        offline_notice: "Vous êtes hors ligne. Affichage des notes publiques en cache ; reconnectez-vous pour actualiser.",
+        retry_failed: "Certaines notes de la zone n'ont pas pu être chargées.",
+        retry_action: "Réessayer",
+        cluster_zoom_hint: "{{count}} notes publiques dans cette zone. Activez pour zoomer."
       }
     }
   }

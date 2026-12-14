@@ -61,6 +61,8 @@ import { handleFirestoreError, OperationType, logAnalyticsEvent } from '../fireb
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
 import { getEffectiveNotePrivacy, isNotePublishedToPublic } from '../lib/customMaps';
 import { deleteNoteAndPublishedCopies } from '../services/customMapsService';
+import { useSpatialNotesOptional } from '../context/SpatialNotesContext';
+import type { LatLng, SpatialScopeResult } from '../lib/spatialTypes';
 
 interface AnchorViewProps {
   notes: Note[];
@@ -74,6 +76,14 @@ interface AnchorViewProps {
   onGenerateQRCode: (id: string) => void;
   onShowComments: (note: Note) => void;
   onReportNote: (note: Note) => void;
+  isSpatialEnabled?: boolean;
+  nearbyScope?: SpatialScopeResult;
+  onNearbyTargetChange?: (origin: LatLng | null, radiusMeters: number) => void;
+  onLoadMoreNearby?: () => Promise<unknown> | void;
+  onRetryNearby?: () => Promise<unknown> | void;
+  onEnsureNoteDetail?: (noteId: string) => Promise<Note | null> | void;
+  hasMoreMyNotes?: boolean;
+  onLoadMoreMyNotes?: () => void;
 }
 
 interface ActiveChipDescriptor {
@@ -94,9 +104,24 @@ export const AnchorView = ({
   onGenerateQRCode,
   onShowComments,
   onReportNote,
+  isSpatialEnabled,
+  nearbyScope,
+  onNearbyTargetChange,
+  onLoadMoreNearby,
+  onRetryNearby,
+  onEnsureNoteDetail,
+  hasMoreMyNotes = false,
+  onLoadMoreMyNotes,
 }: AnchorViewProps) => {
   const { t, i18n } = useTranslation();
   const { flags } = useFeatureFlags();
+  const spatial = useSpatialNotesOptional();
+  const spatialActive = isSpatialEnabled ?? Boolean(spatial?.enabled);
+  const effectiveNearbyScope = nearbyScope ?? spatial?.nearbyScope;
+  const triggerNearbyTarget = onNearbyTargetChange ?? spatial?.setNearbyTarget;
+  const triggerLoadMoreNearby = onLoadMoreNearby ?? (spatial ? () => spatial.loadMoreScope('nearby') : undefined);
+  const triggerRetryNearby = onRetryNearby ?? (spatial ? () => spatial.retryScope('nearby') : undefined);
+  const triggerEnsureDetail = onEnsureNoteDetail ?? spatial?.ensureNoteDetail;
   const {
     discoveryFacets,
     filterNotes,
@@ -208,6 +233,31 @@ export const AnchorView = ({
       radius,
     };
   }, [effectiveOrigin, radius]);
+
+  const [isLoadingMoreNearby, setIsLoadingMoreNearby] = useState(false);
+  const [hydratedDetailsById, setHydratedDetailsById] = useState<Record<string, Note>>({});
+  const [hydratingNoteId, setHydratingNoteId] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!spatialActive || effectiveTab !== 'nearby' || !triggerNearbyTarget) return;
+    triggerNearbyTarget(effectiveOrigin, radius);
+  }, [spatialActive, effectiveTab, triggerNearbyTarget, effectiveOrigin, radius]);
+
+  const handleExpandPartialNote = useCallback(
+    async (noteId: string) => {
+      if (!triggerEnsureDetail) return;
+      setHydratingNoteId(noteId);
+      try {
+        const full = await triggerEnsureDetail(noteId);
+        if (full) {
+          setHydratedDetailsById((prev) => ({ ...prev, [noteId]: full }));
+        }
+      } finally {
+        setHydratingNoteId((prev) => (prev === noteId ? null : prev));
+      }
+    },
+    [triggerEnsureDetail]
+  );
 
   // Base notes within tab (+ radius on nearby) before group & field filters
   const preGroupScopeNotes = useMemo(() => {
@@ -935,10 +985,89 @@ export const AnchorView = ({
           </div>
         </div>
 
+        {/* Spatial coverage / offline / retry status (Nearby tab) */}
+        {effectiveTab === 'nearby' && spatialActive && effectiveNearbyScope && (
+          <div className="space-y-2">
+            {effectiveNearbyScope.offline && (
+              <div
+                role="status"
+                data-testid="nearby-spatial-offline-banner"
+                className="px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950"
+              >
+                {t(
+                  'spatial.offline_notice',
+                  'You are offline. Showing cached public notes; reconnect to refresh.'
+                )}
+              </div>
+            )}
+            {effectiveNearbyScope.failedCells > 0 && !effectiveNearbyScope.offline && (
+              <div
+                role="status"
+                data-testid="nearby-spatial-retry-banner"
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-red-50 border border-red-200 text-xs font-semibold text-red-900"
+              >
+                <span>{t('spatial.retry_failed', 'Some area notes could not load.')}</span>
+                {triggerRetryNearby && (
+                  <button
+                    type="button"
+                    onClick={() => void triggerRetryNearby()}
+                    className="px-3 py-1 rounded-lg bg-white hover:bg-red-100 text-red-700 border border-red-200 font-bold transition-colors"
+                  >
+                    {t('spatial.retry_action', 'Retry')}
+                  </button>
+                )}
+              </div>
+            )}
+            {(effectiveNearbyScope.isPartial || effectiveNearbyScope.truncatedByBudget) && (
+              <div
+                role="status"
+                data-testid="nearby-spatial-partial-banner"
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-teal-50 border border-teal-200 text-xs font-semibold text-[#081e2b]"
+              >
+                <span>
+                  {effectiveNearbyScope.truncatedByBudget ||
+                  effectiveNearbyScope.loadedCells < effectiveNearbyScope.totalCoveredCells
+                    ? t('spatial.partial_results_notice', {
+                        loaded: effectiveNearbyScope.loadedCells,
+                        total: effectiveNearbyScope.totalCoveredCells,
+                        defaultValue: `Showing ${effectiveNearbyScope.loadedCells} of ${effectiveNearbyScope.totalCoveredCells} areas. Zoom in or narrow the radius to see all notes.`,
+                      })
+                    : t(
+                        'spatial.partial_dense_notice',
+                        'Showing initial notes for busy areas.'
+                      )}
+                </span>
+                {triggerLoadMoreNearby && !effectiveNearbyScope.truncatedByBudget && (
+                  <button
+                    type="button"
+                    disabled={isLoadingMoreNearby}
+                    onClick={async () => {
+                      setIsLoadingMoreNearby(true);
+                      try {
+                        await triggerLoadMoreNearby();
+                      } finally {
+                        setIsLoadingMoreNearby(false);
+                      }
+                    }}
+                    className="px-3 py-1 rounded-lg bg-white hover:bg-teal-100 text-[#0d9488] border border-teal-200 font-bold transition-colors disabled:opacity-50"
+                  >
+                    {isLoadingMoreNearby
+                      ? t('spatial.loading_more', 'Loading more notes...')
+                      : t('spatial.load_more', 'Load more notes')}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Notes List */}
         <div className="space-y-4">
           {filteredNotes.length > 0 ? (
-            filteredNotes.map((note) => {
+            filteredNotes.map((rawNote) => {
+              const note = hydratedDetailsById[rawNote.id]
+                ? { ...rawNote, ...hydratedDetailsById[rawNote.id] }
+                : rawNote;
               const expired = isNoteExpired(note);
               const noteGroup = normalizeGroupName(note.group);
               const createdAtMs =
@@ -1042,7 +1171,7 @@ export const AnchorView = ({
                           )}
                         </div>
                         {note.type === 'text' ? (
-                          <div className="max-h-60 overflow-y-auto touch-pan-y scrollbar-thin">
+                          <div className="max-h-60 overflow-y-auto touch-pan-y scrollbar-thin space-y-2">
                             <NoteContent
                               content={note.content || ''}
                               contentFormat={note.contentFormat}
@@ -1050,6 +1179,18 @@ export const AnchorView = ({
                               variant="note"
                               tone="light"
                             />
+                            {note.isPartialBody && triggerEnsureDetail && (
+                              <button
+                                type="button"
+                                disabled={hydratingNoteId === note.id}
+                                onClick={() => void handleExpandPartialNote(note.id)}
+                                className="text-xs font-bold text-[#0d9488] hover:underline disabled:opacity-50"
+                              >
+                                {hydratingNoteId === note.id
+                                  ? t('spatial.loading_full_note', 'Loading full note...')
+                                  : t('spatial.load_more', 'Load more notes')}
+                              </button>
+                            )}
                           </div>
                         ) : (
                           <div className="flex items-center gap-2 text-stone-500 italic">
@@ -1208,6 +1349,19 @@ export const AnchorView = ({
                   {effectiveTab === 'my_notes' ? t('anchor.no_my_notes') : t('anchor.no_notes')}
                 </p>
               )}
+            </div>
+          )}
+
+          {effectiveTab === 'my_notes' && hasMoreMyNotes && onLoadMoreMyNotes && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                data-testid="load-more-my-notes-button"
+                onClick={onLoadMoreMyNotes}
+                className="px-5 py-2.5 rounded-2xl bg-white border border-stone-200 hover:bg-stone-100 text-stone-800 text-xs font-bold shadow-sm transition-colors"
+              >
+                {t('spatial.load_more_my_notes', 'Load older personal notes')}
+              </button>
             </div>
           )}
         </div>

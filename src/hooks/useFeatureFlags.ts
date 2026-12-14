@@ -17,6 +17,7 @@ export interface FeatureFlags {
   enableModeration: boolean;
   enableAdminHub: boolean;
   riskScoreThreshold: number;
+  enableSpatialLoading: boolean;
 }
 
 const DEFAULT_FLAGS: FeatureFlags = {
@@ -29,6 +30,7 @@ const DEFAULT_FLAGS: FeatureFlags = {
   enableModeration: true,
   enableAdminHub: true,
   riskScoreThreshold: 40,
+  enableSpatialLoading: false,
 };
 
 const DEFAULT_RELEASE_ANNOUNCEMENT: ResolvedReleaseAnnouncement = {
@@ -72,6 +74,7 @@ function readRemoteConfigValues(): {
       enableModeration: getValue(remoteConfig, 'enable_moderation').asBoolean(),
       enableAdminHub: getValue(remoteConfig, 'enable_admin_hub').asBoolean(),
       riskScoreThreshold: getValue(remoteConfig, 'risk_score_threshold').asNumber(),
+      enableSpatialLoading: getValue(remoteConfig, 'enable_spatial_loading').asBoolean(),
     },
     releaseAnnouncement: parseReleaseAnnouncement(
       rawAnnouncement.asString(),
@@ -101,6 +104,7 @@ async function fetchRemoteConfigSnapshot(): Promise<Omit<FeatureFlagsState, 'loa
       enable_moderation: DEFAULT_FLAGS.enableModeration,
       enable_admin_hub: DEFAULT_FLAGS.enableAdminHub,
       risk_score_threshold: DEFAULT_FLAGS.riskScoreThreshold,
+      enable_spatial_loading: DEFAULT_FLAGS.enableSpatialLoading,
       release_announcement: JSON.stringify(BUNDLED_RELEASE_ANNOUNCEMENT),
     };
 

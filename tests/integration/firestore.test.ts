@@ -4,7 +4,13 @@ import {
   serverTimestamp, setDoc, updateDoc,
 } from 'firebase/firestore';
 import { expect, it } from 'vitest';
-import { buildOwnerNotesQuery, buildPublicActiveNotesQuery } from '../../src/lib/notesQuery';
+import {
+  buildOwnerNotesQuery,
+  buildPublicActiveNotesQuery,
+  buildSpatialCellChangesQuery,
+  buildSpatialCellPinsQuery,
+  buildSpatialClusterCellsByKeysQuery,
+} from '../../src/lib/notesQuery';
 import { endpoints, projectId, useEmulators } from './emulators';
 
 const { adminDb, client } = useEmulators();
@@ -200,4 +206,99 @@ it('allows report creation and limits report review to admins', async () => {
   await expect(updateDoc(report, { status: 'resolved' })).rejects.toMatchObject(denied);
   await updateDoc(doc(moderator.db, 'reports', 'report-1'), { status: 'resolved' });
   expect((await getDocFromServer(report)).data()?.status).toBe('resolved');
+});
+
+it('enforces read-only access on spatial caches, excludes expired spatial pins, and blocks spatialNoteIndex', async () => {
+  const guest = await client();
+  const owner = await client(ownerUser);
+  const now = Date.now();
+  const cellKey = 'z15_11268_19773';
+  const coarseKey = 'z8_88_154';
+
+  await adminDb().doc(`spatialCells/${cellKey}`).set({
+    cellKey,
+    z: 15,
+    x: 11268,
+    y: 19773,
+    revision: 2,
+    minChangeSeq: 1,
+    activeCount: 1,
+    updatedAt: new Date(now),
+  });
+  await adminDb().doc(`spatialCells/${cellKey}/pins/active-pin`).set({
+    noteId: 'active-pin',
+    cellKey,
+    location: { lat: -34.905, lng: -56.186 },
+    authorId: ownerUser.uid,
+    authorName: 'Owner',
+    type: 'text',
+    excerpt: 'Active pin',
+    contentTruncated: false,
+    privacy: 'public',
+    moderationState: 'visible',
+    createdAt: new Date(now),
+    expiresAt: null,
+    revision: 1,
+  });
+  await adminDb().doc(`spatialCells/${cellKey}/pins/expired-pin`).set({
+    noteId: 'expired-pin',
+    cellKey,
+    location: { lat: -34.905, lng: -56.186 },
+    authorId: ownerUser.uid,
+    authorName: 'Owner',
+    type: 'text',
+    excerpt: 'Expired pin',
+    contentTruncated: false,
+    privacy: 'public',
+    moderationState: 'visible',
+    createdAt: new Date(now),
+    expiresAt: new Date(now - day),
+    revision: 2,
+  });
+  await adminDb().doc(`spatialCells/${cellKey}/changes/000000000001`).set({
+    seq: 1,
+    noteId: 'active-pin',
+    op: 'upsert',
+    changedAt: new Date(now),
+  });
+  await adminDb().doc(`spatialClusterCells/${coarseKey}`).set({
+    cellKey: coarseKey,
+    z: 8,
+    x: 88,
+    y: 154,
+    count: 1,
+    centroid: { lat: -34.905, lng: -56.186 },
+    bounds: { north: -34.3, south: -35.3, east: -55.5, west: -56.9 },
+  });
+  await adminDb().doc('spatialNoteIndex/active-pin').set({
+    active: true,
+    cellKey,
+  });
+
+  // Public guests can read spatial meta, active pins, changes, and cluster cells
+  expect((await getDocFromServer(doc(guest.db, 'spatialCells', cellKey))).data()?.activeCount).toBe(1);
+  const pinsSnap = await getDocsFromServer(buildSpatialCellPinsQuery(guest.db, cellKey, { now }));
+  expect(pinsSnap.docs.map((d) => d.id)).toEqual(['active-pin']);
+  expect((await getDocsFromServer(buildSpatialCellChangesQuery(guest.db, cellKey, 0))).size).toBe(1);
+  expect((await getDocsFromServer(buildSpatialClusterCellsByKeysQuery(guest.db, [coarseKey]))).size).toBe(1);
+
+  // Expired spatial pin is denied on direct get and backdated query
+  await expect(getDocFromServer(doc(guest.db, 'spatialCells', cellKey, 'pins', 'expired-pin')))
+    .rejects.toMatchObject(denied);
+  await expect(
+    getDocsFromServer(buildSpatialCellPinsQuery(guest.db, cellKey, { now: now - day - 60_000 }))
+  ).rejects.toMatchObject(denied);
+
+  // Internal spatialNoteIndex is strictly denied to all clients
+  await expect(getDocFromServer(doc(guest.db, 'spatialNoteIndex', 'active-pin'))).rejects.toMatchObject(denied);
+  await expect(getDocFromServer(doc(owner.db, 'spatialNoteIndex', 'active-pin'))).rejects.toMatchObject(denied);
+
+  // All client writes to spatial collections are denied
+  await expect(setDoc(doc(owner.db, 'spatialCells', 'z15_1_1'), { revision: 1 })).rejects.toMatchObject(denied);
+  await expect(setDoc(doc(owner.db, 'spatialCells', cellKey, 'pins', 'hack'), { noteId: 'hack' }))
+    .rejects.toMatchObject(denied);
+  await expect(setDoc(doc(owner.db, 'spatialCells', cellKey, 'changes', '000000000099'), { seq: 99 }))
+    .rejects.toMatchObject(denied);
+  await expect(setDoc(doc(owner.db, 'spatialClusterCells', 'z8_1_1'), { count: 1 })).rejects.toMatchObject(denied);
+  await expect(setDoc(doc(owner.db, 'spatialNoteIndex', 'hack'), { active: true })).rejects.toMatchObject(denied);
 });

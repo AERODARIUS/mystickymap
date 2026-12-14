@@ -37,6 +37,8 @@ import { AuthModal, AuthModalMode } from './components/AuthModal';
 import { MyMapsView } from './components/MyMapsView';
 import { EmbedMapView } from './components/EmbedMapView';
 import { GroupFilterProvider, useGroupFilter } from './context/GroupFilterContext';
+import { SpatialNotesProvider, useSpatialNotesOptional } from './context/SpatialNotesContext';
+import type { TileBounds } from './lib/spatialTypes';
 import type { FilterUrlDecodeErrorReason, SharedGeographicArea } from './lib/filterUrlCodec';
 import { attachMapsAppCheck } from './lib/mapsAppCheck';
 import { verifyProtectedAction } from './lib/fraudDefense';
@@ -61,7 +63,7 @@ import { timestampToCalendarDate, validateExpirationDateInput } from './lib/expi
 import { normalizeGroupName, resolveGroupSpelling, validateGroupName } from './lib/groups';
 import { applyNearbyNoteFilters } from './lib/noteFilters';
 import { resolveDefaultNoteLanguage } from './lib/language';
-import { canUserAccessNote } from './lib/notesQuery';
+import { canUserAccessNote, partitionNotesForViewer } from './lib/notesQuery';
 import {
   DEFAULT_USER_ZOOM,
   resolveMapId,
@@ -113,6 +115,9 @@ interface AppShellProps {
   notes: Note[];
   myNotes: Note[];
   refreshNotes: () => void;
+  hasMoreMyNotes?: boolean;
+  onLoadMoreMyNotes?: () => void;
+  onViewChange?: (view: AppView) => void;
   authRefreshTick?: number;
   onUserProfileRefresh?: () => void;
   isMapUnavailable?: boolean;
@@ -140,11 +145,15 @@ function AppShellInner({
   notes,
   myNotes,
   refreshNotes,
+  hasMoreMyNotes = false,
+  onLoadMoreMyNotes,
+  onViewChange,
   authRefreshTick = 0,
   onUserProfileRefresh,
   isMapUnavailable = false,
   mapAuthFailureReason = null,
 }: AppShellProps) {
+  const spatial = useSpatialNotesOptional();
   const [view, setViewState] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
       return getViewFromPath(window.location.pathname);
@@ -323,6 +332,7 @@ function AppShellInner({
     availableGroups,
     filterNotes,
     sharedFilters,
+    activeSharedFiltersCount,
     isSharedSession,
     isSharedSessionBannerDismissed,
     dismissSharedSessionBanner,
@@ -334,9 +344,28 @@ function AppShellInner({
     dismissSharedUrlError,
   } = useGroupFilter();
 
-  const [mapViewport, setMapViewport] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
+  const [mapViewport, setMapViewport] = useState<{
+    lat: number;
+    lng: number;
+    zoom: number;
+    bounds?: TileBounds | null;
+  } | null>(null);
   const [isMapShareDialogOpen, setIsMapShareDialogOpen] = useState(false);
   const mapShareButtonRef = useRef<HTMLButtonElement>(null);
+
+  const handleMapViewportChange = useCallback(
+    (vp: { lat: number; lng: number; zoom: number; bounds?: TileBounds | null }) => {
+      setMapViewport(vp);
+      if (spatial?.enabled && vp.bounds) {
+        spatial.setMapViewport(vp.bounds, vp.zoom);
+      }
+    },
+    [spatial]
+  );
+
+  useEffect(() => {
+    onViewChange?.(view);
+  }, [onViewChange, view]);
 
   const hasUrlNoteParam =
     typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('noteId'));
@@ -431,14 +460,40 @@ function AppShellInner({
     }));
   }, [currentUid, identityKey, currentIdentityUiState.seenReleaseVersion]);
 
+  const spatialEnabled = Boolean(spatial?.enabled);
+  const spatialMapNotes = spatial?.mapScope.notes;
+  const spatialNearbyNotes = spatial?.nearbyScope.notes;
+  const spatialArNotes = spatial?.arScope.notes;
+
+  const mapNotesSource = useMemo(() => {
+    if (spatialEnabled && spatialMapNotes) {
+      return partitionNotesForViewer(spatialMapNotes, myNotes, user?.uid).activeNotes;
+    }
+    return notes;
+  }, [spatialEnabled, spatialMapNotes, myNotes, user?.uid, notes]);
+
+  const nearbyNotesSource = useMemo(() => {
+    if (spatialEnabled && spatialNearbyNotes) {
+      return partitionNotesForViewer(spatialNearbyNotes, myNotes, user?.uid).activeNotes;
+    }
+    return notes;
+  }, [spatialEnabled, spatialNearbyNotes, myNotes, user?.uid, notes]);
+
+  const arNotesSource = useMemo(() => {
+    if (spatialEnabled && spatialArNotes) {
+      return partitionNotesForViewer(spatialArNotes, myNotes, user?.uid).activeNotes;
+    }
+    return notes;
+  }, [spatialEnabled, spatialArNotes, myNotes, user?.uid, notes]);
+
   const filteredMapNotes = useMemo(() => {
-    const groupFiltered = filterNotes(notes);
+    const groupFiltered = filterNotes(mapNotesSource);
     return applyNearbyNoteFilters(
       groupFiltered,
       { ...sharedFilters, searchTerm: '' },
       { viewerUid: user?.uid }
     );
-  }, [filterNotes, notes, sharedFilters, user?.uid]);
+  }, [filterNotes, mapNotesSource, sharedFilters, user?.uid]);
 
   const isSelectedNoteExcluded = Boolean(
     view === 'map' &&
@@ -605,11 +660,7 @@ function AppShellInner({
     logAnalyticsEvent('note_create_start');
   }, [isEmailUnverified, userLocation, updateView]);
 
-  const handleEditNote = useCallback((note: Note | null) => {
-    if (note && isEmailUnverified) {
-      setAuthModalState({ open: true, mode: 'verify-email' });
-      return;
-    }
+  const openEditWithResolvedNote = useCallback((note: Note | null) => {
     setEditingNote(note);
     setIsCreating(false);
     if (note) {
@@ -643,7 +694,23 @@ function AppShellInner({
       setOriginalLocation(null);
       setCandidateLocation(null);
     }
-  }, [isEmailUnverified, updateView]);
+  }, [updateView]);
+
+  const handleEditNote = useCallback((note: Note | null) => {
+    if (note && isEmailUnverified) {
+      setAuthModalState({ open: true, mode: 'verify-email' });
+      return;
+    }
+    if (note && note.isPartialBody && spatial?.enabled) {
+      void spatial.ensureNoteDetail(note.id).then((fullNote) => {
+        if (fullNote) {
+          openEditWithResolvedNote(fullNote);
+        }
+      });
+      return;
+    }
+    openEditWithResolvedNote(note);
+  }, [isEmailUnverified, openEditWithResolvedNote, spatial]);
 
   const handleProceedToPlacement = useCallback(() => {
     const visibleLength = countVisibleCharacters(
@@ -830,7 +897,7 @@ function AppShellInner({
       const targetNote =
         notes.find(n => n.id === noteIdFromUrl) ||
         myNotes.find(n => n.id === noteIdFromUrl);
-      if (targetNote) {
+      if (targetNote && !targetNote.isPartialBody) {
         hasHandledUrlNote.current = true;
         setTimeout(() => {
           if (!isCancelled) {
@@ -1114,7 +1181,7 @@ function AppShellInner({
               loading={customMapsLoading}
               error={customMapsError}
               ownerNotes={myNotes}
-              publicNotes={notes}
+              publicNotes={mapNotesSource}
               availableGroups={availableGroups}
               limits={customMapLimits}
               monthlyLoads={customMapMonthlyLoads}
@@ -1217,7 +1284,7 @@ function AppShellInner({
                 onInitialPositionComplete={handleInitialPositionComplete}
                 isLocationDenied={isPermissionDenied || isLocationUnavailable}
                 sharedGeoArea={sharedGeoArea}
-                onViewportChange={setMapViewport}
+                onViewportChange={handleMapViewportChange}
               />
               
               <MapOverlayErrorBoundary resetKey={view}>
@@ -1241,13 +1308,26 @@ function AppShellInner({
                   onShowComments={setCommentNote}
                   onReportNote={setReportingNote}
                   isMapUnavailable={isMapUnavailable}
+                  spatialClusterCells={spatial?.enabled ? spatial.mapScope.clusterCells : undefined}
+                  isSpatialClustersMode={Boolean(spatial?.enabled && spatial.mapScope.mode === 'clusters')}
+                  isSpatialFilteredWithClusters={Boolean(
+                    spatial?.enabled &&
+                      spatial.mapScope.mode === 'clusters' &&
+                      activeSharedFiltersCount > 0
+                  )}
+                  spatialOffline={Boolean(spatial?.enabled && spatial.mapScope.offline)}
+                  spatialFailed={Boolean(spatial?.enabled && spatial.mapScope.failedCells > 0)}
+                  onRetrySpatial={
+                    spatial?.enabled ? () => void spatial.retryScope('map') : undefined
+                  }
+                  onEnsureNoteDetail={spatial?.enabled ? spatial.ensureNoteDetail : undefined}
                 />
               </MapOverlayErrorBoundary>
             </Map>
             )
           ) : view === 'ar' ? (
             <ARView 
-              notes={notes} 
+              notes={arNotesSource} 
               userLocation={userLocation} 
               heading={heading} 
               user={user}
@@ -1260,7 +1340,7 @@ function AppShellInner({
             />
           ) : view === 'anchor' ? (
             <AnchorView 
-              notes={notes}
+              notes={nearbyNotesSource}
               myNotes={myNotes}
               userLocation={userLocation}
               user={user}
@@ -1271,10 +1351,12 @@ function AppShellInner({
               onGenerateQRCode={(id) => setQrCodeNoteId(id)}
               onShowComments={setCommentNote}
               onReportNote={setReportingNote}
+              hasMoreMyNotes={hasMoreMyNotes}
+              onLoadMoreMyNotes={onLoadMoreMyNotes}
             />
           ) : (
             <QRNotesView 
-              notes={notes}
+              notes={mapNotesSource}
               myNotes={myNotes}
               user={user}
               copyToClipboard={copyToClipboard}
@@ -1609,10 +1691,20 @@ function AppShellInner({
   );
 }
 
-export default function App() {
+function AppInner() {
   const [user, setUser] = useState<User | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [authRefreshTick, setAuthRefreshTick] = useState(0);
+  const [activeView, setActiveView] = useState<AppView>(() => {
+    if (typeof window !== 'undefined') {
+      return getViewFromPath(window.location.pathname);
+    }
+    return 'map';
+  });
+
+  const { flags, loading: flagsLoading } = useFeatureFlags();
+  const adminResult = useAdmin(user) as { isAdmin: boolean };
+  const spatialEnabled = Boolean(!flagsLoading && flags.enableSpatialLoading);
 
   const isAppCheckConfigured = Boolean(
     (firebaseModule as { isAppCheckConfigured?: boolean }).isAppCheckConfigured
@@ -1638,7 +1730,16 @@ export default function App() {
   const [isMapUnavailable, setIsMapUnavailable] = useState(false);
   const [mapAuthFailureReason, setMapAuthFailureReason] = useState<string | null>(null);
 
-  const { notes, myNotes, refresh: refreshNotes } = useNotes(user, isAuthReady);
+  const {
+    notes,
+    myNotes,
+    refresh: refreshNotes,
+    hasMoreMyNotes,
+    loadMoreMyNotes,
+  } = useNotes(user, isAuthReady, {
+    pauseAll: flagsLoading,
+    skipPublic: spatialEnabled,
+  });
 
   const installGmAuthFailureTap = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -1784,7 +1885,7 @@ export default function App() {
 
   if (!hasValidKey) return <SplashScreen />;
 
-  if (!isAuthReady) {
+  if (!isAuthReady || flagsLoading) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-[#081e2b]">
         <div className="w-10 h-10 border-4 border-teal-200/20 border-t-[#00a88f] rounded-full animate-spin" />
@@ -1794,42 +1895,146 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <APIProvider
-        apiKey={API_KEY}
-        version="weekly"
-        onLoad={handleMapsApiLoad}
-        onError={handleMapsApiError}
+      <SpatialNotesProvider
+        enabled={spatialEnabled}
+        userUid={user?.uid ?? null}
+        isAdmin={Boolean(adminResult.isAdmin)}
       >
-        {isMapsAppCheckReady ? (
-          embedMapId ? (
-            <EmbedMapView
-              mapId={embedMapId}
-              currentUser={user}
-              publicNotes={notes}
-              isMapUnavailable={isMapUnavailable}
-            />
-          ) : (
-            <GroupFilterProvider notes={notes} myNotes={myNotes}>
-              <AppShell
-                user={user}
-                isAuthReady={isAuthReady}
-                notes={notes}
-                myNotes={myNotes}
-                refreshNotes={refreshNotes}
-                authRefreshTick={authRefreshTick}
-                onUserProfileRefresh={handleUserProfileRefresh}
-                isMapUnavailable={isMapUnavailable}
-                mapAuthFailureReason={mapAuthFailureReason}
-              />
-            </GroupFilterProvider>
-          )
-        ) : (
-          <div className="flex items-center justify-center min-h-screen bg-[#081e2b]">
-            <div className="w-10 h-10 border-4 border-teal-200/20 border-t-[#00a88f] rounded-full animate-spin" />
-          </div>
-        )}
-      </APIProvider>
+        <AppRoutedBody
+          user={user}
+          isAuthReady={isAuthReady}
+          notes={notes}
+          myNotes={myNotes}
+          refreshNotes={refreshNotes}
+          hasMoreMyNotes={hasMoreMyNotes}
+          onLoadMoreMyNotes={loadMoreMyNotes}
+          activeView={activeView}
+          onViewChange={setActiveView}
+          authRefreshTick={authRefreshTick}
+          onUserProfileRefresh={handleUserProfileRefresh}
+          isMapsAppCheckReady={isMapsAppCheckReady}
+          isMapUnavailable={isMapUnavailable}
+          mapAuthFailureReason={mapAuthFailureReason}
+          embedMapId={embedMapId}
+          spatialEnabled={spatialEnabled}
+          onMapsApiLoad={handleMapsApiLoad}
+          onMapsApiError={handleMapsApiError}
+        />
+      </SpatialNotesProvider>
     </ErrorBoundary>
+  );
+}
+
+function AppRoutedBody({
+  user,
+  isAuthReady,
+  notes,
+  myNotes,
+  refreshNotes,
+  hasMoreMyNotes,
+  onLoadMoreMyNotes,
+  activeView,
+  onViewChange,
+  authRefreshTick,
+  onUserProfileRefresh,
+  isMapsAppCheckReady,
+  isMapUnavailable,
+  mapAuthFailureReason,
+  embedMapId,
+  spatialEnabled,
+  onMapsApiLoad,
+  onMapsApiError,
+}: {
+  user: User | null;
+  isAuthReady: boolean;
+  notes: Note[];
+  myNotes: Note[];
+  refreshNotes: () => void;
+  hasMoreMyNotes: boolean;
+  onLoadMoreMyNotes: () => void;
+  activeView: AppView;
+  onViewChange: (view: AppView) => void;
+  authRefreshTick: number;
+  onUserProfileRefresh: () => void;
+  isMapsAppCheckReady: boolean;
+  isMapUnavailable: boolean;
+  mapAuthFailureReason: string | null;
+  embedMapId: string | null;
+  spatialEnabled: boolean;
+  onMapsApiLoad: () => Promise<void>;
+  onMapsApiError: () => void;
+}) {
+  const spatial = useSpatialNotesOptional();
+  const groupFilterNotes = useMemo(() => {
+    if (!spatialEnabled || !spatial?.enabled) {
+      return notes;
+    }
+    const rawPublic =
+      activeView === 'anchor'
+        ? spatial.nearbyScope.notes
+        : activeView === 'ar'
+          ? spatial.arScope.notes
+          : spatial.mapScope.notes;
+    return partitionNotesForViewer(rawPublic, myNotes, user?.uid).activeNotes;
+  }, [
+    spatialEnabled,
+    spatial?.enabled,
+    spatial?.nearbyScope.notes,
+    spatial?.arScope.notes,
+    spatial?.mapScope.notes,
+    activeView,
+    myNotes,
+    user?.uid,
+    notes,
+  ]);
+
+  return (
+    <APIProvider
+      apiKey={API_KEY}
+      version="weekly"
+      onLoad={onMapsApiLoad}
+      onError={onMapsApiError}
+    >
+      {isMapsAppCheckReady ? (
+        embedMapId ? (
+          <EmbedMapView
+            mapId={embedMapId}
+            currentUser={user}
+            publicNotes={spatialEnabled ? undefined : notes}
+            isMapUnavailable={isMapUnavailable}
+          />
+        ) : (
+          <GroupFilterProvider notes={groupFilterNotes} myNotes={myNotes}>
+            <AppShell
+              user={user}
+              isAuthReady={isAuthReady}
+              notes={notes}
+              myNotes={myNotes}
+              refreshNotes={refreshNotes}
+              hasMoreMyNotes={hasMoreMyNotes}
+              onLoadMoreMyNotes={onLoadMoreMyNotes}
+              onViewChange={onViewChange}
+              authRefreshTick={authRefreshTick}
+              onUserProfileRefresh={onUserProfileRefresh}
+              isMapUnavailable={isMapUnavailable}
+              mapAuthFailureReason={mapAuthFailureReason}
+            />
+          </GroupFilterProvider>
+        )
+      ) : (
+        <div className="flex items-center justify-center min-h-screen bg-[#081e2b]">
+          <div className="w-10 h-10 border-4 border-teal-200/20 border-t-[#00a88f] rounded-full animate-spin" />
+        </div>
+      )}
+    </APIProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <FeatureFlagsBoundary>
+      <AppInner />
+    </FeatureFlagsBoundary>
   );
 }
 

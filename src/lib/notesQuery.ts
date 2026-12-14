@@ -1,19 +1,29 @@
 import {
   and,
   collection,
+  doc,
+  documentId,
   DocumentData,
+  DocumentReference,
   Firestore,
+  limit,
   or,
   orderBy,
   query,
   Query,
+  startAfter,
   Timestamp,
   where,
 } from 'firebase/firestore';
 import { Note } from '../types';
 import { isNoteExpired } from './expiration';
+import { markdownToPlainText } from './richText';
+import type { SpatialNoteRecord, SpatialPinDoc } from './spatialTypes';
 
 export const DEFAULT_PUBLIC_QUERY_SKEW_BUFFER_MS = 30_000;
+export const SPATIAL_PIN_EXCERPT_MAX_CHARS = 240;
+export const SPATIAL_PIN_PAGE_SIZE = 200;
+export const SPATIAL_CHANGE_BATCH_LIMIT = 100;
 
 /**
  * Shared public query abstraction excluding expired and non-visible notes at the Firestore data-access layer.
@@ -49,13 +59,146 @@ export function buildPublicActiveNotesQuery(
  */
 export function buildOwnerNotesQuery(
   firestore: Firestore,
-  ownerUid: string
+  ownerUid: string,
+  pageSize?: number
+): Query<DocumentData> {
+  const baseConstraints = [
+    where('authorId', '==', ownerUid),
+    orderBy('createdAt', 'desc'),
+    ...(typeof pageSize === 'number' && pageSize > 0 ? [limit(pageSize)] : []),
+  ];
+  return query(collection(firestore, 'notes'), ...baseConstraints);
+}
+
+export function buildSpatialCellMetaRef(
+  firestore: Firestore,
+  cellKey: string
+): DocumentReference<DocumentData> {
+  return doc(firestore, 'spatialCells', cellKey);
+}
+
+export function buildSpatialCellPinsQuery(
+  firestore: Firestore,
+  cellKey: string,
+  options: {
+    now?: number | Date;
+    pageSize?: number;
+    cursorDoc?: unknown;
+  } = {}
+): Query<DocumentData> {
+  const nowMs =
+    options.now === undefined
+      ? Date.now() + DEFAULT_PUBLIC_QUERY_SKEW_BUFFER_MS
+      : options.now instanceof Date
+        ? options.now.getTime()
+        : options.now;
+  const nowTs = Timestamp.fromMillis(nowMs);
+  const pageSize = options.pageSize ?? SPATIAL_PIN_PAGE_SIZE;
+
+  const nonFilterConstraints = [
+    orderBy('createdAt', 'desc'),
+    orderBy(documentId()),
+    ...(options.cursorDoc ? [startAfter(options.cursorDoc)] : []),
+    limit(pageSize),
+  ];
+
+  return query(
+    collection(firestore, 'spatialCells', cellKey, 'pins'),
+    or(where('expiresAt', '==', null), where('expiresAt', '>', nowTs)),
+    ...nonFilterConstraints
+  );
+}
+
+export function buildSpatialCellChangesQuery(
+  firestore: Firestore,
+  cellKey: string,
+  sinceRevision: number,
+  maxChanges: number = SPATIAL_CHANGE_BATCH_LIMIT
 ): Query<DocumentData> {
   return query(
-    collection(firestore, 'notes'),
-    where('authorId', '==', ownerUid),
-    orderBy('createdAt', 'desc')
+    collection(firestore, 'spatialCells', cellKey, 'changes'),
+    where('seq', '>', sinceRevision),
+    orderBy('seq', 'asc'),
+    limit(maxChanges)
   );
+}
+
+export function buildSpatialClusterCellsByKeysQuery(
+  firestore: Firestore,
+  coarseCellKeys: string[]
+): Query<DocumentData> {
+  return query(
+    collection(firestore, 'spatialClusterCells'),
+    where(documentId(), 'in', coarseCellKeys)
+  );
+}
+
+export function extractSpatialExcerpt(
+  content: string | undefined,
+  contentFormat: 'plain' | 'markdown' | undefined,
+  maxChars: number = SPATIAL_PIN_EXCERPT_MAX_CHARS
+): { excerpt: string; contentTruncated: boolean } {
+  const raw = typeof content === 'string' ? content : '';
+  const plain = markdownToPlainText(raw, contentFormat).replace(/\s+/g, ' ').trim();
+  const contentTruncated =
+    raw.length > maxChars ||
+    plain.length > maxChars ||
+    (contentFormat === 'markdown' && raw.trim() !== plain);
+  const excerpt = plain.length > maxChars ? `${plain.slice(0, maxChars - 1)}…` : plain;
+  return { excerpt, contentTruncated };
+}
+
+export function spatialPinToNote(
+  id: string,
+  pin: Partial<SpatialPinDoc>
+): SpatialNoteRecord {
+  const excerpt = typeof pin.excerpt === 'string' ? pin.excerpt : '';
+  const truncated = Boolean(pin.contentTruncated);
+  return {
+    id: pin.noteId || id,
+    type: pin.type === 'audio' ? 'audio' : 'text',
+    content: excerpt,
+    contentFormat: truncated ? 'plain' : pin.contentFormat || 'plain',
+    location: pin.location || { lat: 0, lng: 0 },
+    authorId: pin.authorId || '',
+    authorName: pin.authorName || '',
+    privacy: 'public',
+    moderationState: 'visible',
+    publishToPublic: true,
+    color: pin.color,
+    emoji: pin.emoji,
+    language: pin.language,
+    group: pin.group,
+    createdAt: pin.createdAt as Timestamp,
+    updatedAt: pin.updatedAt,
+    expiresAt: pin.expiresAt ?? null,
+    spatialCellKey: pin.cellKey,
+    isPartialBody: truncated,
+    detailVersion: buildNoteDetailVersion(pin),
+  };
+}
+
+export function buildNoteDetailVersion(note: {
+  updatedAt?: unknown;
+  createdAt?: unknown;
+  revision?: unknown;
+}): string {
+  const updated = note.updatedAt as { toMillis?: () => number; seconds?: number } | undefined;
+  const created = note.createdAt as { toMillis?: () => number; seconds?: number } | undefined;
+  const updatedMs =
+    updated && typeof updated.toMillis === 'function'
+      ? updated.toMillis()
+      : updated && typeof updated.seconds === 'number'
+        ? updated.seconds * 1000
+        : 0;
+  const createdMs =
+    created && typeof created.toMillis === 'function'
+      ? created.toMillis()
+      : created && typeof created.seconds === 'number'
+        ? created.seconds * 1000
+        : 0;
+  const rev = typeof note.revision === 'number' ? note.revision : 0;
+  return `${updatedMs}:${createdMs}:${rev}`;
 }
 
 /**
