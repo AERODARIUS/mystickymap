@@ -103,11 +103,12 @@ PWA features like service workers are typically disabled in development to preve
     ```
 
 ### Deployment
-The project is configured for **Firebase Hosting**.
-```bash
-npm run build
-firebase deploy
-```
+
+[spotheon.app](https://spotheon.app/) runs on Firebase Hosting in the
+`mystickymap` project. **Supply `GOOGLE_MAPS_PLATFORM_KEY` before building.**
+[Vite](vite.config.ts) embeds the Maps browser key in the JavaScript bundle.
+Hosting serves the files in `dist/`. Changing a Firebase Functions secret or
+redeploying an existing bundle cannot add a missing key.
 
 Before publishing a new version, increment `version` and replace the localized
 `changes` in [`src/release.ts`](src/release.ts). The build includes those notes
@@ -115,14 +116,60 @@ in the app bundle. Returning users see them once per browser or installed app
 after opening the new version. A redeploy with the same release number keeps
 the notice dismissed.
 
+#### Build and publish the production site
+
+1. In [Google Cloud Credentials](https://console.cloud.google.com/apis/credentials?project=mystickymap),
+   select **GeoNotes AR - Production**. Check that its website restrictions
+   allow `spotheon.app` and its API restrictions allow the Maps JavaScript API.
+   Use the separate development key for localhost.
+2. Supply the production key as `GOOGLE_MAPS_PLATFORM_KEY` in the build job's
+   environment. For a manual build, you can instead set it in
+   `.env.production.local` beside `package.json`. Git ignores this file.
+   Keep the value out of commits and logs.
+3. From the repository root, run the following commands together in Bash or
+   PowerShell 7. The first command checks Vite's production environment without
+   printing the key. The chain stops if the check or build fails.
+
+```sh
+node --input-type=module -e "
+  import { loadEnv } from 'vite'
+  const key = loadEnv('production', '.', '').GOOGLE_MAPS_PLATFORM_KEY?.trim()
+  if ([undefined, '', 'undefined', 'YOUR_API_KEY'].includes(key)) {
+    throw Error('Set GOOGLE_MAPS_PLATFORM_KEY before building')
+  }
+" &&
+npm run build &&
+firebase deploy --only hosting --project mystickymap
+```
+
+This check runs only in the command above. A standalone `npm run build` can
+still succeed without a Maps key. The Hosting-only deploy leaves Functions,
+Firestore rules, indexes, and data unchanged.
+
+#### Verify and recover
+
+Open [spotheon.app](https://spotheon.app/) in a fresh browser session and
+confirm that map tiles and street labels render. If an installed PWA still
+shows the old screen, close and reopen it to pick up the new service worker.
+
+- **Google Maps API Key Required** means the app started without a usable
+  key. Check the build environment, rebuild the intended release, and deploy
+  Hosting again. On December 14, 2026, we restored the December 12 release
+  (`183cf3b`) this way using the existing production key.
+- **InvalidAppCheckTokenMapError** is a separate error. Confirm the browser
+  loaded the deployed JavaScript bundle before investigating Firebase App
+  Check and reCAPTCHA Enterprise. Keep Maps App Check enforcement enabled.
+
 ### Note translation
 
 Spotheon uses [Google Translate](https://cloud.google.com/translate/) to translate notes on request. The app sends the note's plain text and language codes to the Cloud Translation API when the reader selects the translation action. The original stays visible beside the labeled result. See the [Google translation disclaimer](https://docs.cloud.google.com/translate/attribution#disclaimer).
 
 To enable the feature in a Firebase deployment, enable `translate.googleapis.com` in its Google Cloud project with billing enabled. Grant the runtime service account for `translateNoteText` the Cloud Translation API User role (`roles/cloudtranslate.user`). The callable requires Firebase App Check from the web client and supports readers who haven't signed in. Deploy it together with the updated Hosting build.
 
-```bash
-npm run build
+Follow the [production build steps](#build-and-publish-the-production-site)
+above, replacing only the final `firebase deploy` command with the following.
+
+```sh
 firebase deploy --only functions:translateNoteText,hosting --project mystickymap
 ```
 

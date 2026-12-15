@@ -7,3 +7,4 @@ coverage/
 .env*
 !.env.example
 /.firebase-test/
+/data_to_import/
