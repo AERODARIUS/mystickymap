@@ -116,6 +116,20 @@ in the app bundle. Returning users see them once per browser or installed app
 after opening the new version. A redeploy with the same release number keeps
 the notice dismissed.
 
+#### Manually deploy the App Hosting backend
+
+The `mystickymap` App Hosting backend in `us-east4` is separate from the
+`spotheon.app` Hosting site and Cloud Functions. Automatic rollouts are off.
+After the tests pass on GitHub, replace `COMMIT_SHA` with the tested commit.
+
+```sh
+firebase apphosting:rollouts:create mystickymap --project mystickymap --git-commit COMMIT_SHA
+```
+
+Check [backend health](https://mystickymap--mystickymap.us-east4.hosted.app/api/health)
+for HTTP 200 and `"status":"ok"`. This checks the Express server only.
+The server bundle lives in `build/` and the public files live in `dist/`.
+
 #### Build and publish the production site
 
 1. In [Google Cloud Credentials](https://console.cloud.google.com/apis/credentials?project=mystickymap),

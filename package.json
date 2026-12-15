@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=build/server.cjs",
     "preview": "vite preview",
-    "start": "node dist/server.cjs",
-    "clean": "rm -rf dist",
+    "start": "node build/server.cjs",
+    "clean": "rm -rf dist && rm -f build/server.cjs build/server.cjs.map",
     "lint": "eslint . && tsc --noEmit",
     "test": "vitest run",
     "test:integration": "node tests/run-emulators.mjs",

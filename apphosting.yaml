@@ -1,0 +1,12 @@
+scripts:
+  buildCommand: npm run build
+  runCommand: npm start
+
+env:
+  # Match CI while eslint-plugin-react still requires ESLint 9 or earlier.
+  - variable: NPM_CONFIG_LEGACY_PEER_DEPS
+    value: "true"
+    availability: [BUILD]
+  - variable: NODE_ENV
+    value: production
+    availability: [RUNTIME]
