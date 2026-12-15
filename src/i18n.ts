@@ -128,6 +128,17 @@ const resources = {
         expired_on: "Expired on",
         no_expiration: "No expiration"
       },
+      startup: {
+        brand: "Spotheon",
+        app: "Preparing Spotheon…",
+        map: "Opening the map…",
+        location: "Finding your location…",
+        link: "Opening the shared location…",
+        skip: "Continue without location",
+        slow: "This is taking longer than usual.",
+        retry: "Try again",
+        zoom: "Zoom in to see notes",
+      },
       splash: {
         heading: "Google Maps API Key Required",
         description: "To enable geolocated AR notes, you need to add your Google Maps API key.",
@@ -1150,6 +1161,17 @@ const resources = {
         visible_until_short: "Visible hasta",
         expired_on: "Venció el",
         no_expiration: "Sin vencimiento"
+      },
+      startup: {
+        brand: "Spotheon",
+        app: "Preparando Spotheon…",
+        map: "Abriendo el mapa…",
+        location: "Buscando tu ubicación…",
+        link: "Abriendo la ubicación compartida…",
+        skip: "Continuar sin ubicación",
+        slow: "Está tardando más de lo habitual.",
+        retry: "Reintentar",
+        zoom: "Acercá el mapa para ver las notas",
       },
       splash: {
         heading: "Se requiere clave de API de Google Maps",
@@ -2174,6 +2196,17 @@ const resources = {
         expired_on: "Expirou em",
         no_expiration: "Sem expiração"
       },
+      startup: {
+        brand: "Spotheon",
+        app: "Preparando o Spotheon…",
+        map: "Abrindo o mapa…",
+        location: "Buscando sua localização…",
+        link: "Abrindo a localização compartilhada…",
+        skip: "Continuar sem localização",
+        slow: "Está demorando mais que o normal.",
+        retry: "Tentar novamente",
+        zoom: "Aproxime o mapa para ver as notas",
+      },
       splash: {
         heading: "Chave da API do Google Maps Necessária",
         description: "Para ativar notas de AR geolocalizadas, você precisa adicionar sua chave da API do Google Maps.",
@@ -3196,6 +3229,17 @@ const resources = {
         visible_until_short: "Visible jusqu'au",
         expired_on: "Expirée le",
         no_expiration: "Sans expiration"
+      },
+      startup: {
+        brand: "Spotheon",
+        app: "Préparation de Spotheon…",
+        map: "Ouverture de la carte…",
+        location: "Recherche de votre position…",
+        link: "Ouverture du lieu partagé…",
+        skip: "Continuer sans localisation",
+        slow: "Cela prend plus de temps que prévu.",
+        retry: "Réessayer",
+        zoom: "Zoomez pour voir les notes",
       },
       splash: {
         heading: "Clé API Google Maps Requise",

@@ -6,6 +6,17 @@
       "fields": [
         { "fieldPath": "privacy", "order": "ASCENDING" },
         { "fieldPath": "moderationState", "order": "ASCENDING" },
+        { "fieldPath": "location.lat", "order": "ASCENDING" },
+        { "fieldPath": "location.lng", "order": "ASCENDING" },
+        { "fieldPath": "expiresAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "notes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "privacy", "order": "ASCENDING" },
+        { "fieldPath": "moderationState", "order": "ASCENDING" },
         { "fieldPath": "expiresAt", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
@@ -67,6 +78,8 @@
       "collectionGroup": "pins",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "privacy", "order": "ASCENDING" },
+        { "fieldPath": "moderationState", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" },
         { "fieldPath": "expiresAt", "order": "ASCENDING" },
         { "fieldPath": "__name__", "order": "ASCENDING" }

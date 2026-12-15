@@ -24,7 +24,12 @@ vi.mock('../../firebase', () => ({
 
 vi.mock('@vis.gl/react-google-maps', () => ({
   APIProvider: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-  Map: ({ children }: { children?: React.ReactNode }) => <div data-testid="map-view-canvas">{children}</div>,
+  Map: ({ children, defaultCenter, defaultZoom }: {
+    children?: React.ReactNode;
+    defaultCenter: { lat: number; lng: number };
+    defaultZoom: number;
+  }) => <div data-testid="map-view-canvas" data-zoom={defaultZoom}
+    data-center={`${defaultCenter.lat},${defaultCenter.lng}`}>{children}</div>,
   useMap: () => null,
 }));
 
@@ -95,9 +100,14 @@ vi.mock('../../hooks/useAdmin', () => ({
   useAdmin: () => ({ isAdmin: false }),
 }));
 
+const locationState = vi.hoisted(() => ({
+  isLocating: false,
+  userLocation: null as { lat: number; lng: number } | null,
+  skipInitialLocation: vi.fn(),
+}));
 vi.mock('../../hooks/useLocation', () => ({
   useLocation: () => ({
-    userLocation: null,
+    ...locationState,
     heading: null,
     isPermissionDenied: false,
     isLocationUnavailable: false,
@@ -150,6 +160,8 @@ function renderAppShell(initialPath: string, user: User | null = null) {
 describe('AppShell view URL routing', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    locationState.isLocating = false;
+    locationState.userLocation = null;
     vi.clearAllMocks();
   });
 
@@ -157,10 +169,34 @@ describe('AppShell view URL routing', () => {
     cleanup();
   });
 
+  it.each([null, { uid: 'member', emailVerified: true } as User])(
+    'waits for location without mounting a world map for %j', (user) => {
+      locationState.isLocating = true;
+      const { unmount } = renderAppShell('/map', user);
+      expect(screen.getByTestId('startup-screen')).toBeInTheDocument();
+      expect(screen.queryByTestId('map-view-canvas')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'startup.skip' }));
+      expect(locationState.skipInitialLocation).toHaveBeenCalledOnce();
+      unmount();
+      locationState.isLocating = false;
+      renderAppShell('/map', user);
+      expect(screen.getByTestId('map-view-canvas')).toHaveAttribute('data-center', '-34.905,-56.186');
+      expect(screen.getByTestId('map-view-canvas')).toHaveAttribute('data-zoom', '15');
+    }
+  );
+
+  it('opens directly at a valid GPS fix', () => {
+    locationState.userLocation = { lat: 40.42, lng: -3.7 };
+    renderAppShell('/map');
+    expect(screen.getByTestId('map-view-canvas')).toHaveAttribute('data-center', '40.42,-3.7');
+    expect(screen.getByTestId('map-view-canvas')).toHaveAttribute('data-zoom', '15');
+  });
+
   it('normalizes root / to /map on initial load while preserving query params', async () => {
     renderAppShell('/?noteId=note-42');
 
-    expect(screen.getByTestId('map-view-canvas')).toBeInTheDocument();
+    expect(screen.getByTestId('startup-screen')).toBeInTheDocument();
+    expect(await screen.findByTestId('map-view-canvas')).toHaveAttribute('data-zoom', '15');
     await waitFor(() => {
       expect(window.location.pathname).toBe('/map');
       expect(window.location.search).toBe('?noteId=note-42');

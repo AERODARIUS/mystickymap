@@ -1,13 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useMap } from '@vis.gl/react-google-maps';
 import { Note } from '../types';
-import {
-  DEFAULT_USER_ZOOM,
-  WORLD_CONTINENTS_BOUNDS,
-  WORLD_VIEW_CENTER,
-  WORLD_VIEW_PADDING,
-  WORLD_VIEW_ZOOM,
-} from '../lib/mapConfig';
+import { DEFAULT_USER_ZOOM } from '../lib/mapConfig';
 import type { SharedGeographicArea } from '../lib/filterUrlCodec';
 
 import type { TileBounds } from '../lib/spatialTypes';
@@ -34,7 +28,6 @@ export const MapController = ({
   focusNonce = 0,
   hasInitiallyPositioned,
   onInitialPositionComplete,
-  isLocationDenied = false,
   sharedGeoArea = null,
   onViewportChange,
 }: {
@@ -49,13 +42,11 @@ export const MapController = ({
   focusNonce?: number;
   hasInitiallyPositioned: boolean;
   onInitialPositionComplete: () => void;
-  isLocationDenied?: boolean;
   sharedGeoArea?: SharedGeographicArea | null;
   onViewportChange?: (viewport: { lat: number; lng: number; zoom: number; bounds?: TileBounds | null }) => void;
 }) => {
   const map = useMap();
   const hasJumpedToInitial = useRef(false);
-  const hasAppliedDeniedWorldView = useRef(false);
   const prevStepRef = useRef<string | null>(null);
   const lastHandledFocusNonceRef = useRef(0);
   const lastAppliedSharedGeoKeyRef = useRef<string | null>(null);
@@ -185,40 +176,6 @@ export const MapController = ({
       map.setZoom(17);
     }
   }, [map, selectedNote, focusNonce]);
-
-  // Zoom out to fit all continents when location services are not granted
-  useEffect(() => {
-    if (
-      sharedGeoArea ||
-      hasInitiallyPositioned ||
-      hasAppliedDeniedWorldView.current ||
-      !isLocationDenied ||
-      userLocation ||
-      !map ||
-      isCreating ||
-      editingNote ||
-      selectedNote
-    ) {
-      return;
-    }
-
-    hasAppliedDeniedWorldView.current = true;
-    if (typeof map.fitBounds === 'function') {
-      map.fitBounds(WORLD_CONTINENTS_BOUNDS, WORLD_VIEW_PADDING);
-    } else {
-      map.setCenter(WORLD_VIEW_CENTER);
-      map.setZoom(WORLD_VIEW_ZOOM);
-    }
-  }, [
-    sharedGeoArea,
-    hasInitiallyPositioned,
-    isLocationDenied,
-    userLocation,
-    map,
-    isCreating,
-    editingNote,
-    selectedNote,
-  ]);
 
   // One-time initial positioning on user's first entry, independent of auto-tracking toggle
   useEffect(() => {

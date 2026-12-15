@@ -14,6 +14,9 @@ import { User } from 'firebase/auth';
 
 // Components
 import { SplashScreen } from './components/SplashScreen';
+import { StartupScreen } from './components/StartupScreen';
+import { mapQueryWindow } from './lib/mapWindow';
+import { SPATIAL_PIN_MIN_ZOOM } from './lib/spatialGrid';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ARView } from './components/ARView';
 import { MapController } from './components/MapController';
@@ -67,8 +70,7 @@ import { canUserAccessNote, partitionNotesForViewer } from './lib/notesQuery';
 import {
   DEFAULT_USER_ZOOM,
   resolveMapId,
-  WORLD_VIEW_CENTER,
-  WORLD_VIEW_ZOOM,
+  FALLBACK_MAP_CENTER,
 } from './lib/mapConfig';
 import { copyTextToClipboard } from './lib/clipboard';
 import {
@@ -118,6 +120,7 @@ interface AppShellProps {
   hasMoreMyNotes?: boolean;
   onLoadMoreMyNotes?: () => void;
   onViewChange?: (view: AppView) => void;
+  onMapWindow?: (bounds: TileBounds, zoom: number) => void;
   authRefreshTick?: number;
   onUserProfileRefresh?: () => void;
   isMapUnavailable?: boolean;
@@ -148,6 +151,7 @@ function AppShellInner({
   hasMoreMyNotes = false,
   onLoadMoreMyNotes,
   onViewChange,
+  onMapWindow,
   authRefreshTick = 0,
   onUserProfileRefresh,
   isMapUnavailable = false,
@@ -358,9 +362,11 @@ function AppShellInner({
       setMapViewport(vp);
       if (spatial?.enabled && vp.bounds) {
         spatial.setMapViewport(vp.bounds, vp.zoom);
+      } else if (vp.bounds) {
+        onMapWindow?.(vp.bounds, vp.zoom);
       }
     },
-    [spatial]
+    [spatial, onMapWindow]
   );
 
   useEffect(() => {
@@ -370,7 +376,24 @@ function AppShellInner({
   const hasUrlNoteParam =
     typeof window !== 'undefined' && Boolean(new URLSearchParams(window.location.search).get('noteId'));
 
+  const handlePermissionDenied = useCallback(() => setIsTrackingLocation(false), []);
+  const openingMap = view === 'map' && !isMyMapsActive && !isMapUnavailable;
+  const resolvingLink = isResolvingUrlNote || sharedUrlStatus === 'loading';
+  const [linkTimedOut, setLinkTimedOut] = useState(false);
+  useEffect(() => {
+    if (!resolvingLink) return;
+    const timer = window.setTimeout(() => setLinkTimedOut(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [resolvingLink]);
+  const { userLocation, heading, isPermissionDenied, isLocating, skipInitialLocation } =
+    useLocation(isTrackingLocation, handlePermissionDenied,
+      view !== 'map' || (!sharedGeoArea && !hasUrlNoteParam && !resolvingLink && !isMapUnavailable));
+  const waitingForLink = resolvingLink && !linkTimedOut;
+  const startingMap = openingMap && (waitingForLink ||
+    (isLocating && !selectedNote && !sharedGeoArea && !hasUrlNoteParam));
+
   const hasBlockingInteraction = Boolean(
+    startingMap ||
     isCreating ||
     editingNote ||
     qrCodeNoteId ||
@@ -516,15 +539,9 @@ function AppShellInner({
     return () => clearTimeout(timer);
   }, [isSelectedNoteExcluded]);
   
-  const handlePermissionDenied = useCallback(() => {
-    setIsTrackingLocation(false);
-  }, []);
-
   const handleInitialPositionComplete = useCallback(() => {
     setHasInitiallyPositioned(true);
   }, []);
-
-  const { userLocation, heading, isPermissionDenied, isLocationUnavailable } = useLocation(isTrackingLocation, handlePermissionDenied);
 
   const mapCandidateGeoArea = useMemo<SharedGeographicArea | null>(() => {
     if (mapViewport) {
@@ -898,9 +915,9 @@ function AppShellInner({
         notes.find(n => n.id === noteIdFromUrl) ||
         myNotes.find(n => n.id === noteIdFromUrl);
       if (targetNote && !targetNote.isPartialBody) {
-        hasHandledUrlNote.current = true;
         setTimeout(() => {
           if (!isCancelled) {
+            hasHandledUrlNote.current = true;
             setCommentNote(targetNote);
             setIsResolvingUrlNote(false);
           }
@@ -926,12 +943,7 @@ function AppShellInner({
 
               if (canUserAccessNote(fetchedNote, user?.uid, Date.now(), isAdmin)) {
                 hasHandledUrlNote.current = true;
-                setTimeout(() => {
-                  if (!isCancelled) {
-                    setCommentNote(fetchedNote);
-                    setIsResolvingUrlNote(false);
-                  }
-                }, 0);
+                setCommentNote(fetchedNote);
                 return;
               }
             }
@@ -1169,11 +1181,21 @@ function AppShellInner({
     }
   };
 
+  if (startingMap) {
+    return waitingForLink ? <StartupScreen stage="link" /> :
+      <StartupScreen stage="location" onSkip={skipInitialLocation} />;
+  }
+  const linkedLocation = hasUrlNoteParam ? commentNote?.location : undefined;
   return (
     <>
       <div ref={appContentRef} inert={showWelcomeTour} className="relative w-full h-[100dvh] bg-stone-50 font-sans overflow-hidden">
         {/* Main View */}
         <div className="absolute inset-0">
+          {openingMap && !spatialEnabled && mapViewport && mapViewport.zoom < SPATIAL_PIN_MIN_ZOOM && (
+            <div className="pointer-events-none absolute top-24 left-1/2 z-10 -translate-x-1/2 rounded-full bg-[#081e2b] px-4 py-2 text-center text-sm text-white" role="status">
+              {t('startup.zoom')}
+            </div>
+          )}
           {isMyMapsActive && user ? (
             <MyMapsView
               user={user}
@@ -1254,14 +1276,15 @@ function AppShellInner({
             <Map
               defaultCenter={
                 visibleSelectedNote?.location ||
+                linkedLocation ||
                 (sharedGeoArea ? { lat: sharedGeoArea.lat, lng: sharedGeoArea.lng } : null) ||
                 userLocation ||
-                WORLD_VIEW_CENTER
+                FALLBACK_MAP_CENTER
               }
               defaultZoom={
-                visibleSelectedNote?.location
-                  ? DEFAULT_USER_ZOOM
-                  : sharedGeoArea?.zoom ?? (sharedGeoArea || userLocation ? DEFAULT_USER_ZOOM : WORLD_VIEW_ZOOM)
+                visibleSelectedNote?.location || linkedLocation
+                  ? 17
+                  : sharedGeoArea?.zoom ?? DEFAULT_USER_ZOOM
               }
               mapId={MAP_ID}
               clickableIcons={false}
@@ -1282,8 +1305,7 @@ function AppShellInner({
                 focusNonce={focusNonce}
                 hasInitiallyPositioned={hasInitiallyPositioned}
                 onInitialPositionComplete={handleInitialPositionComplete}
-                isLocationDenied={isPermissionDenied || isLocationUnavailable}
-                sharedGeoArea={sharedGeoArea}
+                sharedGeoArea={linkedLocation ? null : sharedGeoArea}
                 onViewportChange={handleMapViewportChange}
               />
               
@@ -1726,9 +1748,19 @@ function AppInner() {
     }
   ).getLastAppCheckError;
 
-  const [isMapsAppCheckReady, setIsMapsAppCheckReady] = useState(!isAppCheckConfigured);
+  const [isMapsAppCheckReady, setIsMapsAppCheckReady] = useState(false);
   const [isMapUnavailable, setIsMapUnavailable] = useState(false);
   const [mapAuthFailureReason, setMapAuthFailureReason] = useState<string | null>(null);
+  const [embedMapId, setEmbedMapId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return getEmbedMapIdFromLocation(window.location.pathname, window.location.search);
+  });
+  const [mapWindow, setMapWindow] = useState<TileBounds | null>(null);
+  const updateMapWindow = useCallback((bounds: TileBounds, zoom: number) => {
+    setMapWindow(previous => mapQueryWindow(previous, bounds, zoom));
+  }, []);
+  const useBoundedMap = !spatialEnabled && activeView === 'map' && !embedMapId &&
+    !(user && isMyMapsPath(window.location.pathname));
 
   const {
     notes,
@@ -1737,8 +1769,9 @@ function AppInner() {
     hasMoreMyNotes,
     loadMoreMyNotes,
   } = useNotes(user, isAuthReady, {
-    pauseAll: flagsLoading,
+    pauseAll: flagsLoading || !hasValidKey,
     skipPublic: spatialEnabled,
+    mapBounds: useBoundedMap ? (isMapUnavailable ? null : mapWindow) : undefined,
   });
 
   const installGmAuthFailureTap = useCallback(() => {
@@ -1869,11 +1902,6 @@ function AppInner() {
     refreshNotes();
   }, [refreshNotes]);
 
-  const [embedMapId, setEmbedMapId] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
-    return getEmbedMapIdFromLocation(window.location.pathname, window.location.search);
-  });
-
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncEmbed = () => {
@@ -1886,11 +1914,7 @@ function AppInner() {
   if (!hasValidKey) return <SplashScreen />;
 
   if (!isAuthReady || flagsLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen bg-[#081e2b]">
-        <div className="w-10 h-10 border-4 border-teal-200/20 border-t-[#00a88f] rounded-full animate-spin" />
-      </div>
-    );
+    return <StartupScreen />;
   }
 
   return (
@@ -1910,6 +1934,7 @@ function AppInner() {
           onLoadMoreMyNotes={loadMoreMyNotes}
           activeView={activeView}
           onViewChange={setActiveView}
+          onMapWindow={updateMapWindow}
           authRefreshTick={authRefreshTick}
           onUserProfileRefresh={handleUserProfileRefresh}
           isMapsAppCheckReady={isMapsAppCheckReady}
@@ -1935,6 +1960,7 @@ function AppRoutedBody({
   onLoadMoreMyNotes,
   activeView,
   onViewChange,
+  onMapWindow,
   authRefreshTick,
   onUserProfileRefresh,
   isMapsAppCheckReady,
@@ -1954,6 +1980,7 @@ function AppRoutedBody({
   onLoadMoreMyNotes: () => void;
   activeView: AppView;
   onViewChange: (view: AppView) => void;
+  onMapWindow: (bounds: TileBounds, zoom: number) => void;
   authRefreshTick: number;
   onUserProfileRefresh: () => void;
   isMapsAppCheckReady: boolean;
@@ -2014,6 +2041,7 @@ function AppRoutedBody({
               hasMoreMyNotes={hasMoreMyNotes}
               onLoadMoreMyNotes={onLoadMoreMyNotes}
               onViewChange={onViewChange}
+              onMapWindow={onMapWindow}
               authRefreshTick={authRefreshTick}
               onUserProfileRefresh={onUserProfileRefresh}
               isMapUnavailable={isMapUnavailable}
@@ -2022,9 +2050,7 @@ function AppRoutedBody({
           </GroupFilterProvider>
         )
       ) : (
-        <div className="flex items-center justify-center min-h-screen bg-[#081e2b]">
-          <div className="w-10 h-10 border-4 border-teal-200/20 border-t-[#00a88f] rounded-full animate-spin" />
-        </div>
+        <StartupScreen stage="map" />
       )}
     </APIProvider>
   );

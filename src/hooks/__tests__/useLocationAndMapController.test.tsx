@@ -4,13 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, renderHook, act } from '@testing-library/react';
 import { MapController } from '../../components/MapController';
 import { useLocation } from '../useLocation';
-import {
-  DEFAULT_USER_ZOOM,
-  WORLD_CONTINENTS_BOUNDS,
-  WORLD_VIEW_CENTER,
-  WORLD_VIEW_PADDING,
-  WORLD_VIEW_ZOOM,
-} from '../../lib/mapConfig';
 
 const mockPanTo = vi.fn();
 const mockSetCenter = vi.fn();
@@ -203,82 +196,36 @@ describe('useLocation & MapController initial positioning', () => {
     expect(mockPanTo).toHaveBeenCalledWith({ lat: -34.905, lng: -56.17 });
   });
 
-  it('zooms out to fit all continents when location services are not granted, and zooms back in if location later resolves', () => {
-    const onInitialPositionComplete = vi.fn();
-    const setCandidateLocation = vi.fn();
-    mockGetZoom.mockReturnValue(WORLD_VIEW_ZOOM);
-
-    const { rerender } = render(
-      <React.StrictMode>
-        <MapController
-          isCreating={false}
-          editingNote={null}
-          placementStep="editing_content"
-          userLocation={null}
-          candidateLocation={null}
-          setCandidateLocation={setCandidateLocation}
-          isTrackingLocation={false}
-          selectedNote={null}
-          hasInitiallyPositioned={false}
-          onInitialPositionComplete={onInitialPositionComplete}
-          isLocationDenied={true}
-        />
-      </React.StrictMode>
-    );
-
-    expect(mockFitBounds).toHaveBeenCalledWith(WORLD_CONTINENTS_BOUNDS, WORLD_VIEW_PADDING);
-    expect(onInitialPositionComplete).not.toHaveBeenCalled();
-
-    // If user later grants location permission, center and zoom back to street level
-    rerender(
-      <React.StrictMode>
-        <MapController
-          isCreating={false}
-          editingNote={null}
-          placementStep="editing_content"
-          userLocation={{ lat: -34.9011, lng: -56.1645 }}
-          candidateLocation={null}
-          setCandidateLocation={setCandidateLocation}
-          isTrackingLocation={false}
-          selectedNote={null}
-          hasInitiallyPositioned={false}
-          onInitialPositionComplete={onInitialPositionComplete}
-          isLocationDenied={false}
-        />
-      </React.StrictMode>
-    );
-
-    act(() => {
-      vi.runAllTimers();
-    });
-
-    expect(mockSetCenter).toHaveBeenCalledWith({ lat: -34.9011, lng: -56.1645 });
-    expect(mockSetZoom).toHaveBeenCalledWith(DEFAULT_USER_ZOOM);
-    expect(onInitialPositionComplete).toHaveBeenCalledTimes(1);
+  it('keeps the chosen local center when GPS is denied', () => {
+    render(<MapController isCreating={false} editingNote={null} placementStep="editing_content"
+      userLocation={null} candidateLocation={null} setCandidateLocation={vi.fn()}
+      isTrackingLocation={false} selectedNote={null} hasInitiallyPositioned={false}
+      onInitialPositionComplete={vi.fn()} />);
+    expect(mockFitBounds).not.toHaveBeenCalled();
+    expect(mockSetZoom).not.toHaveBeenCalled();
+    expect(mockSetCenter).not.toHaveBeenCalled();
   });
 
-  it('falls back to world center and zoom when fitBounds is unavailable on map instance', () => {
-    const onInitialPositionComplete = vi.fn();
-    const setCandidateLocation = vi.fn();
-    delete mockMap.fitBounds;
+  it.each(['skip', 'timeout'])('discards late fixes after %s and allows explicit tracking', (reason) => {
+    const { result, rerender } = renderHook((tracking: boolean) => useLocation(tracking),
+      { initialProps: false });
+    expect(result.current.isLocating).toBe(true);
+    const late = watchPositionMock.mock.calls[0][0] as PositionCallback;
+    act(() => {
+      if (reason === 'skip') result.current.skipInitialLocation();
+      else vi.advanceTimersByTime(6000);
+    });
+    expect(clearWatchMock).toHaveBeenCalledWith(1);
+    expect(result.current.isLocating).toBe(false);
+    act(() => late({ coords: { latitude: 10, longitude: 20 } } as GeolocationPosition));
+    expect(result.current.userLocation).toBeNull();
+    rerender(true);
+    expect(watchPositionMock).toHaveBeenCalledTimes(2);
+  });
 
-    render(
-      <MapController
-        isCreating={false}
-        editingNote={null}
-        placementStep="editing_content"
-        userLocation={null}
-        candidateLocation={null}
-        setCandidateLocation={setCandidateLocation}
-        isTrackingLocation={false}
-        selectedNote={null}
-        hasInitiallyPositioned={false}
-        onInitialPositionComplete={onInitialPositionComplete}
-        isLocationDenied={true}
-      />
-    );
-
-    expect(mockSetCenter).toHaveBeenCalledWith(WORLD_VIEW_CENTER);
-    expect(mockSetZoom).toHaveBeenCalledWith(WORLD_VIEW_ZOOM);
+  it('does not prompt for GPS when a shared location supplies the initial position', () => {
+    const { result } = renderHook(() => useLocation(false, undefined, false));
+    expect(watchPositionMock).not.toHaveBeenCalled();
+    expect(result.current.isLocating).toBe(false);
   });
 });

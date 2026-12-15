@@ -125,6 +125,21 @@ describe('useNotes', () => {
     cleanup();
   });
 
+  it('does not open a global map listener or reconnect the owner on pans', () => {
+    const user = { uid: 'member' } as User;
+    const area = { north: 1, south: 0, east: 1, west: 0 };
+    const { rerender } = renderHook((bounds: typeof area | null) =>
+      useNotes(user, true, { mapBounds: bounds }), { initialProps: null as typeof area | null });
+    expect(mockBuildPublicActiveNotesQuery).not.toHaveBeenCalled();
+    rerender(area);
+    expect(mockBuildPublicActiveNotesQuery).toHaveBeenCalledWith(expect.anything(), expect.any(Number), area);
+    rerender({ ...area, west: 1, east: 2 });
+    rerender(null);
+    expect(mockBuildPublicActiveNotesQuery).toHaveBeenCalledTimes(2);
+    expect(mockBuildOwnerNotesQuery).toHaveBeenCalledTimes(1);
+    expect(listeners.filter(l => !l.unsubscribed).map(l => l.kind)).toEqual(['owner']);
+  });
+
   it('syncs with /api/health serverTimeMs on permission-denied and recovers without unhandled rejections', async () => {
     const clientNowMs = 1_700_000_000_000;
     const serverNowMs = clientNowMs + 3_600_000; // Client clock is 1 hour behind server

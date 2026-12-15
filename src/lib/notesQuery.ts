@@ -18,7 +18,7 @@ import {
 import { Note } from '../types';
 import { isNoteExpired } from './expiration';
 import { markdownToPlainText } from './richText';
-import type { SpatialNoteRecord, SpatialPinDoc } from './spatialTypes';
+import type { SpatialNoteRecord, SpatialPinDoc, TileBounds } from './spatialTypes';
 
 export const DEFAULT_PUBLIC_QUERY_SKEW_BUFFER_MS = 30_000;
 export const SPATIAL_PIN_EXCERPT_MAX_CHARS = 240;
@@ -32,7 +32,8 @@ export const SPATIAL_CHANGE_BATCH_LIMIT = 100;
  */
 export function buildPublicActiveNotesQuery(
   firestore: Firestore,
-  now?: number | Date
+  now?: number | Date,
+  bounds?: TileBounds
 ): Query<DocumentData> {
   const nowMs =
     now === undefined
@@ -47,9 +48,19 @@ export function buildPublicActiveNotesQuery(
     and(
       where('privacy', '==', 'public'),
       where('moderationState', '==', 'visible'),
-      or(where('expiresAt', '==', null), where('expiresAt', '>', nowTs))
+      or(where('expiresAt', '==', null), where('expiresAt', '>', nowTs)),
+      ...(bounds ? [
+        where('location.lat', '>=', bounds.south),
+        where('location.lat', '<=', bounds.north),
+        (bounds.west <= bounds.east ? and : or)(
+          where('location.lng', '>=', bounds.west),
+          where('location.lng', '<=', bounds.east)
+        ),
+      ] : [])
     ),
-    orderBy('createdAt', 'desc')
+    // The viewer partition sorts by creation time after this geographic range scan.
+    ...(bounds ? [orderBy('location.lat'), orderBy('location.lng'), orderBy('expiresAt')] :
+      [orderBy('createdAt', 'desc')])
   );
 }
 
@@ -97,6 +108,7 @@ export function buildSpatialCellPinsQuery(
 
   const nonFilterConstraints = [
     orderBy('createdAt', 'desc'),
+    orderBy('expiresAt', 'asc'),
     orderBy(documentId()),
     ...(options.cursorDoc ? [startAfter(options.cursorDoc)] : []),
     limit(pageSize),
@@ -104,7 +116,11 @@ export function buildSpatialCellPinsQuery(
 
   return query(
     collection(firestore, 'spatialCells', cellKey, 'pins'),
-    or(where('expiresAt', '==', null), where('expiresAt', '>', nowTs)),
+    and(
+      where('privacy', '==', 'public'),
+      where('moderationState', '==', 'visible'),
+      or(where('expiresAt', '==', null), where('expiresAt', '>', nowTs))
+    ),
     ...nonFilterConstraints
   );
 }

@@ -1,19 +1,19 @@
 export const APP_BUILD_NUMBER = 1;
 
 export const release = {
-  version: 2,
+  version: 3,
   changes: {
     en: [
-      'You can now close the shared filters notice and keep the filters active.',
+      'The map now opens near you. You can also continue without sharing your location and explore from Montevideo.',
     ],
     es: [
-      'Ahora puedes cerrar el aviso de filtros compartidos y mantener los filtros activos.',
+      'El mapa ahora se abre cerca de ti. También puedes continuar sin compartir tu ubicación y explorar desde Montevideo.',
     ],
     pt: [
-      'Agora você pode fechar o aviso de filtros compartilhados e manter os filtros ativos.',
+      'O mapa agora abre perto de você. Você também pode continuar sem compartilhar sua localização e explorar a partir de Montevidéu.',
     ],
     fr: [
-      'Vous pouvez désormais fermer l’avis sur les filtres partagés tout en gardant les filtres actifs.',
+      'La carte s’ouvre désormais près de vous. Vous pouvez aussi continuer sans partager votre position et explorer la carte depuis Montevideo.',
     ],
   },
 };

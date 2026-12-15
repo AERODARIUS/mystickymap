@@ -1,0 +1,53 @@
+.spotheon-startup {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  overflow: auto;
+  color: white;
+  text-align: center;
+  padding: 1.5rem;
+  background: radial-gradient(ellipse at 50% 44%, #10484d 0, #081e2b 52%, #061622 100%);
+}
+.startup-scene {
+  width: min(92vw, 26rem, 58dvh);
+  flex-shrink: 0;
+  margin-bottom: 1rem;
+}
+.startup-progress {
+  margin-top: 1.25rem;
+  overflow: hidden;
+  width: 9rem;
+  height: 3px;
+  flex-shrink: 0;
+  background: #83fce528;
+  border-radius: 1rem;
+}
+.startup-progress::after {
+  content: '';
+  display: block;
+  width: 45%;
+  height: 100%;
+  background: #66efd4;
+  border-radius: inherit;
+}
+.startup-beacon { filter: drop-shadow(0 4px 10px #00dab955); }
+.startup-cube { transform-origin: center; transform-box: fill-box; }
+.startup-scan { filter: drop-shadow(0 0 3px #ffba42); }
+@media (prefers-reduced-motion: no-preference) {
+  .startup-beacon path { animation: beacon-float 2.4s ease-in-out infinite; }
+  .startup-pulse { animation: beacon-pulse 2.4s ease-out infinite; }
+  .startup-route { animation: route-travel 1s linear infinite; }
+  .startup-scan { animation: qr-sweep 1.6s ease-in-out infinite alternate; }
+  .startup-cube { animation: cube-turn 5s ease-in-out infinite; }
+  .startup-progress::after { animation: progress-slide 1.4s ease-in-out infinite alternate; }
+}
+@keyframes beacon-float { 50% { transform: translateY(10px); } }
+@keyframes beacon-pulse { from { transform: scale(.45); } to { transform: scale(2); opacity: 0; } }
+@keyframes route-travel { to { stroke-dashoffset: -26; } }
+@keyframes qr-sweep { from { transform: translateY(-20px); } to { transform: translateY(20px); } }
+@keyframes cube-turn { 50%, 100% { transform: rotate(120deg); } }
+@keyframes progress-slide { to { transform: translateX(122%); } }

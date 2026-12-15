@@ -75,6 +75,17 @@ describe('buildPublicActiveNotesQuery', () => {
     expect(mockOrderBy).toHaveBeenCalledWith('createdAt', 'desc');
   });
 
+  it('applies map limits on the server and splits a dateline crossing', () => {
+    const db = {} as Parameters<typeof buildPublicActiveNotesQuery>[0];
+    buildPublicActiveNotesQuery(db, Date.now(), { north: 10, south: 9, west: 179, east: -179 });
+    expect(mockWhere).toHaveBeenCalledWith('location.lat', '>=', 9);
+    expect(mockWhere).toHaveBeenCalledWith('location.lat', '<=', 10);
+    expect(mockOr).toHaveBeenCalledWith(
+      expect.objectContaining({ field: 'location.lng', op: '>=', value: 179 }),
+      expect.objectContaining({ field: 'location.lng', op: '<=', value: -179 })
+    );
+  });
+
   it('uses an explicit anchor timestamp verbatim when provided', () => {
     const explicitAnchor = 1_750_000_000_000;
     const fakeDb = {} as Parameters<typeof buildPublicActiveNotesQuery>[0];

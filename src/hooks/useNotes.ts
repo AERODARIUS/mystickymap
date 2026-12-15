@@ -3,6 +3,7 @@ import { User } from 'firebase/auth';
 import { onSnapshot } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { startTrace, type PerformanceTraceHandle } from '../services/performance';
+import type { TileBounds } from '../lib/spatialTypes';
 import { Note } from '../types';
 import {
   buildOwnerNotesQuery,
@@ -69,6 +70,8 @@ interface SkewRetryState {
 
 export interface UseNotesOptions {
   skipPublic?: boolean;
+  // undefined = legacy non-map view, null = waiting for a safe map viewport.
+  mapBounds?: TileBounds | null;
   pauseAll?: boolean;
   initialOwnerPageSize?: number;
 }
@@ -80,11 +83,12 @@ export const useNotes = (
   isAuthReady: boolean,
   options: UseNotesOptions = {}
 ) => {
-  const skipPublic = Boolean(options.skipPublic);
+  const { mapBounds } = options;
+  const skipPublic = Boolean(options.skipPublic || mapBounds === null);
   const pauseAll = Boolean(options.pauseAll);
   const initialOwnerPageSize =
     options.initialOwnerPageSize ??
-    (skipPublic ? DEFAULT_SPATIAL_OWNER_PAGE_SIZE : 0);
+    (skipPublic || mapBounds !== undefined ? DEFAULT_SPATIAL_OWNER_PAGE_SIZE : 0);
 
   const [notes, setNotes] = useState<Note[]>([]);
   const [myNotes, setMyNotes] = useState<Note[]>([]);
@@ -189,13 +193,27 @@ export const useNotes = (
   const initialLoadTraceRef = useRef<PerformanceTraceHandle | null>(null);
   const hasRecordedInitialLoadRef = useRef(false);
 
+  const publicReady = useRef(false);
+  const ownerReady = useRef(false);
+  const finishIfReady = useCallback(() => {
+    if (!publicReady.current || !ownerReady.current) return;
+    setLoading(false);
+    if (!hasRecordedInitialLoadRef.current) {
+      hasRecordedInitialLoadRef.current = true;
+      initialLoadTraceRef.current?.stop({
+        public_notes_count: publicDocsRef.current.length,
+        owner_notes_count: ownerDocsRef.current.length,
+      });
+      initialLoadTraceRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     if (!isAuthReady || pauseAll) return;
 
     let isActive = true;
     let retryingPublic = false;
-    let publicLoaded = skipPublic;
-    let ownerLoaded = !userId;
+    publicReady.current = skipPublic;
 
     if (!hasRecordedInitialLoadRef.current && !initialLoadTraceRef.current) {
       initialLoadTraceRef.current = startTrace('notes_initial_load', {
@@ -212,20 +230,6 @@ export const useNotes = (
         minAnchorMs: 0,
       };
     }
-
-    const finishIfReady = () => {
-      if (isActive && publicLoaded && ownerLoaded) {
-        setLoading(false);
-        if (!hasRecordedInitialLoadRef.current) {
-          hasRecordedInitialLoadRef.current = true;
-          initialLoadTraceRef.current?.stop({
-            public_notes_count: publicDocsRef.current.length,
-            owner_notes_count: ownerDocsRef.current.length,
-          });
-          initialLoadTraceRef.current = null;
-        }
-      }
-    };
 
     const anchorMs = Math.max(
       skewStateRef.current.minAnchorMs,
@@ -271,23 +275,23 @@ export const useNotes = (
         }
 
         reportFirestoreListError(error);
-        publicLoaded = true;
+        publicReady.current = true;
         finishIfReady();
       } catch (unexpected) {
         reportFirestoreListError(unexpected);
-        publicLoaded = true;
+        publicReady.current = true;
         finishIfReady();
       }
     };
 
     let unsubscribePublic: (() => void) | undefined;
-    if (skipPublic) {
+    if (skipPublic || mapBounds === null) {
       publicDocsRef.current = [];
-      publicLoaded = true;
+      publicReady.current = true;
       recomputePartition(getAlignedNowMs());
       finishIfReady();
     } else {
-      const publicQuery = buildPublicActiveNotesQuery(db, anchorMs);
+      const publicQuery = buildPublicActiveNotesQuery(db, anchorMs, mapBounds);
       unsubscribePublic = onSnapshot(
         publicQuery,
         (snapshot) => {
@@ -300,7 +304,7 @@ export const useNotes = (
             id: docSnap.id,
             ...docSnap.data(),
           })) as Note[];
-          publicLoaded = true;
+          publicReady.current = true;
           recomputePartition(getAlignedNowMs());
           finishIfReady();
         },
@@ -310,6 +314,19 @@ export const useNotes = (
       );
     }
 
+    return () => {
+      isActive = false;
+      publicReady.current = false;
+      unsubscribePublic?.();
+    };
+  }, [isAuthReady, pauseAll, skipPublic, mapBounds, userId, queryCycle, recomputePartition,
+    getAlignedNowMs, syncServerClock, finishIfReady]);
+
+  // Map pans must never reconnect the owner's subscription.
+  useEffect(() => {
+    if (!isAuthReady || pauseAll) return;
+    let isActive = true;
+    ownerReady.current = !userId;
     let unsubscribeOwner: (() => void) | undefined;
     if (userId) {
       const pageSizeArg = ownerLimit > 0 ? ownerLimit : undefined;
@@ -326,14 +343,14 @@ export const useNotes = (
             uid: userId,
             hasMore: Boolean(pageSizeArg && snapshot.docs.length >= pageSizeArg),
           });
-          ownerLoaded = true;
+          ownerReady.current = true;
           recomputePartition(getAlignedNowMs());
           finishIfReady();
         },
         (error) => {
           if (!isActive) return;
           reportFirestoreListError(error);
-          ownerLoaded = true;
+          ownerReady.current = true;
           finishIfReady();
         }
       );
@@ -345,20 +362,11 @@ export const useNotes = (
 
     return () => {
       isActive = false;
-      if (unsubscribePublic) unsubscribePublic();
-      if (unsubscribeOwner) unsubscribeOwner();
+      ownerReady.current = false;
+      ownerDocsRef.current = [];
+      unsubscribeOwner?.();
     };
-  }, [
-    isAuthReady,
-    pauseAll,
-    skipPublic,
-    userId,
-    ownerLimit,
-    queryCycle,
-    recomputePartition,
-    getAlignedNowMs,
-    syncServerClock,
-  ]);
+  }, [isAuthReady, pauseAll, userId, ownerLimit, recomputePartition, getAlignedNowMs, finishIfReady]);
 
   return { notes, myNotes, loading, refresh, hasMoreMyNotes, loadMoreMyNotes };
 };

@@ -151,6 +151,14 @@ it('allows guests to run the public active notes query while excluding moderated
 
   const snapshot = await getDocsFromServer(buildPublicActiveNotesQuery(guest.db));
   expect(snapshot.docs.map(({ id }) => id)).toEqual(['future', 'public']);
+  await adminDb().doc('notes/distant').set({
+    ...note, ...fixtures.public, createdAt: new Date(now), location: { lat: 44, lng: 10 },
+  });
+  const { lat, lng } = note.location;
+  const local = await getDocsFromServer(buildPublicActiveNotesQuery(guest.db, undefined, {
+    north: lat + 0.01, south: lat - 0.01, west: lng - 0.01, east: lng + 0.01,
+  }));
+  expect(local.docs.map(({ id }) => id).sort()).toEqual(['future', 'public']);
   await expect(getDocsFromServer(buildPublicActiveNotesQuery(guest.db, now - 60_000))).rejects.toMatchObject(denied);
 });
 
@@ -277,7 +285,8 @@ it('enforces read-only access on spatial caches, excludes expired spatial pins, 
 
   // Public guests can read spatial meta, active pins, changes, and cluster cells
   expect((await getDocFromServer(doc(guest.db, 'spatialCells', cellKey))).data()?.activeCount).toBe(1);
-  const pinsSnap = await getDocsFromServer(buildSpatialCellPinsQuery(guest.db, cellKey, { now }));
+  // Use the same future clock-skew buffer as a live client for the allowed query.
+  const pinsSnap = await getDocsFromServer(buildSpatialCellPinsQuery(guest.db, cellKey));
   expect(pinsSnap.docs.map((d) => d.id)).toEqual(['active-pin']);
   expect((await getDocsFromServer(buildSpatialCellChangesQuery(guest.db, cellKey, 0))).size).toBe(1);
   expect((await getDocsFromServer(buildSpatialClusterCellsByKeysQuery(guest.db, [coarseKey]))).size).toBe(1);

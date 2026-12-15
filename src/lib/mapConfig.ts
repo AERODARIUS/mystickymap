@@ -1,5 +1,7 @@
 export const DEFAULT_DEMO_MAP_ID = 'DEMO_MAP_ID';
 export const DEFAULT_USER_ZOOM = 15;
+// A browsing position only. Never pass this to GPS, AR or distance calculations.
+export const FALLBACK_MAP_CENTER = { lat: -34.905, lng: -56.186 };
 export const WORLD_VIEW_CENTER = { lat: 20, lng: 0 };
 export const WORLD_VIEW_ZOOM = 2;
 export const WORLD_CONTINENTS_BOUNDS = {
