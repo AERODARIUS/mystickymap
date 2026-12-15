@@ -1031,7 +1031,8 @@ const resources = {
         offline_notice: "You are offline. Showing cached public notes; reconnect to refresh.",
         retry_failed: "Some area notes could not load.",
         retry_action: "Retry",
-        cluster_zoom_hint: "{{count}} public notes in this area. Activate to zoom in."
+        cluster_zoom_hint_one: "{{count}} public note in this area. Activate to zoom in.",
+        cluster_zoom_hint_other: "{{count}} public notes in this area. Activate to zoom in."
       }
     }
   },
@@ -2063,7 +2064,8 @@ const resources = {
         offline_notice: "Estás sin conexión. Se muestran notas públicas en caché; conéctate para actualizar.",
         retry_failed: "Algunas notas de la zona no se pudieron cargar.",
         retry_action: "Reintentar",
-        cluster_zoom_hint: "{{count}} notas públicas en esta zona. Activa para acercar."
+        cluster_zoom_hint_one: "{{count}} nota pública en esta zona. Activa para acercar.",
+        cluster_zoom_hint_other: "{{count}} notas públicas en esta zona. Activa para acercar."
       }
     }
   },
@@ -3095,7 +3097,8 @@ const resources = {
         offline_notice: "Você está offline. Exibindo notas públicas em cache; reconecte para atualizar.",
         retry_failed: "Algumas notas da área não puderam ser carregadas.",
         retry_action: "Tentar novamente",
-        cluster_zoom_hint: "{{count}} notas públicas nesta área. Ative para aproximar."
+        cluster_zoom_hint_one: "{{count}} nota pública nesta área. Ative para aproximar.",
+        cluster_zoom_hint_other: "{{count}} notas públicas nesta área. Ative para aproximar."
       }
     }
   },
@@ -4127,7 +4130,8 @@ const resources = {
         offline_notice: "Vous êtes hors ligne. Affichage des notes publiques en cache ; reconnectez-vous pour actualiser.",
         retry_failed: "Certaines notes de la zone n'ont pas pu être chargées.",
         retry_action: "Réessayer",
-        cluster_zoom_hint: "{{count}} notes publiques dans cette zone. Activez pour zoomer."
+        cluster_zoom_hint_one: "{{count}} note publique dans cette zone. Activez pour zoomer.",
+        cluster_zoom_hint_other: "{{count}} notes publiques dans cette zone. Activez pour zoomer."
       }
     }
   }

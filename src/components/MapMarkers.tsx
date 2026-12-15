@@ -787,10 +787,7 @@ export const MapMarkers = ({
                     : cell.count >= 10
                       ? 'w-12 h-12 text-xs'
                       : 'w-11 h-11 text-xs';
-                const ariaLabel = t('spatial.cluster_zoom_hint', {
-                  count: cell.count,
-                  defaultValue: `${cell.count} public notes in this area. Activate to zoom in.`,
-                });
+                const ariaLabel = t('spatial.cluster_zoom_hint', { count: cell.count });
                 const focusArea = () => {
                   if (!map) return;
                   const current = map.getZoom?.() ?? viewport.zoom;
@@ -802,17 +799,17 @@ export const MapMarkers = ({
                     key={`coarse-${cell.cellKey}`}
                     position={cell.position}
                     clickable={true}
+                    title={ariaLabel}
+                    onClick={focusArea}
                     zIndex={25}
                   >
-                    <button
-                      type="button"
-                      onClick={focusArea}
-                      aria-label={ariaLabel}
+                    <span
+                      aria-hidden="true"
                       data-testid={`marker-coarse-cluster-${cell.cellKey}`}
                       className={`area-badge relative flex items-center justify-center ${sizeClass} rounded-full bg-[#081e2b] text-white font-black border-2 border-white ring-4 ring-[#0d9488]/30 shadow-xl motion-safe:transition-transform motion-safe:hover:scale-105 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a88f] focus-visible:ring-offset-2 cursor-pointer tabular-nums`}
                     >
-                      <span key={cell.count} aria-hidden="true">{cell.count >= 1000 ? compactCount.format(cell.count) : cell.count}</span>
-                    </button>
+                      <span key={cell.count}>{cell.count >= 1000 ? compactCount.format(cell.count) : cell.count}</span>
+                    </span>
                   </AdvancedMarker>
                 );
               })}
