@@ -76,6 +76,7 @@ export interface SpatialCellChangeDoc {
 }
 
 export interface SpatialClusterCellDoc {
+  buckets?: { facet: string; count: number; latSum: number; lngSum: number }[];
   cellKey: string;
   z: number;
   x: number;

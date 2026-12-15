@@ -7,20 +7,15 @@ import {
   type Firestore,
 } from 'firebase-admin/firestore';
 import {
-  COARSE_CLUSTER_ZOOM_CITY,
-  COARSE_CLUSTER_ZOOM_REGIONAL,
   FIXED_SPATIAL_ZOOM,
   isValidCoordinate,
   latLngToTile,
   parseCellKey,
-  tileToBounds,
 } from '../../src/lib/spatialGrid';
 import type { LatLng } from '../../src/lib/spatialTypes';
 
-const COARSE_CLUSTER_ZOOMS = [
-  COARSE_CLUSTER_ZOOM_REGIONAL,
-  COARSE_CLUSTER_ZOOM_CITY,
-] as const;
+import { COARSE_CLUSTER_ZOOMS } from '../../functions/src/spatialGrid';
+import { areaFacet, applyAreaDelta } from '../../functions/src/areaCounts';
 
 export const EXPECTED_FIRESTORE_DATABASE_ID =
   'ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6';
@@ -61,6 +56,8 @@ interface NoteIndexState {
   active: boolean;
   cellKey?: string;
   coarseKeys?: Record<string, string>;
+  facet?: string;
+  sourceVersion?: Timestamp;
   lat?: number;
   lng?: number;
   expiresAt?: Timestamp | null;
@@ -306,6 +303,8 @@ export async function syncSingleNoteProjectionAdmin(
       prevActive &&
       nextActive &&
       prevCellKey === nextCellKey &&
+      prevIndex.sourceVersion?.isEqual(noteSnap.updateTime!) &&
+      prevIndex.facet !== undefined &&
       prevIndex.lat === nextLoc?.lat &&
       prevIndex.lng === nextLoc?.lng
     ) {
@@ -330,6 +329,7 @@ export async function syncSingleNoteProjectionAdmin(
       nextCoarseMap[String(ct.z)] = ct.cellKey;
     }
 
+    const facet = nextActive ? areaFacet(noteData!) : '';
     const prevCoarseMap = prevActive ? prevIndex.coarseKeys || {} : {};
     const coarseKeyList = Array.from(
       new Set<string>([...Object.values(prevCoarseMap), ...Object.values(nextCoarseMap)])
@@ -429,70 +429,18 @@ export async function syncSingleNoteProjectionAdmin(
       touchedFineCells.add(nextCellKey);
     }
 
-    for (const coarseZoom of COARSE_CLUSTER_ZOOMS) {
-      const zKey = String(coarseZoom);
-      const prevCoarseKey = prevActive ? prevCoarseMap[zKey] : undefined;
-      const nextCoarseKey = nextActive ? nextCoarseMap[zKey] : undefined;
-      const prevLat = typeof prevIndex.lat === 'number' ? prevIndex.lat : 0;
-      const prevLng = typeof prevIndex.lng === 'number' ? prevIndex.lng : 0;
-
-      if (prevCoarseKey && prevCoarseKey !== nextCoarseKey) {
-        const existingCoarse = coarseByKey.get(prevCoarseKey) ?? {};
-        const nextCount = Math.max(0, Number(existingCoarse?.count || 0) - 1);
-        const ref = db.collection('spatialClusterCells').doc(prevCoarseKey);
-        if (nextCount === 0) {
-          tx.delete(ref);
-        } else {
-          const nextLatSum = Number(existingCoarse?.latSum || 0) - prevLat;
-          const nextLngSum = Number(existingCoarse?.lngSum || 0) - prevLng;
-          const parsed = parseCellKey(prevCoarseKey)!;
-          tx.set(ref, {
-            cellKey: prevCoarseKey,
-            z: parsed.z,
-            x: parsed.x,
-            y: parsed.y,
-            count: nextCount,
-            latSum: nextLatSum,
-            lngSum: nextLngSum,
-            centroid: {
-              lat: nextLatSum / nextCount,
-              lng: nextLngSum / nextCount,
-            },
-            bounds: tileToBounds(parsed.x, parsed.y, parsed.z),
-            updatedAt: serverNow,
-          });
-        }
-        touchedClusterCells.add(prevCoarseKey);
-      }
-
-      if (nextCoarseKey && nextLoc) {
-        const existingCoarse = coarseByKey.get(nextCoarseKey) ?? {};
-        const sameBucket = prevCoarseKey === nextCoarseKey;
-        const deltaCount = sameBucket ? 0 : 1;
-        const deltaLat = sameBucket ? nextLoc.lat - prevLat : nextLoc.lat;
-        const deltaLng = sameBucket ? nextLoc.lng - prevLng : nextLoc.lng;
-        const nextCount = Math.max(1, Number(existingCoarse?.count || 0) + deltaCount);
-        const nextLatSum = Number(existingCoarse?.latSum || 0) + deltaLat;
-        const nextLngSum = Number(existingCoarse?.lngSum || 0) + deltaLng;
-        const parsed = parseCellKey(nextCoarseKey)!;
-
-        tx.set(db.collection('spatialClusterCells').doc(nextCoarseKey), {
-          cellKey: nextCoarseKey,
-          z: parsed.z,
-          x: parsed.x,
-          y: parsed.y,
-          count: nextCount,
-          latSum: nextLatSum,
-          lngSum: nextLngSum,
-          centroid: {
-            lat: nextLatSum / nextCount,
-            lng: nextLngSum / nextCount,
-          },
-          bounds: tileToBounds(parsed.x, parsed.y, parsed.z),
-          updatedAt: serverNow,
-        });
-        touchedClusterCells.add(nextCoarseKey);
-      }
+    for (const key of coarseKeyList) {
+      const oldPoint = Object.values(prevCoarseMap).includes(key)
+        ? { lat: prevIndex.lat!, lng: prevIndex.lng!, facet: prevIndex.facet ?? '' } : null;
+      const newPoint = nextLoc && Object.values(nextCoarseMap).includes(key)
+        ? { lat: nextLoc.lat, lng: nextLoc.lng, facet } : null;
+      if (oldPoint && newPoint && oldPoint.lat === newPoint.lat &&
+          oldPoint.lng === newPoint.lng && oldPoint.facet === facet) continue;
+      const summary = applyAreaDelta(key, coarseByKey.get(key), oldPoint, newPoint, serverNow);
+      const ref = db.collection('spatialClusterCells').doc(key);
+      if (summary) tx.set(ref, summary);
+      else tx.delete(ref);
+      touchedClusterCells.add(key);
     }
 
     if (nextActive && nextCellKey && nextLoc) {
@@ -500,6 +448,8 @@ export async function syncSingleNoteProjectionAdmin(
         active: true,
         cellKey: nextCellKey,
         coarseKeys: nextCoarseMap,
+        facet,
+        sourceVersion: noteSnap.updateTime,
         lat: nextLoc.lat,
         lng: nextLoc.lng,
         expiresAt: noteData?.expiresAt ?? null,

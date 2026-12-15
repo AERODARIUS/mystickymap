@@ -12,6 +12,7 @@ import {
   buildSpatialClusterCellsByKeysQuery,
 } from '../../src/lib/notesQuery';
 import { endpoints, projectId, useEmulators } from './emulators';
+import { COARSE_CLUSTER_ZOOMS, latLngToTile } from '../../functions/src/spatialGrid';
 
 const { adminDb, client } = useEmulators();
 
@@ -76,6 +77,53 @@ it('requires a verified owner to create and update notes', async () => {
     moderationState: 'removed', updatedAt: serverTimestamp(),
   })).rejects.toMatchObject(denied);
 });
+
+it('keeps area totals stable across creation, edit, move, expiry and deletion', async () => {
+  const owner = await client(ownerUser);
+  const id = 'area-lifecycle';
+  const ref = doc(owner.db, 'notes', id);
+  const db = adminDb();
+  const sync = async () => {
+    const source = await db.doc('notes/' + id).get();
+    const data = source.data();
+    const active = data?.privacy === 'public' && (!data.expiresAt || data.expiresAt.toMillis() > Date.now());
+    await expect.poll(async () => {
+      const ledger = (await db.doc('spatialNoteIndex/' + id).get()).data();
+      return active ? ledger?.sourceVersion?.isEqual(source.updateTime) : ledger?.active === false;
+    }, { timeout: 15000 }).toBe(true);
+  };
+  const destination = { lat: 44, lng: 110 };
+  const summaries = (location: typeof destination) => Promise.all(COARSE_CLUSTER_ZOOMS.map(
+    async z => (await db.doc('spatialClusterCells/' + latLngToTile(location, z).cellKey).get()).data()
+  ));
+  await setDoc(ref, { ...note, group: 'Events', createdAt: serverTimestamp() });
+  await sync();
+  await updateDoc(ref, { content: 'Edited', group: 'Places', updatedAt: serverTimestamp() });
+  await sync();
+  for (const area of await summaries(note.location)) {
+    expect(area?.count).toBe(1);
+    expect(area?.buckets).toHaveLength(1);
+    expect(area?.buckets[0].facet).toContain('Places');
+  }
+  expect((await getDocFromServer(ref)).data()?.content).toBe('Edited');
+  await updateDoc(ref, { location: destination, updatedAt: serverTimestamp() });
+  await sync();
+  expect((await summaries(note.location)).every(x => !x)).toBe(true);
+  expect((await summaries(destination)).every(x => x?.count === 1)).toBe(true);
+  await updateDoc(ref, { privacy: 'private', updatedAt: serverTimestamp() });
+  await sync();
+  expect((await summaries(destination)).every(x => !x)).toBe(true);
+  await updateDoc(ref, { privacy: 'public', expiresAt: Timestamp.fromMillis(Date.now() + day), updatedAt: serverTimestamp() });
+  await sync();
+  await db.doc('notes/' + id).update({ expiresAt: new Date(Date.now() - day) });
+  await sync();
+  expect((await summaries(destination)).every(x => !x)).toBe(true);
+  await db.doc('notes/' + id).update({ expiresAt: null });
+  await sync();
+  await deleteDoc(ref);
+  await sync();
+  expect((await summaries(destination)).every(x => !x)).toBe(true);
+}, 60000);
 
 it('enforces note content limits, group shape, and expiration on writes', async () => {
   const owner = await client(ownerUser);

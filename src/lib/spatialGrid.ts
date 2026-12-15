@@ -3,7 +3,8 @@ import type { LatLng, TileBounds, TileCoord } from './spatialTypes';
 export const FIXED_SPATIAL_ZOOM = 15;
 export const COARSE_CLUSTER_ZOOM_REGIONAL = 8;
 export const COARSE_CLUSTER_ZOOM_CITY = 11;
-export const SPATIAL_PIN_MIN_ZOOM = 12;
+export const SPATIAL_PIN_MIN_ZOOM = 14;
+const AREA_LEVELS = [2, 5, COARSE_CLUSTER_ZOOM_REGIONAL, COARSE_CLUSTER_ZOOM_CITY, 13];
 
 export const MAX_MERCATOR_LAT = 85.05112878;
 export const DEFAULT_VIEWPORT_CELL_LIMIT = 49;
@@ -207,7 +208,7 @@ function enumerateTilesInBounds(
   const safeNorth = clampMercatorLatitude(Math.max(bounds.north, bounds.south));
   const safeSouth = clampMercatorLatitude(Math.min(bounds.north, bounds.south));
   const safeWest = normalizeLongitude(bounds.west);
-  const safeEast = normalizeLongitude(bounds.east);
+  const safeEast = bounds.east === 180 ? 179.99999999 : normalizeLongitude(bounds.east);
 
   const nw = latLngToTile({ lat: safeNorth, lng: safeWest }, zoom);
   const se = latLngToTile({ lat: safeSouth, lng: safeEast }, zoom);
@@ -479,10 +480,10 @@ export function applyViewportCellHysteresis(
 }
 
 /**
- * Selects which coarse zoom level (z8 or z11) should be used when the map is too wide for fine z15 pins.
+ * Choose a summary resolution for the current map scale.
  */
 export function selectCoarseClusterZoom(mapZoom: number): number {
-  return mapZoom < 10 ? COARSE_CLUSTER_ZOOM_REGIONAL : COARSE_CLUSTER_ZOOM_CITY;
+  return AREA_LEVELS[mapZoom < 4 ? 0 : mapZoom < 7 ? 1 : mapZoom < 10 ? 2 : mapZoom < 12 ? 3 : 4];
 }
 
 export function shouldUseCoarseClusters(
@@ -500,8 +501,13 @@ export function getCoarseClusterCellsForViewport(
   mapZoom: number,
   maxCells: number = DEFAULT_COARSE_CELL_LIMIT
 ): { coarseZoom: number; cells: TileCoord[]; truncated: boolean } {
-  const coarseZoom = selectCoarseClusterZoom(mapZoom);
-  const res = enumerateTilesInBounds(bounds, coarseZoom, maxCells);
+  let coarseZoom = selectCoarseClusterZoom(mapZoom);
+  let res = enumerateTilesInBounds(bounds, coarseZoom, maxCells);
+  // Back off to a complete layer instead of silently dropping distant areas.
+  while (res.truncated && coarseZoom > AREA_LEVELS[0]) {
+    coarseZoom = AREA_LEVELS[AREA_LEVELS.indexOf(coarseZoom) - 1];
+    res = enumerateTilesInBounds(bounds, coarseZoom, maxCells);
+  }
   return {
     coarseZoom,
     cells: res.tiles,

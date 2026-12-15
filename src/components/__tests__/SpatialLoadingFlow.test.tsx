@@ -221,12 +221,13 @@ describe('SpatialLoadingFlow UI states', () => {
 
     // Coarse cluster badge shows server count and suppresses individual fine pin
     expect(screen.getByText('42')).toBeInTheDocument();
-    expect(screen.getByText(/Zoom in to view individual notes/)).toBeInTheDocument();
+    expect(screen.queryByText(/Zoom in to view individual notes/)).not.toBeInTheDocument();
     expect(screen.getByText(/You are offline\. Showing cached public notes/)).toBeInTheDocument();
 
     // Clicking coarse cluster zooms map into bounds
-    fireEvent.click(screen.getByTestId('mock-advanced-marker'));
-    expect(mockFitBounds).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('42'));
+    expect(mockPanTo).toHaveBeenCalledTimes(1);
+    expect(mockSetZoom).toHaveBeenCalledWith(10);
 
     // Online + failed state renders Retry button, fine pin selection triggers lazy full-note hydration
     rerender(

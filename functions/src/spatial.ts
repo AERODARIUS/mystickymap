@@ -1,3 +1,4 @@
+import { areaFacet, applyAreaDelta } from './areaCounts.js';
 import {
   FieldValue,
   Timestamp,
@@ -23,6 +24,8 @@ export interface NoteIndexState {
   active: boolean;
   cellKey?: string;
   coarseKeys?: Record<string, string>;
+  facet?: string;
+  sourceVersion?: Timestamp;
   lat?: number;
   lng?: number;
   expiresAt?: Timestamp | null;
@@ -230,6 +233,9 @@ export async function syncNoteSpatialProjection(
       return;
     }
 
+    if (prevActive && nextActive && prevIndex.facet !== undefined &&
+        prevIndex.sourceVersion?.isEqual(noteSnap.updateTime!)) return;
+
     const nextLoc = nextActive ? (noteData!.location as LatLng) : null;
     const nextTile = nextLoc ? latLngToTile(nextLoc, FIXED_SPATIAL_ZOOM) : null;
     const nextCellKey = nextTile?.cellKey;
@@ -243,6 +249,7 @@ export async function syncNoteSpatialProjection(
       nextCoarseMap[String(ct.z)] = ct.cellKey;
     }
 
+    const facet = nextActive ? areaFacet(noteData!) : '';
     const prevCoarseMap = prevActive ? prevIndex.coarseKeys || {} : {};
     const coarseKeysToRead = new Set<string>([
       ...Object.values(prevCoarseMap),
@@ -359,77 +366,26 @@ export async function syncNoteSpatialProjection(
       }
     }
 
-    // Update coarse cluster cells (z8 & z11) idempotently using deltas from prevIndex
-    for (const coarseZoom of COARSE_CLUSTER_ZOOMS) {
-      const zKey = String(coarseZoom);
-      const prevCoarseKey = prevActive ? prevCoarseMap[zKey] : undefined;
-      const nextCoarseKey = nextActive ? nextCoarseMap[zKey] : undefined;
-      const prevLat = typeof prevIndex.lat === 'number' ? prevIndex.lat : 0;
-      const prevLng = typeof prevIndex.lng === 'number' ? prevIndex.lng : 0;
-
-      if (prevCoarseKey && prevCoarseKey !== nextCoarseKey) {
-        const existingCoarse = coarseByKey.get(prevCoarseKey) ?? {};
-        const nextCount = Math.max(0, Number(existingCoarse?.count || 0) - 1);
-        const ref = db.collection('spatialClusterCells').doc(prevCoarseKey);
-        if (nextCount === 0) {
-          tx.delete(ref);
-        } else {
-          const nextLatSum = Number(existingCoarse?.latSum || 0) - prevLat;
-          const nextLngSum = Number(existingCoarse?.lngSum || 0) - prevLng;
-          const parsed = parseCellKey(prevCoarseKey)!;
-          tx.set(ref, {
-            cellKey: prevCoarseKey,
-            z: parsed.z,
-            x: parsed.x,
-            y: parsed.y,
-            count: nextCount,
-            latSum: nextLatSum,
-            lngSum: nextLngSum,
-            centroid: {
-              lat: nextLatSum / nextCount,
-              lng: nextLngSum / nextCount,
-            },
-            bounds: tileToBounds(parsed.x, parsed.y, parsed.z),
-            updatedAt: serverNow,
-          });
-        }
-      }
-
-      if (nextCoarseKey && nextLoc) {
-        const existingCoarse = coarseByKey.get(nextCoarseKey) ?? {};
-        const sameBucket = prevCoarseKey === nextCoarseKey;
-        const deltaCount = sameBucket ? 0 : 1;
-        const deltaLat = sameBucket ? nextLoc.lat - prevLat : nextLoc.lat;
-        const deltaLng = sameBucket ? nextLoc.lng - prevLng : nextLoc.lng;
-        const nextCount = Math.max(1, Number(existingCoarse?.count || 0) + deltaCount);
-        const nextLatSum = Number(existingCoarse?.latSum || 0) + deltaLat;
-        const nextLngSum = Number(existingCoarse?.lngSum || 0) + deltaLng;
-        const parsed = parseCellKey(nextCoarseKey)!;
-
-        tx.set(db.collection('spatialClusterCells').doc(nextCoarseKey), {
-          cellKey: nextCoarseKey,
-          z: parsed.z,
-          x: parsed.x,
-          y: parsed.y,
-          count: nextCount,
-          latSum: nextLatSum,
-          lngSum: nextLngSum,
-          centroid: {
-            lat: nextLatSum / nextCount,
-            lng: nextLngSum / nextCount,
-          },
-          bounds: tileToBounds(parsed.x, parsed.y, parsed.z),
-          updatedAt: serverNow,
-        });
-      }
+    for (const key of coarseKeyList) {
+      const oldPoint = Object.values(prevCoarseMap).includes(key)
+        ? { lat: prevIndex.lat!, lng: prevIndex.lng!, facet: prevIndex.facet ?? '' } : null;
+      const newPoint = nextLoc && Object.values(nextCoarseMap).includes(key)
+        ? { lat: nextLoc.lat, lng: nextLoc.lng, facet } : null;
+      if (oldPoint && newPoint && oldPoint.lat === newPoint.lat &&
+          oldPoint.lng === newPoint.lng && oldPoint.facet === facet) continue;
+      const summary = applyAreaDelta(key, coarseByKey.get(key), oldPoint, newPoint, serverNow);
+      const ref = db.collection('spatialClusterCells').doc(key);
+      if (summary) tx.set(ref, summary);
+      else tx.delete(ref);
     }
 
-    // Update idempotent note tracking ledger
     if (nextActive && nextCellKey && nextLoc) {
       tx.set(indexRef, {
         active: true,
         cellKey: nextCellKey,
         coarseKeys: nextCoarseMap,
+        facet,
+        sourceVersion: noteSnap.updateTime,
         lat: nextLoc.lat,
         lng: nextLoc.lng,
         expiresAt: noteData?.expiresAt ?? null,

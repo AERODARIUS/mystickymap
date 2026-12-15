@@ -46,6 +46,7 @@ import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { handleFirestoreError, OperationType, logAnalyticsEvent } from '../firebase';
 import { MapOverlayErrorBoundary } from './MapOverlayErrorBoundary';
 import { deleteNoteAndPublishedCopies } from '../services/customMapsService';
+import { areaMarkers } from '../lib/areaMarkers';
 import type { SpatialClusterCellDoc } from '../lib/spatialTypes';
 
 interface MapMarkersProps {
@@ -118,11 +119,17 @@ export const MapMarkers = ({
   onRetrySpatial,
   onEnsureNoteDetail,
 }: MapMarkersProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { flags } = useFeatureFlags();
   const isSmallScreen = useIsSmallScreen();
   const map = useMap();
   const viewport = useMapViewport(15);
+  const areaBadges = useMemo(() => isSpatialClustersMode
+    ? areaMarkers(spatialClusterCells, viewport.zoom, viewport.bounds) : [],
+    [isSpatialClustersMode, spatialClusterCells, viewport.zoom, viewport.bounds]);
+  const compactCount = useMemo(() => new Intl.NumberFormat(i18n?.language, {
+    notation: 'compact', maximumFractionDigits: 1,
+  }), [i18n?.language]);
 
   const isRealMap = Boolean(map && typeof (map as { getDiv?: unknown }).getDiv === 'function');
   const [readyMap, setReadyMap] = useState<unknown>(null);
@@ -692,22 +699,14 @@ export const MapMarkers = ({
           ? createPortal(fullScreenNoteDialog, document.body)
           : fullScreenNoteDialog)}
 
-      {(isSpatialClustersMode || spatialOffline || spatialFailed) && !isCreating && !editingNote && (
+      {(isSpatialFilteredWithClusters || spatialOffline || spatialFailed) && !isCreating && !editingNote && (
         <div
           data-testid="spatial-map-status-banner"
           className="fixed top-20 left-1/2 -translate-x-1/2 z-30 px-4 max-w-md w-full pointer-events-none flex flex-col items-center gap-1.5"
         >
-          {isSpatialClustersMode && (
-            <div className="pointer-events-auto px-3.5 py-2 rounded-2xl bg-white/95 backdrop-blur-sm border border-stone-200 shadow-lg text-xs font-semibold text-stone-700 text-center">
-              {isSpatialFilteredWithClusters
-                ? t(
-                    'spatial.wide_zoom_filtered_notice',
-                    'Zoom in to apply active filters to individual notes.'
-                  )
-                : t(
-                    'spatial.wide_zoom_notice',
-                    'Zoom in to view individual notes and detailed filters.'
-                  )}
+          {isSpatialFilteredWithClusters && (
+            <div role="status" className="px-3 py-1 rounded-full bg-white/95 shadow-sm text-xs font-semibold text-stone-700">
+              {t('spatial.wide_zoom_filtered_notice')}
             </div>
           )}
           {spatialOffline && (
@@ -781,10 +780,7 @@ export const MapMarkers = ({
             </AdvancedMarker>
           )}
 
-          {isSpatialClustersMode &&
-            spatialClusterCells
-              .filter((cell) => cell.count > 0)
-              .map((cell) => {
+          {!isCreating && !editingNote && areaBadges.map((cell) => {
                 const sizeClass =
                   cell.count >= 100
                     ? 'w-14 h-14 text-sm'
@@ -795,29 +791,27 @@ export const MapMarkers = ({
                   count: cell.count,
                   defaultValue: `${cell.count} public notes in this area. Activate to zoom in.`,
                 });
+                const focusArea = () => {
+                  if (!map) return;
+                  const current = map.getZoom?.() ?? viewport.zoom;
+                  map.panTo(cell.centroid);
+                  map.setZoom(Math.min(20, Math.max(Math.floor(current) + 2, cell.z + 1)));
+                };
                 return (
                   <AdvancedMarker
                     key={`coarse-${cell.cellKey}`}
-                    position={cell.centroid}
+                    position={cell.position}
                     clickable={true}
                     zIndex={25}
-                    onClick={() => {
-                      if (!map) return;
-                      if (typeof map.fitBounds === 'function') {
-                        map.fitBounds(cell.bounds, { top: 80, right: 48, bottom: 120, left: 48 });
-                      } else {
-                        map.panTo?.(cell.centroid);
-                        map.setZoom?.(13);
-                      }
-                    }}
                   >
                     <button
                       type="button"
+                      onClick={focusArea}
                       aria-label={ariaLabel}
                       data-testid={`marker-coarse-cluster-${cell.cellKey}`}
-                      className={`relative flex items-center justify-center ${sizeClass} rounded-full bg-[#081e2b] text-white font-black border-2 border-white ring-4 ring-[#0d9488]/30 shadow-xl transition-transform hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a88f] focus-visible:ring-offset-2 cursor-pointer tabular-nums`}
+                      className={`area-badge relative flex items-center justify-center ${sizeClass} rounded-full bg-[#081e2b] text-white font-black border-2 border-white ring-4 ring-[#0d9488]/30 shadow-xl motion-safe:transition-transform motion-safe:hover:scale-105 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a88f] focus-visible:ring-offset-2 cursor-pointer tabular-nums`}
                     >
-                      <span aria-hidden="true">{cell.count}</span>
+                      <span key={cell.count} aria-hidden="true">{cell.count >= 1000 ? compactCount.format(cell.count) : cell.count}</span>
                     </button>
                   </AdvancedMarker>
                 );

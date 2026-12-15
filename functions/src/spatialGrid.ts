@@ -1,5 +1,5 @@
 export const FIXED_SPATIAL_ZOOM = 15;
-export const COARSE_CLUSTER_ZOOMS = [8, 11] as const;
+export const COARSE_CLUSTER_ZOOMS = [2, 5, 8, 11, 13] as const;
 export const MAX_MERCATOR_LAT = 85.05112878;
 
 export interface LatLng {

@@ -1,6 +1,15 @@
 @import url('https://fonts.googleapis.com/css2?family=Indie+Flower&family=Inter:wght@400;500;600;700;800;900&display=swap');
 @import "tailwindcss";
 
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes area-appear {
+    from { opacity: 0; transform: scale(.87); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  .area-badge { animation: area-appear 200ms ease-out; }
+  .area-badge span { animation: area-appear 155ms ease-out; }
+}
+
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-handwriting: "Indie Flower", cursive;

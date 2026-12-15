@@ -2,7 +2,8 @@ import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import * as logger from "firebase-functions/logger";
 import { initializeApp } from "firebase-admin/app";
-import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { getFirestore, FieldPath, FieldValue, Timestamp } from "firebase-admin/firestore";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { contactEmailConfig, deliverContactMessage } from "./contact";
 import { reconcileSingleSpatialCell, syncNoteSpatialProjection } from "./spatial";
 export { translateNoteText } from "./translation";
@@ -131,6 +132,9 @@ export const onNoteWrittenSpatial = onDocumentWritten(
   {
     document: "notes/{noteId}",
     database: DATABASE_ID,
+    region: "us-west2",
+    retry: true,
+    maxInstances: 4,
   },
   async (event) => {
     const noteId = event.params.noteId;
@@ -145,6 +149,37 @@ export const onNoteWrittenSpatial = onDocumentWritten(
     }
   }
 );
+
+// The initial pass is resumable and reads only IDs before reconciling each
+// canonical note in its own transaction. Subsequent ticks scan only expired rows.
+export const maintainSpatialCounts = onSchedule({
+  schedule: "every 5 minutes", region: "us-west2", maxInstances: 1,
+  concurrency: 1, timeoutSeconds: 540,
+}, async () => {
+  const checkpoint = db.collection("spatialMaintenance").doc("areaCountsV1");
+  const state = (await checkpoint.get()).data();
+  if (!state?.complete) {
+    let query = db.collection("notes").orderBy(FieldPath.documentId()).select().limit(750);
+    if (state?.cursor) query = query.startAfter(state.cursor);
+    const page = await query.get();
+    let processed = 0;
+    for (const note of page.docs) {
+      await syncNoteSpatialProjection(db, note.id);
+      if (++processed % 50 === 0) await checkpoint.set({ cursor: note.id });
+    }
+    await checkpoint.set({
+      cursor: page.docs.at(-1)?.id ?? null, complete: page.size < 750,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    logger.info("Spatial counts initialized", { processed });
+  }
+  const expired = await db.collection("spatialNoteIndex")
+    .where("active", "==", true)
+    .where("expiresAt", ">", Timestamp.fromMillis(0))
+    .where("expiresAt", "<=", Timestamp.now())
+    .orderBy("expiresAt").select().limit(500).get();
+  for (const entry of expired.docs) await syncNoteSpatialProjection(db, entry.id);
+});
 
 export const reconcileSpatialCell = onCall<{ cellKey?: string }>(
   {

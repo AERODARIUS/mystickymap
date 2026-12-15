@@ -213,14 +213,16 @@ export function createFirestoreSpatialAdapter(
       if (noteIds.length === 0) return [];
       const results: Array<{ id: string; data: SpatialPinDoc }> = [];
       const nowTs = Timestamp.fromMillis(anchorMs);
-      // Firestore `in` supports max 30 clauses per query; include expiration filter so rules statically approve list
-      for (let i = 0; i < noteIds.length; i += 30) {
-        const chunk = noteIds.slice(i, i + 30);
+      // Each ID contributes two disjunctions for the two expiration cases.
+      for (let i = 0; i < noteIds.length; i += 15) {
+        const chunk = noteIds.slice(i, i + 15);
         const snap = await getDocs(
           query(
             collection(db, 'spatialCells', cellKey, 'pins'),
             and(
               where(documentId(), 'in', chunk),
+              where('privacy', '==', 'public'),
+              where('moderationState', '==', 'visible'),
               or(where('expiresAt', '==', null), where('expiresAt', '>', nowTs))
             )
           )
@@ -333,6 +335,7 @@ export class SpatialSessionStore {
   private notesById = new Map<string, SpatialNoteRecord>();
   private detailCache = new Map<string, { version: string; note: Note }>();
   private tombstones = new Map<string, number>();
+  private clusterRequests = new Map<string, Promise<void>>();
   private clusterCache = new Map<string, { doc: SpatialClusterCellDoc; cachedAt: number }>();
 
   private activeListeners = new Map<string, () => void>();
@@ -422,6 +425,7 @@ export class SpatialSessionStore {
     this.detailCache.clear();
     this.tombstones.clear();
     this.clusterCache.clear();
+    this.clusterRequests.clear();
     this.scopeErrors.clear();
     this.metrics.activeListeners = 0;
   }
@@ -595,15 +599,15 @@ export class SpatialSessionStore {
   async setMapViewport(
     bounds: TileBounds,
     zoom: number,
-    options: { scopeKey?: string } = {}
+    options: { scopeKey?: string; summariesOnly?: boolean } = {}
   ): Promise<SpatialScopeResult> {
     const scopeKey = options.scopeKey ?? 'map';
-    const rawSelection = getCellsForViewport(bounds, {
+    const rawSelection = options.summariesOnly || shouldUseCoarseClusters(zoom) ? null : getCellsForViewport(bounds, {
       zoom: FIXED_SPATIAL_ZOOM,
       maxCells: this.maxViewportCells,
     });
 
-    if (shouldUseCoarseClusters(zoom, rawSelection.estimatedVisibleCount, this.maxViewportCells)) {
+    if (!rawSelection || shouldUseCoarseClusters(zoom, rawSelection.estimatedVisibleCount, this.maxViewportCells)) {
       const coarse = getCoarseClusterCellsForViewport(bounds, zoom, DEFAULT_COARSE_CELL_LIMIT);
       const coarseKeys = coarse.cells.map((c) => c.cellKey);
       this.scopes.set(scopeKey, {
@@ -835,14 +839,14 @@ export class SpatialSessionStore {
         notes: [],
         clusterCells: clusters,
         mode: 'clusters',
-        loading: false,
+        loading: target.desiredCoarseKeys.some(k => this.clusterRequests.has(k) && !this.clusterCache.has(k)),
         isPartial: target.truncatedByBudget,
         truncatedByBudget: target.truncatedByBudget,
         error: this.scopeErrors.get(scopeKey) ?? null,
         offline: this.isOffline,
         totalCoveredCells: target.totalCoveredCells,
         loadedCells: target.desiredCoarseKeys.filter((k) => this.clusterCache.has(k)).length,
-        failedCells: 0,
+        failedCells: this.scopeErrors.get(scopeKey) ? 1 : 0,
       };
     }
 
@@ -972,7 +976,8 @@ export class SpatialSessionStore {
     scopeKey: string,
     coarseKeys: string[]
   ): Promise<void> {
-    if (coarseKeys.length === 0) return;
+    if (coarseKeys.length === 0 || this.isOffline) return;
+    const pending = new Set<Promise<void>>();
     const now = this.nowMs();
     const toFetch: string[] = [];
 
@@ -981,53 +986,74 @@ export class SpatialSessionStore {
       if (cached && now - cached.cachedAt < COARSE_CLUSTER_CACHE_TTL_MS) {
         this.metrics.clusterSummaryCacheHits += 1;
       } else {
-        toFetch.push(key);
+        const request = this.clusterRequests.get(key);
+        if (request) pending.add(request);
+        else toFetch.push(key);
       }
     }
 
-    if (toFetch.length === 0) return;
-
     const epoch = this.authEpoch;
-    try {
-      this.metrics.requests += Math.ceil(toFetch.length / 30);
-      const fetched = await this.adapter.fetchClusterCells(toFetch);
-      if (epoch !== this.authEpoch) return;
-
-      const foundMap = new Map<string, SpatialClusterCellDoc>();
-      for (const doc of fetched) {
-        foundMap.set(doc.cellKey, doc);
-        this.metrics.clusterSummaryReads += 1;
-        this.metrics.estimatedBytes += CLUSTER_CELL_ESTIMATED_BYTES;
-      }
-
-      const fetchTime = this.nowMs();
-      for (const key of toFetch) {
-        const doc = foundMap.get(key);
-        if (doc) {
-          this.clusterCache.set(key, { doc, cachedAt: fetchTime });
-        } else {
-          // Cache empty summary so revisiting empty wide areas avoids redundant reads until TTL
-          this.clusterCache.set(key, {
-            doc: {
-              cellKey: key,
-              z: 8,
-              x: 0,
-              y: 0,
-              count: 0,
-              latSum: 0,
-              lngSum: 0,
-              centroid: { lat: 0, lng: 0 },
-              bounds: { north: 0, south: 0, east: 0, west: 0 },
-            },
-            cachedAt: fetchTime,
-          });
+    const current = this.scopes.get(scopeKey);
+    if (toFetch.length) {
+      const request = this.fetchSummaries(toFetch, epoch).finally(() => {
+        for (const key of toFetch) {
+          if (this.clusterRequests.get(key) === request) this.clusterRequests.delete(key);
         }
+      });
+      for (const key of toFetch) this.clusterRequests.set(key, request);
+      pending.add(request);
+    }
+    try {
+      await Promise.all(pending);
+      if (this.scopes.get(scopeKey) === current) this.scopeErrors.delete(scopeKey);
+    } catch (error) {
+      if (this.authEpoch !== epoch || this.scopes.get(scopeKey) !== current) return;
+      this.scopeErrors.set(scopeKey, String(error));
+      if (isOfflineNetworkError(error)) this.handleOffline();
+    }
+  }
+
+  private async fetchSummaries(toFetch: string[], epoch: number): Promise<void> {
+    this.metrics.requests += Math.ceil(toFetch.length / 30);
+    const fetched = await this.adapter.fetchClusterCells(toFetch);
+    if (epoch !== this.authEpoch) return;
+
+    const foundMap = new Map<string, SpatialClusterCellDoc>();
+    for (const doc of fetched) {
+      foundMap.set(doc.cellKey, doc);
+      this.metrics.clusterSummaryReads += 1;
+      this.metrics.estimatedBytes += CLUSTER_CELL_ESTIMATED_BYTES;
+    }
+
+    const fetchTime = this.nowMs();
+    for (const key of toFetch) {
+      const doc = foundMap.get(key);
+      if (doc) {
+        this.clusterCache.set(key, { doc, cachedAt: fetchTime });
+      } else {
+        // Cache empty summary so revisiting empty wide areas avoids redundant reads until TTL
+        this.clusterCache.set(key, {
+          doc: {
+            cellKey: key,
+            z: 8,
+            x: 0,
+            y: 0,
+            count: 0,
+            latSum: 0,
+            lngSum: 0,
+            centroid: { lat: 0, lng: 0 },
+            bounds: { north: 0, south: 0, east: 0, west: 0 },
+          },
+          cachedAt: fetchTime,
+        });
       }
-      this.scopeErrors.set(scopeKey, null);
-    } catch (err) {
-      this.scopeErrors.set(scopeKey, err instanceof Error ? err.message : String(err));
-      if (isOfflineNetworkError(err)) {
-        this.handleOffline();
+    }
+    // Bound session memory even when exploring many empty areas.
+    if (this.clusterCache.size > 1024) {
+      const protectedKeys = new Set([...this.scopes.values()].flatMap(s => s.desiredCoarseKeys));
+      for (const key of this.clusterCache.keys()) {
+        if (!protectedKeys.has(key)) this.clusterCache.delete(key);
+        if (this.clusterCache.size <= 896) break;
       }
     }
   }

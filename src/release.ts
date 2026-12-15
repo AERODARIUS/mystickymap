@@ -1,19 +1,19 @@
 export const APP_BUILD_NUMBER = 1;
 
 export const release = {
-  version: 3,
+  version: 4,
   changes: {
     en: [
-      'The map now opens near you. You can also continue without sharing your location and explore from Montevideo.',
+      'See public note counts across the map. Tap a number to explore that area.',
     ],
     es: [
-      'El mapa ahora se abre cerca de ti. También puedes continuar sin compartir tu ubicación y explorar desde Montevideo.',
+      'Descubrí cuántas notas públicas hay en cada zona. Tocá un número para explorarla.',
     ],
     pt: [
-      'O mapa agora abre perto de você. Você também pode continuar sem compartilhar sua localização e explorar a partir de Montevidéu.',
+      'Veja quantas notas públicas há em cada área. Toque em um número para explorar.',
     ],
     fr: [
-      'La carte s’ouvre désormais près de vous. Vous pouvez aussi continuer sans partager votre position et explorer la carte depuis Montevideo.',
+      'Découvrez le nombre de notes publiques par zone. Touchez un nombre pour explorer les environs.',
     ],
   },
 };

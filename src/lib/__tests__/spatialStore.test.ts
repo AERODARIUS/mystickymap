@@ -710,6 +710,24 @@ describe('SpatialSessionStore', () => {
     expect(store.getMetricsSnapshot().activeListeners).toBe(0);
   });
 
+  it('shares pending requests and caches empty areas, retries errors without fetching pins', async () => {
+    const adapter = backend.createAdapter();
+    const fetch = vi.spyOn(adapter, 'fetchClusterCells');
+    const pins = vi.spyOn(adapter, 'fetchCellPinsPage');
+    const session = new SpatialSessionStore({ adapter, getAlignedNowMs: () => backend.nowMs });
+    const load = () => session.setMapViewport(boundsAroundTile(0, 0), 8);
+    await Promise.all([load(), load()]);
+    await load();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    backend.nowMs += 120000;
+    fetch.mockRejectedValueOnce(new Error('server error'));
+    expect((await load()).failedCells).toBe(1);
+    expect((await session.retryScope('map')).failedCells).toBe(0);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(pins).not.toHaveBeenCalled();
+    session.destroy();
+  });
+
   it('prunes expired notes automatically on stationary timer and supports dense cell pagination & coarse clusters', async () => {
     const pagedStore = new SpatialSessionStore({
       adapter: backend.createAdapter(),

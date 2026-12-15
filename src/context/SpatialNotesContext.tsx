@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { mapQueryWindow } from '../lib/mapWindow';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   createFirestoreSpatialAdapter,
@@ -94,6 +95,7 @@ function reportSpatialAdapterError(error: unknown, operation: 'get' | 'list', pa
 
 export interface SpatialNotesProviderProps {
   enabled: boolean;
+  mapActive?: boolean;
   userUid: string | null;
   isAdmin?: boolean;
   children: React.ReactNode;
@@ -101,6 +103,7 @@ export interface SpatialNotesProviderProps {
 
 export function SpatialNotesProvider({
   enabled,
+  mapActive = true,
   userUid,
   isAdmin = false,
   children,
@@ -108,6 +111,14 @@ export function SpatialNotesProvider({
   const storeRef = useRef<SpatialSessionStore | null>(null);
   const clockOffsetRef = useRef(0);
   const signaturesRef = useRef<Record<string, string>>({});
+  const mapActiveRef = useRef(mapActive);
+  useEffect(() => {
+    mapActiveRef.current = mapActive;
+    if (!mapActive) {
+      delete signaturesRef.current.map;
+      storeRef.current?.clearScope('map');
+    }
+  }, [mapActive]);
   const [scopes, setScopes] = useState<{
     map: SpatialScopeResult;
     nearby: SpatialScopeResult;
@@ -121,15 +132,7 @@ export function SpatialNotesProvider({
   });
 
   useEffect(() => {
-    if (!enabled) {
-      if (storeRef.current) {
-        storeRef.current.destroy();
-        storeRef.current = null;
-      }
-      signaturesRef.current = {};
-      return;
-    }
-
+    signaturesRef.current = {};
     const adapter = createFirestoreSpatialAdapter(db, reportSpatialAdapterError);
     const store = new SpatialSessionStore({
       adapter,
@@ -154,6 +157,12 @@ export function SpatialNotesProvider({
     };
 
     const unsubscribe = store.subscribe(syncSnapshots);
+    const refreshAreas = () => {
+      if (mapActiveRef.current && !document.hidden && store.getScopeSnapshot('map').mode === 'clusters') {
+        void store.retryScope('map');
+      }
+    };
+    const timer = window.setInterval(refreshAreas, 90_000);
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       store.handleOffline();
@@ -163,11 +172,11 @@ export function SpatialNotesProvider({
       store.handleOffline();
     };
     const onOnline = () => {
-      void store.handleOnline();
+      void store.handleOnline().then(refreshAreas);
     };
     const onVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void store.handleVisibilityResume();
+        void store.handleVisibilityResume().then(refreshAreas);
       }
     };
 
@@ -186,6 +195,7 @@ export function SpatialNotesProvider({
     });
 
     return () => {
+      window.clearInterval(timer);
       unsubscribe();
       if (typeof window !== 'undefined') {
         window.removeEventListener('offline', onOffline);
@@ -202,19 +212,26 @@ export function SpatialNotesProvider({
   }, [enabled]);
 
   useEffect(() => {
-    if (!enabled || !storeRef.current) return;
-    storeRef.current.setIdentity(userUid, isAdmin);
+    const store = storeRef.current;
+    if (!store) return;
+    store.setIdentity(userUid, isAdmin);
+    if (store.getScopeSnapshot('map').mode === 'clusters') void store.retryScope('map');
   }, [enabled, userUid, isAdmin]);
 
   const setMapViewport = useCallback(
     (bounds: TileBounds | null, zoom: number) => {
-      if (!enabled || !storeRef.current || !bounds) return;
+      if (!mapActive || !storeRef.current || !bounds) return;
+      if (!enabled && mapQueryWindow(null, bounds, zoom)) {
+        if (signaturesRef.current.map) storeRef.current.clearScope('map');
+        delete signaturesRef.current.map;
+        return;
+      }
       const sig = `${zoom.toFixed(2)}:${bounds.north.toFixed(5)}:${bounds.south.toFixed(5)}:${bounds.east.toFixed(5)}:${bounds.west.toFixed(5)}`;
       if (signaturesRef.current.map === sig) return;
       signaturesRef.current.map = sig;
-      void storeRef.current.setMapViewport(bounds, zoom, { scopeKey: 'map' });
+      void storeRef.current.setMapViewport(bounds, zoom, { scopeKey: 'map', summariesOnly: !enabled });
     },
-    [enabled]
+    [enabled, mapActive]
   );
 
   const setNearbyTarget = useCallback(
@@ -293,7 +310,7 @@ export function SpatialNotesProvider({
     return storeRef.current?.getMetricsSnapshot() ?? null;
   }, []);
 
-  const mapScope = enabled ? scopes.map : IDLE_SCOPE;
+  const mapScope = scopes.map;
   const nearbyScope = enabled ? scopes.nearby : IDLE_SCOPE;
   const arScope = enabled ? scopes.ar : IDLE_SCOPE;
   const embedScope = enabled ? scopes.embed : IDLE_SCOPE;

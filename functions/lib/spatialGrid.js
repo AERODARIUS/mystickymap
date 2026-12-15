@@ -9,7 +9,7 @@ exports.parseCellKey = parseCellKey;
 exports.latLngToTile = latLngToTile;
 exports.tileToBounds = tileToBounds;
 exports.FIXED_SPATIAL_ZOOM = 15;
-exports.COARSE_CLUSTER_ZOOMS = [8, 11];
+exports.COARSE_CLUSTER_ZOOMS = [2, 5, 8, 11, 13];
 exports.MAX_MERCATOR_LAT = 85.05112878;
 function isValidCoordinate(location) {
     if (!location || typeof location !== 'object')

@@ -16,7 +16,7 @@ import { User } from 'firebase/auth';
 import { SplashScreen } from './components/SplashScreen';
 import { StartupScreen } from './components/StartupScreen';
 import { mapQueryWindow } from './lib/mapWindow';
-import { SPATIAL_PIN_MIN_ZOOM } from './lib/spatialGrid';
+import { filterAreas } from './lib/areaMarkers';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ARView } from './components/ARView';
 import { MapController } from './components/MapController';
@@ -360,10 +360,9 @@ function AppShellInner({
   const handleMapViewportChange = useCallback(
     (vp: { lat: number; lng: number; zoom: number; bounds?: TileBounds | null }) => {
       setMapViewport(vp);
-      if (spatial?.enabled && vp.bounds) {
-        spatial.setMapViewport(vp.bounds, vp.zoom);
-      } else if (vp.bounds) {
-        onMapWindow?.(vp.bounds, vp.zoom);
+      if (vp.bounds) {
+        spatial?.setMapViewport(vp.bounds, vp.zoom);
+        if (!spatial?.enabled) onMapWindow?.(vp.bounds, vp.zoom);
       }
     },
     [spatial, onMapWindow]
@@ -518,6 +517,17 @@ function AppShellInner({
     );
   }, [filterNotes, mapNotesSource, sharedFilters, user?.uid]);
 
+  const areaCells = spatial?.mapScope.clusterCells;
+  const areas = useMemo(() => {
+    const cells = areaCells ?? [];
+    if (!activeSharedFiltersCount) return { cells, unfiltered: false };
+    return filterAreas(cells, sharedFilters, group => filterNotes([{ group }]).length > 0);
+  }, [areaCells, activeSharedFiltersCount, sharedFilters, filterNotes]);
+  // Owner-only views keep the authorized markers already available locally.
+  const showAreas = spatial?.mapScope.mode === 'clusters' && !sharedFilters.onlyMine &&
+    (!sharedFilters.privacies.length || sharedFilters.privacies.includes('public')) &&
+    (!sharedFilters.moderationStates.length || sharedFilters.moderationStates.includes('visible'));
+
   const isSelectedNoteExcluded = Boolean(
     view === 'map' &&
       selectedNote &&
@@ -670,12 +680,13 @@ function AppShellInner({
     setDraftPublishToPublic(true);
     setDraftCustomMapIds([]);
     
-    const initLoc = userLocation || { lat: 37.42, lng: -122.08 };
+    const initLoc = userLocation || (mapViewport
+      ? { lat: mapViewport.lat, lng: mapViewport.lng } : FALLBACK_MAP_CENTER);
     setOriginalLocation(initLoc);
     setCandidateLocation(initLoc);
     updateView('map');
     logAnalyticsEvent('note_create_start');
-  }, [isEmailUnverified, userLocation, updateView]);
+  }, [isEmailUnverified, userLocation, mapViewport, updateView]);
 
   const openEditWithResolvedNote = useCallback((note: Note | null) => {
     setEditingNote(note);
@@ -697,7 +708,7 @@ function AppShellInner({
       setDraftPublishToPublic(isNotePublishedToPublic(note));
       setDraftCustomMapIds(Array.isArray(note.customMapIds) ? note.customMapIds : []);
       
-      const loc = note.location || { lat: 37.42, lng: -122.08 };
+      const loc = note.location || FALLBACK_MAP_CENTER;
       setOriginalLocation(loc);
       setCandidateLocation(loc);
       updateView('map');
@@ -1191,11 +1202,6 @@ function AppShellInner({
       <div ref={appContentRef} inert={showWelcomeTour} className="relative w-full h-[100dvh] bg-stone-50 font-sans overflow-hidden">
         {/* Main View */}
         <div className="absolute inset-0">
-          {openingMap && !spatialEnabled && mapViewport && mapViewport.zoom < SPATIAL_PIN_MIN_ZOOM && (
-            <div className="pointer-events-none absolute top-24 left-1/2 z-10 -translate-x-1/2 rounded-full bg-[#081e2b] px-4 py-2 text-center text-sm text-white" role="status">
-              {t('startup.zoom')}
-            </div>
-          )}
           {isMyMapsActive && user ? (
             <MyMapsView
               user={user}
@@ -1330,18 +1336,12 @@ function AppShellInner({
                   onShowComments={setCommentNote}
                   onReportNote={setReportingNote}
                   isMapUnavailable={isMapUnavailable}
-                  spatialClusterCells={spatial?.enabled ? spatial.mapScope.clusterCells : undefined}
-                  isSpatialClustersMode={Boolean(spatial?.enabled && spatial.mapScope.mode === 'clusters')}
-                  isSpatialFilteredWithClusters={Boolean(
-                    spatial?.enabled &&
-                      spatial.mapScope.mode === 'clusters' &&
-                      activeSharedFiltersCount > 0
-                  )}
-                  spatialOffline={Boolean(spatial?.enabled && spatial.mapScope.offline)}
-                  spatialFailed={Boolean(spatial?.enabled && spatial.mapScope.failedCells > 0)}
-                  onRetrySpatial={
-                    spatial?.enabled ? () => void spatial.retryScope('map') : undefined
-                  }
+                  spatialClusterCells={areas.cells}
+                  isSpatialClustersMode={showAreas}
+                  isSpatialFilteredWithClusters={showAreas && areas.unfiltered}
+                  spatialOffline={Boolean(spatial?.mapScope.offline)}
+                  spatialFailed={Boolean(spatial && spatial.mapScope.failedCells > 0)}
+                  onRetrySpatial={spatial ? () => void spatial.retryScope('map') : undefined}
                   onEnsureNoteDetail={spatial?.enabled ? spatial.ensureNoteDetail : undefined}
                 />
               </MapOverlayErrorBoundary>
@@ -1921,6 +1921,7 @@ function AppInner() {
     <ErrorBoundary>
       <SpatialNotesProvider
         enabled={spatialEnabled}
+        mapActive={activeView === 'map' && !embedMapId && !isMapUnavailable}
         userUid={user?.uid ?? null}
         isAdmin={Boolean(adminResult.isAdmin)}
       >

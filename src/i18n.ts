@@ -137,7 +137,6 @@ const resources = {
         skip: "Continue without location",
         slow: "This is taking longer than usual.",
         retry: "Try again",
-        zoom: "Zoom in to see notes",
       },
       splash: {
         heading: "Google Maps API Key Required",
@@ -1022,8 +1021,7 @@ const resources = {
         }
       },
       spatial: {
-        wide_zoom_notice: "Zoom in to view individual notes and detailed filters.",
-        wide_zoom_filtered_notice: "Zoom in to apply active filters to individual notes.",
+        wide_zoom_filtered_notice: "Counts include all public notes",
         partial_results_notice: "Showing {{loaded}} of {{total}} areas. Zoom in or narrow the radius to see all notes.",
         partial_dense_notice: "Showing initial notes for busy areas.",
         load_more: "Load more notes",
@@ -1171,7 +1169,6 @@ const resources = {
         skip: "Continuar sin ubicación",
         slow: "Está tardando más de lo habitual.",
         retry: "Reintentar",
-        zoom: "Acercá el mapa para ver las notas",
       },
       splash: {
         heading: "Se requiere clave de API de Google Maps",
@@ -2056,8 +2053,7 @@ const resources = {
         }
       },
       spatial: {
-        wide_zoom_notice: "Acércate para ver notas individuales y filtros detallados.",
-        wide_zoom_filtered_notice: "Acércate para aplicar los filtros activos a notas individuales.",
+        wide_zoom_filtered_notice: "Los números incluyen todas las notas públicas",
         partial_results_notice: "Mostrando {{loaded}} de {{total}} zonas. Acércate o reduce el radio para ver todas las notas.",
         partial_dense_notice: "Mostrando las notas iniciales en zonas muy concurridas.",
         load_more: "Cargar más notas",
@@ -2205,7 +2201,6 @@ const resources = {
         skip: "Continuar sem localização",
         slow: "Está demorando mais que o normal.",
         retry: "Tentar novamente",
-        zoom: "Aproxime o mapa para ver as notas",
       },
       splash: {
         heading: "Chave da API do Google Maps Necessária",
@@ -3090,8 +3085,7 @@ const resources = {
         }
       },
       spatial: {
-        wide_zoom_notice: "Aproxime o zoom para ver notas individuais e filtros detalhados.",
-        wide_zoom_filtered_notice: "Aproxime o zoom para aplicar os filtros ativos às notas individuais.",
+        wide_zoom_filtered_notice: "Os números incluem todas as notas públicas",
         partial_results_notice: "Exibindo {{loaded}} de {{total}} áreas. Aproxime o zoom ou reduza o raio para ver todas as notas.",
         partial_dense_notice: "Exibindo notas iniciais para áreas movimentadas.",
         load_more: "Carregar mais notas",
@@ -3239,7 +3233,6 @@ const resources = {
         skip: "Continuer sans localisation",
         slow: "Cela prend plus de temps que prévu.",
         retry: "Réessayer",
-        zoom: "Zoomez pour voir les notes",
       },
       splash: {
         heading: "Clé API Google Maps Requise",
@@ -4124,8 +4117,7 @@ const resources = {
         }
       },
       spatial: {
-        wide_zoom_notice: "Zoomez pour voir les notes individuelles et les filtres détaillés.",
-        wide_zoom_filtered_notice: "Zoomez pour appliquer les filtres actifs aux notes individuelles.",
+        wide_zoom_filtered_notice: "Les chiffres incluent toutes les notes publiques",
         partial_results_notice: "Affichage de {{loaded}} zones sur {{total}}. Zoomez ou réduisez le rayon pour voir toutes les notes.",
         partial_dense_notice: "Affichage des premières notes pour les zones très actives.",
         load_more: "Charger plus de notes",

@@ -33,12 +33,13 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.reconcileSpatialCell = exports.onNoteWrittenSpatial = exports.onReportCreated = exports.logError = exports.sendContactMessage = exports.translateNoteText = void 0;
+exports.reconcileSpatialCell = exports.maintainSpatialCounts = exports.onNoteWrittenSpatial = exports.onReportCreated = exports.logError = exports.sendContactMessage = exports.translateNoteText = void 0;
 const https_1 = require("firebase-functions/v2/https");
 const firestore_1 = require("firebase-functions/v2/firestore");
 const logger = __importStar(require("firebase-functions/logger"));
 const app_1 = require("firebase-admin/app");
 const firestore_2 = require("firebase-admin/firestore");
+const scheduler_1 = require("firebase-functions/v2/scheduler");
 const contact_1 = require("./contact");
 const spatial_1 = require("./spatial");
 var translation_1 = require("./translation");
@@ -139,6 +140,9 @@ exports.onReportCreated = (0, firestore_1.onDocumentCreated)({
 exports.onNoteWrittenSpatial = (0, firestore_1.onDocumentWritten)({
     document: "notes/{noteId}",
     database: DATABASE_ID,
+    region: "us-west2",
+    retry: true,
+    maxInstances: 4,
 }, async (event) => {
     const noteId = event.params.noteId;
     try {
@@ -151,6 +155,39 @@ exports.onNoteWrittenSpatial = (0, firestore_1.onDocumentWritten)({
         });
         throw err;
     }
+});
+// The initial pass is resumable and reads only IDs before reconciling each
+// canonical note in its own transaction. Subsequent ticks scan only expired rows.
+exports.maintainSpatialCounts = (0, scheduler_1.onSchedule)({
+    schedule: "every 5 minutes", region: "us-west2", maxInstances: 1,
+    concurrency: 1, timeoutSeconds: 540,
+}, async () => {
+    const checkpoint = db.collection("spatialMaintenance").doc("areaCountsV1");
+    const state = (await checkpoint.get()).data();
+    if (!state?.complete) {
+        let query = db.collection("notes").orderBy(firestore_2.FieldPath.documentId()).select().limit(750);
+        if (state?.cursor)
+            query = query.startAfter(state.cursor);
+        const page = await query.get();
+        let processed = 0;
+        for (const note of page.docs) {
+            await (0, spatial_1.syncNoteSpatialProjection)(db, note.id);
+            if (++processed % 50 === 0)
+                await checkpoint.set({ cursor: note.id });
+        }
+        await checkpoint.set({
+            cursor: page.docs.at(-1)?.id ?? null, complete: page.size < 750,
+            updatedAt: firestore_2.FieldValue.serverTimestamp(),
+        });
+        logger.info("Spatial counts initialized", { processed });
+    }
+    const expired = await db.collection("spatialNoteIndex")
+        .where("active", "==", true)
+        .where("expiresAt", ">", firestore_2.Timestamp.fromMillis(0))
+        .where("expiresAt", "<=", firestore_2.Timestamp.now())
+        .orderBy("expiresAt").select().limit(500).get();
+    for (const entry of expired.docs)
+        await (0, spatial_1.syncNoteSpatialProjection)(db, entry.id);
 });
 exports.reconcileSpatialCell = (0, https_1.onCall)({
     cors: true,
