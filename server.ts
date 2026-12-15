@@ -1,7 +1,6 @@
 import express from 'express';
 import http from 'node:http';
 import path from 'path';
-import { createServer as createViteServer, type ViteDevServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
 import { verifyFraudDefenseAssessment } from './server/fraudDefenseVerify';
@@ -58,7 +57,8 @@ async function startServer() {
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== 'production') {
-    const vitePromise: Promise<ViteDevServer> = createViteServer({
+    const { createServer: createViteServer } = await import('vite');
+    const vitePromise = createViteServer({
       server: {
         middlewareMode: true,
         hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
