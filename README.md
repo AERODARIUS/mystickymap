@@ -304,21 +304,25 @@ console.log(JSON.stringify(snap.metrics.planSummary, null, 2), snap.metrics.exec
 
 ## Tests
 
-Use Node.js 24. The integration suite also requires Java 21 on your PATH.
+GitHub Actions runs only the offline Vitest unit and component tests on pull
+requests and pushes to `main`. To run the same suite locally, use Node.js 24.
 
 ```sh
 npm ci --legacy-peer-deps
+npm test -- --maxWorkers=2
+```
+
+For local integration tests, make sure Java 21 is on your PATH. Then run
+
+```sh
 npm ci --prefix functions
-npm test
 npm run test:integration
 ```
 
-`npm test` runs the offline Vitest unit and component tests. `npm run test:integration`
-starts Auth, Firestore, and Functions for the local `demo-spotheon` project, runs
-the integration tests, and stops the emulators. The Firebase CLI downloads
+`npm run test:integration` starts Auth, Firestore, and Functions for the local
+`demo-spotheon` project, runs the tests, and stops the emulators. The Firebase CLI downloads
 Firestore on first use. Leave loopback ports 4400, 5001, 8080, 9099, and 9150
-free. GitHub Actions runs both suites through `npm run test:all` on pull
-requests and pushes to `main`.
+free. To run both suites locally, use `npm run test:all`.
 
 The test harness loads the checked-in rules for both Firestore databases and
 resets Auth and Firestore data between cases. Staged Functions builds and
