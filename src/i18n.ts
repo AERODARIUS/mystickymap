@@ -71,6 +71,8 @@ const resources = {
         hide_login_prompt: "Hide login banner",
         drop_note: "Drop a Note",
         admin_panel: "Admin Panel",
+        access_unavailable: "We couldn't verify your permissions. Some controls are unavailable.",
+        access_quota: "Spotheon reached its database read limit. We can't verify your permissions right now. Try again later.",
         location_denied_title: "Location access denied",
         location_denied_desc: "Please enable location permissions in your browser settings to use auto-positioning.",
         loading_editor: "Loading editor..."
@@ -1104,6 +1106,8 @@ const resources = {
         hide_login_prompt: "Ocultar aviso de inicio de sesión",
         drop_note: "Dejar una Nota",
         admin_panel: "Panel de Administración",
+        access_unavailable: "No pudimos verificar tus permisos. Algunos controles no están disponibles.",
+        access_quota: "Spotheon alcanzó el límite de lecturas de la base de datos. No podemos verificar tus permisos en este momento. Inténtalo más tarde.",
         location_denied_title: "Acceso a ubicación denegado",
         location_denied_desc: "Habilita los permisos de ubicación en tu navegador para usar el posicionamiento automático.",
         loading_editor: "Cargando editor..."
@@ -2137,6 +2141,8 @@ const resources = {
         hide_login_prompt: "Ocultar aviso de login",
         drop_note: "Deixar uma Nota",
         admin_panel: "Painel Admin",
+        access_unavailable: "Não foi possível verificar suas permissões. Alguns controles estão indisponíveis.",
+        access_quota: "O Spotheon atingiu o limite de leituras do banco de dados. Não podemos verificar suas permissões agora. Tente novamente mais tarde.",
         location_denied_title: "Acesso à localização negado",
         location_denied_desc: "Ative as permissões de localização nas configurações do navegador para usar o posicionamento automático.",
         loading_editor: "Carregando editor..."
@@ -3170,6 +3176,8 @@ const resources = {
         hide_login_prompt: "Masquer la bannière de connexion",
         drop_note: "Déposer une Note",
         admin_panel: "Panneau d'Administration",
+        access_unavailable: "Nous n’avons pas pu vérifier vos autorisations. Certaines commandes sont indisponibles.",
+        access_quota: "Spotheon a atteint la limite de lectures de la base de données. Nous ne pouvons pas vérifier vos autorisations pour le moment. Réessayez plus tard.",
         location_denied_title: "Accès à la position refusé",
         location_denied_desc: "Veuillez activer les autorisations de localisation dans les paramètres de votre navigateur pour utiliser le positionnement automatique.",
         loading_editor: "Chargement de l'éditeur..."

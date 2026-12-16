@@ -1498,25 +1498,45 @@ function AppShellInner({
           </div>
         )}
 
-        {/* Unverified Email Reminder Banner */}
-        {isEmailUnverified && !authModalState.open && !isCreating && !editingNote && (
-          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 max-w-md w-full pointer-events-none flex justify-center">
-            <div
-              role="status"
-              data-testid="unverified-email-banner"
-              className="pointer-events-auto inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-amber-50/95 backdrop-blur-sm border border-amber-200 shadow-lg text-xs text-amber-950"
-            >
-              <MailCheck className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
-              <span className="font-semibold">{t('auth.verify_banner_text')}</span>
-              <button
-                type="button"
-                onClick={() => setAuthModalState({ open: true, mode: 'verify-email' })}
-                data-testid="unverified-email-banner-button"
-                className="px-2.5 py-1 rounded-lg bg-[#081e2b] text-white hover:bg-[#0e2a38] font-bold transition-colors shrink-0"
+        {user && !authModalState.open && !isCreating && !editingNote && !selectedCustomMapId &&
+          (adminResult.failure || isEmailUnverified) && (
+          <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-4 max-w-md w-full pointer-events-none flex flex-col items-center gap-2">
+            {adminResult.failure && (
+              <div className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-amber-50 border border-amber-200 shadow-lg text-xs text-amber-950">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                <p id="account-access-error" role="status" className="font-semibold">
+                  {adminResult.failure === 'quota'
+                    ? t('nav.access_quota')
+                    : t('nav.access_unavailable')}
+                </p>
+                <button
+                  type="button"
+                  aria-describedby="account-access-error"
+                  onClick={adminResult.retry}
+                  className="px-3 min-h-9 rounded-lg bg-[#081e2b] text-white hover:bg-[#0e2a38] font-bold shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                >
+                  {t('common.retry')}
+                </button>
+              </div>
+            )}
+            {isEmailUnverified && (
+              <div
+                role="status"
+                data-testid="unverified-email-banner"
+                className="pointer-events-auto inline-flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-amber-50/95 backdrop-blur-sm border border-amber-200 shadow-lg text-xs text-amber-950"
               >
-                {t('auth.verify_banner_action')}
-              </button>
-            </div>
+                <MailCheck className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                <span className="font-semibold">{t('auth.verify_banner_text')}</span>
+                <button
+                  type="button"
+                  onClick={() => setAuthModalState({ open: true, mode: 'verify-email' })}
+                  data-testid="unverified-email-banner-button"
+                  className="px-2.5 py-1 rounded-lg bg-[#081e2b] text-white hover:bg-[#0e2a38] font-bold transition-colors shrink-0"
+                >
+                  {t('auth.verify_banner_action')}
+                </button>
+              </div>
+            )}
           </div>
         )}
 

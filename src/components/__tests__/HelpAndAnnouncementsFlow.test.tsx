@@ -370,6 +370,35 @@ describe('Help menu, Remote Config announcements, and account-switching regressi
     });
   });
 
+  it('keeps controls hidden during a quota outage and restores the admin panel on a successful retry', async () => {
+    window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ analytics: false, marketing: false }));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let finishRetry!: (snap: { exists: () => boolean }) => void;
+    getDocMock
+      .mockRejectedValueOnce({ code: 'resource-exhausted' })
+      .mockImplementationOnce(() => new Promise((resolve) => { finishRetry = resolve; }));
+
+    renderShell({ uid: 'admin-quota' } as User);
+    expect(await screen.findByText(/reached its database read limit/)).toBeInTheDocument();
+    expect(getDocMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText('Admin Panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('help-menu-trigger')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(getDocMock).toHaveBeenLastCalledWith({ path: 'admins/admin-quota' });
+    expect(getDocMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText('Admin Panel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    await act(async () => finishRetry({ exists: () => true }));
+
+    expect(screen.queryByText(/reached its database read limit/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('help-menu-trigger')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Admin Panel' }));
+    expect(screen.getByRole('dialog', { name: 'Admin Hub' })).toBeInTheDocument();
+    errorSpy.mockRestore();
+  });
+
   it('protects against unresolved/slow/failed role checks and admin with enableAdminHub disabled', async () => {
     window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify({ analytics: false, marketing: false }));
 
@@ -426,6 +455,8 @@ describe('Help menu, Remote Config announcements, and account-switching regressi
     await waitFor(() => {
       expect(getDocMock).toHaveBeenCalledWith({ path: 'admins/fail-admin' });
     });
+    expect(await screen.findByText(/couldn't verify your permissions/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Admin Panel')).not.toBeInTheDocument();
     expect(screen.queryByTestId('help-menu-trigger')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 

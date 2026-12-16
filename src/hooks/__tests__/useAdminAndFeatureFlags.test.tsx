@@ -114,6 +114,22 @@ describe('useAdmin race conditions and failure handling', () => {
     expect(screen.getByTestId('admin-probe')).toHaveAttribute('data-uid', 'admin-b');
   });
 
+  it('rechecks a returning UID before showing any previous admin privileges', async () => {
+    const user = { uid: 'returning' } as User;
+    getDocMock.mockResolvedValueOnce({ exists: () => true }).mockResolvedValue({ exists: () => false });
+    const { rerender } = render(<AdminProbe user={user} />);
+    const probe = screen.getByTestId('admin-probe');
+    await waitFor(() => expect(probe).toHaveAttribute('data-admin', 'true'));
+    rerender(<AdminProbe user={null} />);
+    expect(probe).toHaveAttribute('data-status', 'guest');
+    rerender(<AdminProbe user={user} />);
+    expect(probe).toHaveAttribute('data-admin', 'false');
+    expect(probe).toHaveAttribute('data-status', 'loading');
+    await waitFor(() => expect(probe).toHaveAttribute('data-status', 'resolved'));
+    expect(probe).toHaveAttribute('data-admin', 'false');
+    expect(getDocMock).toHaveBeenLastCalledWith({ path: 'users/returning' });
+  });
+
   it('marks roleStatus as error when lookup fails instead of falling through as a confirmed non-admin', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     getDocMock.mockRejectedValue(new Error('network error'));
