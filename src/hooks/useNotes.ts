@@ -178,17 +178,19 @@ export const useNotes = (
     void syncServerClock();
   }, [syncServerClock]);
 
-  // Re-evaluate expiration and refresh backend query when user returns to an open tab
+  // Firestore keeps healthy listeners current while the tab is hidden.
+  const publicListenerFailed = useRef(false);
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        refresh();
+        if (publicListenerFailed.current) refresh();
+        else recomputePartition(getAlignedNowMs());
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [refresh]);
+  }, [refresh, recomputePartition, getAlignedNowMs]);
 
   const initialLoadTraceRef = useRef<PerformanceTraceHandle | null>(null);
   const hasRecordedInitialLoadRef = useRef(false);
@@ -284,6 +286,7 @@ export const useNotes = (
       }
     };
 
+    publicListenerFailed.current = false;
     let unsubscribePublic: (() => void) | undefined;
     if (skipPublic || mapBounds === null) {
       publicDocsRef.current = [];
@@ -309,6 +312,8 @@ export const useNotes = (
           finishIfReady();
         },
         (error) => {
+          if (!isActive) return;
+          publicListenerFailed.current = true;
           void handlePublicError(error);
         }
       );

@@ -125,6 +125,18 @@ describe('useNotes', () => {
     cleanup();
   });
 
+  it('keeps healthy public and owner subscriptions on tab resume', () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    renderHook(() => useNotes({ uid: 'member' } as User, true));
+    expect(listeners).toHaveLength(2);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(listeners).toHaveLength(2);
+    expect(listeners.every(listener => !listener.unsubscribed)).toBe(true);
+  });
+
   it('does not open a global map listener or reconnect the owner on pans', () => {
     const user = { uid: 'member' } as User;
     const area = { north: 1, south: 0, east: 1, west: 0 };
