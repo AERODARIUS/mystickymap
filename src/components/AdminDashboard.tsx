@@ -51,10 +51,16 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
   const [reportsError, setReportsError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'pending' | 'resolved' | 'dismissed'>('pending');
 
-  // All Notes state (used by Notes Manager and duplicate check in CSV Importer)
+  // Subscribe once per dashboard session, only after a tool needs the full collection.
+  const [notesRequested, setNotesRequested] = useState(false);
   const [adminNotes, setAdminNotes] = useState<Note[]>([]);
   const [notesLoading, setNotesLoading] = useState(true);
   const [notesError, setNotesError] = useState<string | null>(null);
+
+  const openNotesTool = (section: 'notes' | 'import_csv') => {
+    setNotesRequested(true);
+    setActiveSection(section);
+  };
 
   useEffect(() => {
     const q = query(collection(db, 'reports'), orderBy('createdAt', 'desc'));
@@ -86,6 +92,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
   }, [t]);
 
   useEffect(() => {
+    if (!notesRequested) return;
     const q = query(collection(db, 'notes'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(
       q,
@@ -112,7 +119,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
       }
     );
     return unsubscribe;
-  }, [t]);
+  }, [notesRequested, t]);
 
   const handleAction = async (report: NoteReport, action: 'dismiss' | 'remove') => {
     try {
@@ -122,10 +129,13 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
           await deleteDoc(commentRef);
         } else if (report.noteId) {
           const noteRef = doc(db, 'notes', report.noteId);
+          const affectedNote = await getDoc(noteRef);
           await updateDoc(noteRef, { moderationState: 'removed' as ModerationState });
-          const affectedNote = adminNotes.find((n) => n.id === report.noteId);
-          if (affectedNote) {
-            await syncAdminModerationToCustomMaps(affectedNote, 'removed');
+          if (affectedNote.exists()) {
+            await syncAdminModerationToCustomMaps(
+              { ...affectedNote.data(), id: affectedNote.id } as Note,
+              'removed'
+            );
           }
         }
         await updateDoc(doc(db, 'reports', report.id), { status: 'resolved' });
@@ -193,7 +203,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
 
           <button
             type="button"
-            onClick={() => setActiveSection('notes')}
+            onClick={() => openNotesTool('notes')}
             className={`px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-3 transition-colors whitespace-nowrap shrink-0 ${
               activeSection === 'notes'
                 ? 'bg-[#081e2b] text-white'
@@ -204,9 +214,11 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
               <Notebook className="w-4 h-4" />
               {t('admin.tabs.notes', 'Notes')}
             </span>
-            <span className="font-mono tabular-nums text-[11px] opacity-80">
-              {adminNotes.length}
-            </span>
+            {!notesLoading && !notesError && (
+              <span className="font-mono tabular-nums text-[11px] opacity-80">
+                {adminNotes.length}
+              </span>
+            )}
           </button>
 
           <button
@@ -226,7 +238,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
 
           <button
             type="button"
-            onClick={() => setActiveSection('import_csv')}
+            onClick={() => openNotesTool('import_csv')}
             className={`px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-3 transition-colors whitespace-nowrap shrink-0 ${
               activeSection === 'import_csv'
                 ? 'bg-[#081e2b] text-white'
@@ -316,13 +328,17 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
               <AdminCustomMapsManager user={user} />
             )}
 
-            {activeSection === 'import_csv' && (
+            {activeSection === 'import_csv' && (notesError ? (
+              <p role="alert" className="text-sm text-red-800">{t('admin.notes.load_error')}</p>
+            ) : notesLoading ? (
+              <p role="status" className="text-sm text-stone-600">{t('admin.csvImporter.loading_existing')}</p>
+            ) : (
               <AdminCsvImporter
                 user={user}
                 existingNotes={adminNotes}
                 notesLoading={notesLoading}
               />
-            )}
+            ))}
           </div>
         </main>
       </div>

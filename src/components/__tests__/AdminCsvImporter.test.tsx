@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { deleteField, Timestamp } from 'firebase/firestore';
 import { AdminCsvImporter } from '../AdminCsvImporter';
+import { AdminDashboard } from '../AdminDashboard';
 import { AdminNotesManager } from '../AdminNotesManager';
 import type { Note } from '../../types';
 import type { User } from 'firebase/auth';
@@ -13,12 +14,20 @@ const mockBatchSet = vi.fn();
 const mockBatchUpdate = vi.fn();
 const mockBatchCommit = vi.fn(async () => undefined);
 const mockLogAnalytics = vi.fn();
+const mockListen = vi.fn();
+const mockGetDoc = vi.fn();
+const mockUpdateDoc = vi.fn();
+const mockBatchDelete = vi.fn();
 
 vi.mock('firebase/firestore', async (importOriginal) => {
   const actual = await importOriginal<typeof import('firebase/firestore')>();
   return {
     ...actual,
     collection: vi.fn((_db, name: string) => ({ path: name })),
+    query: (ref: { path: string }) => ref,
+    onSnapshot: (ref: { path: string }, ...args: unknown[]) => mockListen(ref.path, ...args),
+    getDoc: (ref: { path: string }) => mockGetDoc(ref.path),
+    updateDoc: (ref: { path: string }, data: unknown) => mockUpdateDoc(ref.path, data),
     doc: vi.fn((colOrDb, ...segments: string[]) => ({
       id: segments.length > 0 ? segments[segments.length - 1] : 'auto_id_1',
       path: segments.join('/'),
@@ -26,6 +35,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
     serverTimestamp: () => ({ _type: 'serverTimestamp' }),
     writeBatch: vi.fn(() => ({
       set: mockBatchSet,
+      delete: mockBatchDelete,
       update: mockBatchUpdate,
       commit: mockBatchCommit,
     })),
@@ -49,6 +59,58 @@ const verifiedUser = {
   displayName: 'Admin',
   emailVerified: true,
 } as unknown as User;
+
+describe('Admin dashboard read usage', () => {
+  it.each(['Notes', 'Import CSV'])('defers the notes subscription until opening %s and shares it across tools', (tool) => {
+    const unsubscribeNotes = vi.fn();
+    mockListen.mockImplementation((path, next) => {
+      next({ docs: [] });
+      return path === 'notes' ? unsubscribeNotes : () => {};
+    });
+    const { unmount } = render(<AdminDashboard user={verifiedUser} onClose={() => {}} />);
+    expect(mockListen.mock.calls.map(([path]) => path)).toEqual(['reports']);
+    fireEvent.click(screen.getByRole('button', { name: tool }));
+    expect(mockListen.mock.calls.map(([path]) => path)).toEqual(['reports', 'notes']);
+    fireEvent.click(screen.getByRole('button', { name: /Moderation/ }));
+    fireEvent.click(screen.getByRole('button', { name: tool === 'Notes' ? /Import CSV/ : /^Notes/ }));
+    expect(mockListen).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(unsubscribeNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps duplicate checks available before accepting CSV input', () => {
+    mockListen.mockImplementation((path, next) => {
+      if (path === 'reports') next({ docs: [] });
+      return () => {};
+    });
+    render(<AdminDashboard user={verifiedUser} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    expect(screen.getByText('Loading existing notes...')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Paste CSV text' })).not.toBeInTheDocument();
+  });
+
+  it('removes a reported note from its published map without subscribing to all notes', async () => {
+    const report = {
+      status: 'pending', reason: 'spam', noteId: 'n1', createdAt: Timestamp.fromMillis(0),
+    };
+    mockListen.mockImplementation((_path, next) => {
+      next({ docs: [{ id: 'r1', data: () => report }] });
+      return () => {};
+    });
+    mockGetDoc.mockResolvedValue({
+      exists: () => true, id: 'n1',
+      data: () => ({ content: 'Test note', location: { lat: 0, lng: 0 }, customMapIds: ['map1'] }),
+    });
+    render(<AdminDashboard user={verifiedUser} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove content' }));
+    await waitFor(() => expect(mockUpdateDoc).toHaveBeenCalledWith('reports/r1', { status: 'resolved' }));
+    expect(mockListen.mock.calls.map(([path]) => path)).toEqual(['reports']);
+    expect(mockGetDoc).toHaveBeenCalledWith('notes/n1');
+    expect(mockUpdateDoc).toHaveBeenCalledWith('notes/n1', { moderationState: 'removed' });
+    expect(mockBatchDelete).toHaveBeenCalledWith(expect.objectContaining({ path: 'customMaps/map1/publishedNotes/n1' }));
+    expect(mockBatchCommit).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () => {
   it('renders Markdown safely in Rendered mode, supports toggling to Raw Markdown, and writes contentFormat in batches', async () => {
