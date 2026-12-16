@@ -149,7 +149,6 @@ function AppShellInner({
   isAuthReady,
   notes,
   myNotes,
-  refreshNotes,
   hasMoreMyNotes = false,
   onLoadMoreMyNotes,
   onViewChange,
@@ -891,8 +890,7 @@ function AppShellInner({
 
   const handleSetView = useCallback((nextView: AppView) => {
     updateView(nextView);
-    refreshNotes();
-  }, [updateView, refreshNotes]);
+  }, [updateView]);
 
   const handleFocusNote = useCallback((note: Note) => {
     updateView('map');
