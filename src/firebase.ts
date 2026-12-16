@@ -21,7 +21,7 @@ import {
   type AppCheck,
 } from 'firebase/app-check';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
-import { useFirebaseEmulators } from './lib/firebaseTarget';
+import { shouldUseFirebaseEmulators } from './lib/firebaseTarget';
 import { emulators } from '../firebase.emulators.json';
 import { connectFirestoreEmulator, initializeFirestore, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { getRemoteConfig, fetchAndActivate, ensureInitialized, getValue, RemoteConfig } from 'firebase/remote-config';
@@ -37,7 +37,7 @@ const isTestRuntime =
   (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || ''));
 
 // Initialize Firebase SDK
-const local = !isTestRuntime && useFirebaseEmulators(
+const local = !isTestRuntime && shouldUseFirebaseEmulators(
   Boolean(metaEnv?.DEV),
   typeof window === 'undefined' ? '' : window.location.hostname,
   metaEnv?.VITE_USE_PRODUCTION_FIREBASE
@@ -251,14 +251,13 @@ export async function fetchMapsAppCheckToken(): Promise<{ token: string }> {
 }
 
 let remoteConfigInstance: RemoteConfig | null = null;
-if (!local) try {
-  remoteConfigInstance = getRemoteConfig(app);
-  remoteConfigInstance.settings.minimumFetchIntervalMillis = 3600000; // 1 hour by default
-  if (process.env.NODE_ENV !== 'production') {
-    remoteConfigInstance.settings.minimumFetchIntervalMillis = 0; // Fresh config on every reload in dev
+if (!local) {
+  try {
+    remoteConfigInstance = getRemoteConfig(app);
+    remoteConfigInstance.settings.minimumFetchIntervalMillis = metaEnv?.DEV ? 0 : 3_600_000;
+  } catch (error) {
+    console.warn('Firebase Remote Config / Installations not available in this environment:', error);
   }
-} catch (error) {
-  console.warn('Firebase Remote Config / Installations not available in this environment:', error);
 }
 
 export const remoteConfig = remoteConfigInstance;

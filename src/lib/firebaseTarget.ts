@@ -1,5 +1,5 @@
 /** Local previews and Vite development must explicitly opt in to live data. */
-export function useFirebaseEmulators(
+export function shouldUseFirebaseEmulators(
   dev: boolean,
   hostname: string,
   productionOptIn: unknown
