@@ -712,6 +712,18 @@ describe('SpatialSessionStore', () => {
     expect(store.getMetricsSnapshot().activeListeners).toBe(0);
   });
 
+  it('suspends spatial listeners until the import finishes and restores each once', async () => {
+    await store.setRadiusTarget('ar', centerOfTile(0, 0), 100);
+    const count = store.getMetricsSnapshot().activeListeners;
+    expect(count).toBeGreaterThan(0);
+    store.suspendForImport(true);
+    await store.handleVisibilityResume();
+    expect(store.getMetricsSnapshot().activeListeners).toBe(0);
+    store.suspendForImport(false);
+    store.suspendForImport(false);
+    expect(store.getMetricsSnapshot().activeListeners).toBe(count);
+  });
+
   it('reattaches a failed listener only when the tab resumes', async () => {
     await store.setRadiusTarget('ar', centerOfTile(0, 0), 100);
     await flushMicrotasks();

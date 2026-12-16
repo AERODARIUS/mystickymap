@@ -1,3 +1,4 @@
+import { useImportActivity } from '../hooks/useImportActivity';
 import React, {
   createContext,
   useCallback,
@@ -111,6 +112,7 @@ export function SpatialNotesProvider({
   isAdmin = false,
   children,
 }: SpatialNotesProviderProps) {
+  const importing = useImportActivity();
   const storeRef = useRef<SpatialSessionStore | null>(null);
   const clockOffsetRef = useRef(0);
   const signaturesRef = useRef<Record<string, string>>({});
@@ -218,6 +220,10 @@ export function SpatialNotesProvider({
     const store = storeRef.current;
     if (store?.setIdentity(userUid, isAdmin)) void store.resumeScopes();
   }, [enabled, userUid, isAdmin]);
+
+  useLayoutEffect(() => {
+    storeRef.current?.suspendForImport(importing);
+  }, [importing, enabled]);
 
   const setMapViewport = useCallback(
     (bounds: TileBounds | null, zoom: number) => {

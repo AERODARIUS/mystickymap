@@ -379,7 +379,7 @@ describe('Help menu, Remote Config announcements, and account-switching regressi
       .mockImplementationOnce(() => new Promise((resolve) => { finishRetry = resolve; }));
 
     renderShell({ uid: 'admin-quota' } as User);
-    expect(await screen.findByText(/reached its database read limit/)).toBeInTheDocument();
+    expect(await screen.findByText(/reached a database resource limit/)).toBeInTheDocument();
     expect(getDocMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Admin Panel')).not.toBeInTheDocument();
     expect(screen.queryByTestId('help-menu-trigger')).not.toBeInTheDocument();
@@ -392,7 +392,7 @@ describe('Help menu, Remote Config announcements, and account-switching regressi
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     await act(async () => finishRetry({ exists: () => true }));
 
-    expect(screen.queryByText(/reached its database read limit/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/reached a database resource limit/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('help-menu-trigger')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Admin Panel' }));
     expect(screen.getByRole('dialog', { name: 'Admin Hub' })).toBeInTheDocument();

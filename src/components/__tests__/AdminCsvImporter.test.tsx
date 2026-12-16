@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { deleteField, Timestamp } from 'firebase/firestore';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { webcrypto } from 'node:crypto';
+import { Timestamp } from 'firebase/firestore';
 import { AdminCsvImporter } from '../AdminCsvImporter';
 import { AdminDashboard } from '../AdminDashboard';
 import { AdminNotesManager } from '../AdminNotesManager';
@@ -44,10 +45,30 @@ vi.mock('firebase/firestore', async (importOriginal) => {
 
 vi.mock('../../firebase', () => ({
   db: {},
+  importTarget: { database: 'demo' },
   logAnalyticsEvent: (...args: unknown[]) => mockLogAnalytics(...args),
 }));
 
+const lookup = vi.fn(async (): Promise<unknown[]> => []);
+vi.mock('../../lib/csvCheckpoint', () => ({ importJournal: () => ({ load: async () => undefined, save: async () => {} }) }));
+vi.mock('../../lib/csvFirestore', async importOriginal => ({
+  ...await importOriginal<typeof import('../../lib/csvFirestore')>(),
+  csvFirestore: () => ({ lookup, commit: (ops: import('../../lib/csvFirestore').Operation[]) => {
+    for (const op of ops) (op.version ? mockBatchUpdate : mockBatchSet)(op.id, op.fields, op.clearGroup);
+    return mockBatchCommit();
+  } }),
+}));
+
+async function checkPlan() {
+  vi.stubGlobal('crypto', webcrypto);
+  const check = screen.getByRole('button', { name: /Check duplicates/ });
+  await waitFor(() => expect(check).toBeEnabled());
+  fireEvent.click(check);
+  await screen.findByText(/Ready for review/);
+}
+
 afterEach(async () => {
+  vi.unstubAllGlobals();
   cleanup();
   vi.clearAllMocks();
   await i18n.changeLanguage('en');
@@ -61,32 +82,48 @@ const verifiedUser = {
 } as unknown as User;
 
 describe('Admin dashboard read usage', () => {
-  it.each(['Notes', 'Import CSV'])('defers the notes subscription until opening %s and shares it across tools', (tool) => {
-    const unsubscribeNotes = vi.fn();
+  it('opens CSV without a notes listener and detaches both dashboard listeners when switching from Notes', async () => {
+    const active = new Set<string>();
     mockListen.mockImplementation((path, next) => {
+      active.add(path);
       next({ docs: [] });
-      return path === 'notes' ? unsubscribeNotes : () => {};
-    });
-    const { unmount } = render(<AdminDashboard user={verifiedUser} onClose={() => {}} />);
-    expect(mockListen.mock.calls.map(([path]) => path)).toEqual(['reports']);
-    fireEvent.click(screen.getByRole('button', { name: tool }));
-    expect(mockListen.mock.calls.map(([path]) => path)).toEqual(['reports', 'notes']);
-    fireEvent.click(screen.getByRole('button', { name: /Moderation/ }));
-    fireEvent.click(screen.getByRole('button', { name: tool === 'Notes' ? /Import CSV/ : /^Notes/ }));
-    expect(mockListen).toHaveBeenCalledTimes(2);
-    unmount();
-    expect(unsubscribeNotes).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps duplicate checks available before accepting CSV input', () => {
-    mockListen.mockImplementation((path, next) => {
-      if (path === 'reports') next({ docs: [] });
-      return () => {};
+      return () => active.delete(path);
     });
     render(<AdminDashboard user={verifiedUser} onClose={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
-    expect(screen.getByText('Loading existing notes...')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Paste CSV text' })).not.toBeInTheDocument();
+    expect(mockListen).toHaveBeenCalledTimes(1);
+    expect(active.size).toBe(0);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Paste CSV text' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^Notes/ }));
+    expect(active.size).toBe(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    expect(active.size).toBe(0);
+  });
+
+  it('ignores late existingNotes snapshots during a pending import', async () => {
+    let late: () => void = () => {};
+    mockListen.mockImplementation((path, next) => {
+      next({ docs: [] });
+      if (path === 'notes') late = () => next({ docs: [{ id: 'first', data: () => ({ content: 'late' }) }] });
+      return () => {};
+    });
+    let confirm!: () => void;
+    mockBatchCommit.mockImplementationOnce(() => new Promise<undefined>(resolve => { confirm = () => resolve(undefined); }));
+    render(<AdminDashboard user={verifiedUser} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Paste CSV text' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Paste CSV text' }));
+    fireEvent.change(screen.getByPlaceholderText(/contentFormat/i), { target: { value: 'id,content,lat,lng\nfirst,Test,11,22' } });
+    await checkPlan();
+    fireEvent.click(screen.getByRole('button', { name: /Import 1 notes/i }));
+    await waitFor(() => expect(mockBatchCommit).toHaveBeenCalledOnce());
+    act(late);
+    expect(screen.getByText(/Existing matches 0/)).toBeInTheDocument();
+    expect(screen.getByText(/Awaiting confirmation 1/)).toBeInTheDocument();
+    expect(lookup).toHaveBeenCalledTimes(2);
+    await act(async () => confirm());
+    expect(await screen.findByText(/Created 1/)).toBeInTheDocument();
   });
 
   it('removes a reported note from its published map without subscribing to all notes', async () => {
@@ -114,9 +151,10 @@ describe('Admin dashboard read usage', () => {
 
 describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () => {
   it('renders Markdown safely in Rendered mode, supports toggling to Raw Markdown, and writes contentFormat in batches', async () => {
-    render(<AdminCsvImporter user={verifiedUser} existingNotes={[]} notesLoading={false} />);
+    render(<AdminCsvImporter user={verifiedUser} />);
 
     // Open direct CSV paste editor
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Paste CSV text' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Paste CSV text' }));
 
     const csvText = [
@@ -150,6 +188,7 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
     expect(within(screen.getByRole('table')).getByText(/## Teatro Solís/)).toBeInTheDocument();
 
     // Execute batch import for the 2 valid rows
+    await checkPlan();
     const importBtn = screen.getByRole('button', { name: /Import 2 notes/i });
     fireEvent.click(importBtn);
 
@@ -171,8 +210,9 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
   it('supports Spanish UI localization cleanly without mixed English/Spanish labels', async () => {
     await i18n.changeLanguage('es');
 
-    render(<AdminCsvImporter user={verifiedUser} existingNotes={[]} notesLoading={false} />);
+    render(<AdminCsvImporter user={verifiedUser} />);
 
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pegar texto CSV' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Pegar texto CSV' }));
 
     const csvText = [
@@ -185,10 +225,10 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
 
     expect(screen.getByText(/No se permite HTML sin procesar en contenido Markdown/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Markdown sin procesar' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Importar 1 notas en 1 lote/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Verificar duplicados y preparar plan/i })).toBeInTheDocument();
   });
 
-  it('supports batch-level GroupCombobox, per-row CSV group, and clearing existing note group via deleteField()', async () => {
+  it('supports batch-level GroupCombobox, per-row CSV group, and clearing existing note group via an update mask', async () => {
     const existingNotes: Note[] = [
       {
         id: 'existing-1',
@@ -204,7 +244,8 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
       },
     ];
 
-    render(<AdminCsvImporter user={verifiedUser} existingNotes={existingNotes} notesLoading={false} />);
+    render(<AdminCsvImporter user={verifiedUser} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Paste CSV text' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Paste CSV text' }));
 
     const csvText = [
@@ -224,18 +265,20 @@ describe('AdminCsvImporter rich-text UI, preview toggle, and batch writes', () =
     const batchGroupInput = screen.getByRole('combobox', { name: /Default group/i });
     fireEvent.change(batchGroupInput, { target: { value: 'Restaurants' } });
 
+    lookup.mockResolvedValueOnce([{ id: 'existing-1', version: 'v1', values: existingNotes[0] }]);
+    await checkPlan();
     fireEvent.click(screen.getByRole('button', { name: /Import 3 notes/i }));
 
     await waitFor(() => {
       expect(mockBatchCommit).toHaveBeenCalledTimes(1);
     });
 
-    // Existing row cleared group using deleteField()
+    // Existing row cleared group using an update mask
     expect(mockBatchUpdate).toHaveBeenCalledTimes(1);
     expect(mockBatchUpdate.mock.calls[0][1]).toMatchObject({
       content: 'Updated existing note',
-      group: deleteField(),
     });
+    expect(mockBatchUpdate.mock.calls[0][2]).toBe(true);
 
     // New rows got batch default ('Restaurants') or explicit ('Tourism')
     expect(mockBatchSet).toHaveBeenCalledTimes(2);

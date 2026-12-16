@@ -1,3 +1,4 @@
+import { setImportActivity } from '../useImportActivity';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -123,6 +124,18 @@ describe('useNotes', () => {
     process.off('unhandledRejection', rejectionListener);
     vi.restoreAllMocks();
     cleanup();
+  });
+
+  it('suspends both listeners during writes and restores them once', () => {
+    renderHook(() => useNotes({ uid: 'member' } as User, true));
+    const active = () => listeners.filter(l => !l.unsubscribed).length;
+    expect(active()).toBe(2);
+    act(() => setImportActivity(true));
+    expect(active()).toBe(0);
+    act(() => setImportActivity(false));
+    act(() => setImportActivity(false));
+    expect(active()).toBe(2);
+    expect(listeners).toHaveLength(4);
   });
 
   it('keeps healthy public and owner subscriptions on tab resume', () => {

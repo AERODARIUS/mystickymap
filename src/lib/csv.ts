@@ -85,6 +85,8 @@ export interface PreparedImportRow {
   errors: string[];
   warnings: string[];
   payload?: ValidatedNotePayload;
+  exactKey?: string;
+  visibleKey?: string;
 }
 
 export interface PreparedImportResult {
@@ -101,11 +103,11 @@ export interface ImportManifestItem {
   firestoreNoteId: string;
   batchNumber: number;
   contentFormat: ContentFormat;
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
   privacy: NotePrivacy;
   updatedAtIso: string;
-  status: 'created' | 'failed';
+  status: 'created' | 'updated' | 'verified' | 'failed' | 'pending' | 'uncertain' | 'skipped' | 'invalid';
   error?: string;
   group?: string;
 }
@@ -456,7 +458,7 @@ function normalizeColor(rawColor: string): string | null {
   return VALID_HEX_REGEX.test(withHash) ? withHash.toLowerCase() : null;
 }
 
-function makeExactContentLocationKey(
+export function makeExactContentLocationKey(
   lat: number,
   lng: number,
   content: string,
@@ -465,7 +467,7 @@ function makeExactContentLocationKey(
   return `${lat.toFixed(6)},${lng.toFixed(6)}|${contentFormat}|${content.trim().toLowerCase()}`;
 }
 
-function makeVisibleContentLocationKey(lat: number, lng: number, visibleText: string): string {
+export function makeVisibleContentLocationKey(lat: number, lng: number, visibleText: string): string {
   const normalizedVisible = visibleText.replace(/\s+/g, ' ').trim().toLowerCase();
   return `${lat.toFixed(6)},${lng.toFixed(6)}|${normalizedVisible}`;
 }
@@ -476,7 +478,8 @@ export function validateAndPrepareNotes(
   mapping: CsvFieldMapping,
   defaults: ImportDefaults,
   existingNotes: Note[],
-  currentUserUid: string
+  currentUserUid: string,
+  inspections = new Map<string, ReturnType<typeof inspectMarkdownContent>>()
 ): PreparedImportResult {
   const headerIndex = new Map<string, number>();
   headers.forEach((h, idx) => {
@@ -574,7 +577,11 @@ export function validateAndPrepareNotes(
       storageLength = 0;
       visibleTextForDup = '';
     } else if (effectiveFormatForEval === 'markdown') {
-      const inspection = inspectMarkdownContent(content, 'note');
+      let inspection = inspections.get(content);
+      if (!inspection) {
+        inspection = inspectMarkdownContent(content, 'note');
+        inspections.set(content, inspection);
+      }
       inspection.errors.forEach((err) => errors.push(err));
       inspection.warnings.forEach((warn) => warnings.push(warn));
       visibleLength = inspection.visibleLength;
@@ -915,13 +922,15 @@ export function validateAndPrepareNotes(
       errors: [],
       warnings,
       payload,
+      exactKey: exactSig,
+      visibleKey: visibleSig,
     };
   });
 
   const validCount = preparedRows.filter((r) => r.status === 'valid').length;
   const errorCount = preparedRows.filter((r) => r.status === 'error').length;
   const duplicateCount = preparedRows.filter((r) => r.status === 'duplicate').length;
-  const safeBatchSize = Math.max(1, Math.min(500, defaults.batchSize || 20));
+  const safeBatchSize = Math.max(1, Math.min(500, Math.trunc(defaults.batchSize) || 20));
   const batchCount = validCount > 0 ? Math.ceil(validCount / safeBatchSize) : 0;
 
   return {
@@ -944,7 +953,7 @@ export function buildCsvTemplate(): string {
   return `${header}\n${row1}\n${row2}\n${row3}\n`;
 }
 
-function escapeCsvCell(value: string): string {
+export function escapeCsvCell(value: string): string {
   if (/[",\n\r]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
   }
@@ -995,8 +1004,8 @@ export function buildManifestCsv(items: ImportManifestItem[]): string {
       escapeCsvCell(item.firestoreNoteId),
       String(item.batchNumber),
       escapeCsvCell(item.contentFormat || 'plain'),
-      String(item.lat),
-      String(item.lng),
+      String(item.lat ?? ''),
+      String(item.lng ?? ''),
       escapeCsvCell(item.privacy),
       escapeCsvCell(item.updatedAtIso),
       escapeCsvCell(item.status),

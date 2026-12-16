@@ -1,55 +1,41 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { useTranslation } from 'react-i18next';
-import {
-  collection,
-  deleteField,
-  doc,
-  serverTimestamp,
-  writeBatch,
-  type DocumentData,
-  type UpdateData,
-} from 'firebase/firestore';
+import { useCsvImport } from '../hooks/useCsvImport';
+import { DEFAULT_BATCH_SIZE, queryEstimate } from '../lib/csvPlan';
+import { CsvProgress } from './CsvProgress';
 import {
   Upload,
   FileSpreadsheet,
   Download,
   AlertCircle,
-  CheckCircle2,
   Play,
   RotateCcw,
 } from 'lucide-react';
-import { db, logAnalyticsEvent } from '../firebase';
-import { startTrace } from '../services/performance';
 import {
   ContentFormat,
   MAX_NOTE_LENGTH,
   MAX_NOTE_STORAGE_LENGTH,
-  Note,
   NotePrivacy,
   SUPPORTED_LANGUAGES,
 } from '../types';
 import {
   SPOTHEON_FIELD_DEFS,
   CsvFieldMapping,
+  type PreparedImportRow,
   ImportDefaults,
-  ImportManifestItem,
   SpotheonImportField,
   autoMapHeaders,
   buildCsvTemplate,
-  buildManifestCsv,
   parseCsv,
   validateAndPrepareNotes,
 } from '../lib/csv';
-import { extractAvailableGroups } from '../lib/groups';
 import { resolveDefaultNoteLanguage, resolveNoteLanguageDisplay } from '../lib/language';
 import { GroupCombobox } from './GroupCombobox';
 import { RichTextViewer } from './RichTextViewer';
 
 interface AdminCsvImporterProps {
   user: User | null;
-  existingNotes: Note[];
-  notesLoading: boolean;
 }
 
 type DelimiterOption = 'auto' | ',' | ';' | '\t';
@@ -57,10 +43,10 @@ type PreviewFilter = 'all' | 'valid' | 'error' | 'duplicate';
 
 export const AdminCsvImporter = ({
   user,
-  existingNotes,
-  notesLoading,
 }: AdminCsvImporterProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const session = useCsvImport(user);
+  const { plan, phase } = session;
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [fileName, setFileName] = useState<string>('');
@@ -97,25 +83,12 @@ export const AdminCsvImporter = ({
     group: '',
     maxContentLength: 2000,
     skipDuplicates: true,
-    batchSize: 20,
+    batchSize: DEFAULT_BATCH_SIZE,
   });
-
-  const availableGroupSuggestions = useMemo(
-    () => extractAvailableGroups(existingNotes),
-    [existingNotes]
-  );
 
   const [previewFilter, setPreviewFilter] = useState<PreviewFilter>('all');
   const [previewMode, setPreviewMode] = useState<'rendered' | 'raw'>('rendered');
-  const [isImporting, setIsImporting] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<{
-    currentBatch: number;
-    totalBatches: number;
-    createdCount: number;
-    failedCount: number;
-  } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
-  const [manifest, setManifest] = useState<ImportManifestItem[]>([]);
   const [isDragging, setIsDragging] = useState(false);
 
   const parsedCsv = useMemo(() => {
@@ -128,9 +101,7 @@ export const AdminCsvImporter = ({
   const loadCsvContent = (text: string, name: string) => {
     setRawCsvText(text);
     setFileName(name);
-    setManifest([]);
     setImportError(null);
-    setBatchProgress(null);
 
     const parsed = parseCsv(text, delimiterOption === 'auto' ? undefined : delimiterOption);
     if (parsed.headers.length > 0) {
@@ -139,7 +110,7 @@ export const AdminCsvImporter = ({
   };
 
   const handleFileSelected = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || phase !== 'idle') return;
     try {
       const buffer = await file.arrayBuffer();
       let text = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
@@ -153,11 +124,9 @@ export const AdminCsvImporter = ({
       }
       loadCsvContent(text, file.name);
       setShowPasteInput(false);
-    } catch (err) {
+    } catch {
       setImportError(
-        err instanceof Error
-          ? err.message
-          : t('admin.csvImporter.file_read_error', 'Could not read the CSV file.')
+        t('admin.csvImporter.file_read_error', 'Could not read the CSV file.')
       );
     }
   };
@@ -169,8 +138,12 @@ export const AdminCsvImporter = ({
     await handleFileSelected(file);
   };
 
-  const prepared = useMemo(() => {
-    if (parsedCsv.headers.length === 0 || parsedCsv.rows.length === 0) {
+  const locale = i18n.language;
+  const cache = useMemo(() => ({
+    fileName, locale, inspections: new Map<string, ReturnType<typeof import('../lib/tiptapMarkdown').inspectMarkdownContent>>(),
+  }), [fileName, locale]);
+  const local = useMemo(() => {
+    if (plan || parsedCsv.headers.length === 0 || parsedCsv.rows.length === 0) {
       return null;
     }
     return validateAndPrepareNotes(
@@ -178,11 +151,15 @@ export const AdminCsvImporter = ({
       parsedCsv.headers,
       mapping,
       defaults,
-      existingNotes,
-      user?.uid || ''
+      [],
+      user?.uid || '',
+      cache.inspections
     );
-  }, [parsedCsv, mapping, defaults, existingNotes, user?.uid]);
+  }, [plan, parsedCsv, mapping, defaults, cache, user?.uid]);
+  const prepared = plan?.prepared ?? local;
+  const availableGroupSuggestions = useMemo(() => [...new Set(local?.rows.flatMap(row => row.groupDisplay ? [row.groupDisplay] : []))], [local]);
 
+  const estimatedQueries = useMemo(() => local ? queryEstimate(local.rows) : 0, [local]);
   const filteredPreviewRows = useMemo(() => {
     if (!prepared) return [];
     if (previewFilter === 'all') return prepared.rows;
@@ -204,194 +181,21 @@ export const AdminCsvImporter = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadManifest = (format: 'json' | 'csv') => {
-    if (manifest.length === 0) return;
-    const content =
-      format === 'json' ? JSON.stringify(manifest, null, 2) : buildManifestCsv(manifest);
-    const mime = format === 'json' ? 'application/json' : 'text/csv;charset=utf-8;';
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `spotheon_import_manifest.${format}`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const handleReset = () => {
     setFileName('');
     setRawCsvText('');
-    setManifest([]);
-    setBatchProgress(null);
+    void session.clear();
     setImportError(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
-  const handleExecuteBatchImport = async () => {
-    if (!user) {
-      setImportError(t('admin.csvImporter.sign_in_required', 'You must sign in to import notes.'));
-      return;
-    }
-    if (!user.emailVerified) {
-      setImportError(
-        t(
-          'admin.csvImporter.email_verify_required',
-          'Firestore security rules require a verified email account (email_verified == true).'
-        )
-      );
-      return;
-    }
-    if (!prepared || prepared.validCount === 0) {
-      setImportError(t('admin.csvImporter.no_valid_rows', 'No valid rows to import.'));
-      return;
-    }
-
-    const validRows = prepared.rows.filter((r) => r.status === 'valid' && r.payload);
-    const chunkSize = Math.max(1, Math.min(500, defaults.batchSize || 20));
-    const totalBatches = Math.ceil(validRows.length / chunkSize);
-
-    setIsImporting(true);
-    setImportError(null);
-    setManifest([]);
-    setBatchProgress({
-      currentBatch: 0,
-      totalBatches,
-      createdCount: 0,
-      failedCount: 0,
-    });
-
-    const notesCollection = collection(db, 'notes');
-    const collectedManifest: ImportManifestItem[] = [];
-    let createdCount = 0;
-    let failedCount = 0;
-    const importTrace = startTrace('admin_csv_import', {
-      batch_size: String(chunkSize),
-    });
-
-    try {
-      for (let b = 0; b < totalBatches; b++) {
-        const batchNumber = b + 1;
-        const slice = validRows.slice(b * chunkSize, (b + 1) * chunkSize);
-        const batch = writeBatch(db);
-        const batchEntries: Array<{
-          rowIndex: number;
-          sourceId: string;
-          firestoreNoteId: string;
-          contentFormat: ContentFormat;
-          lat: number;
-          lng: number;
-          privacy: NotePrivacy;
-          updatedAtIso: string;
-          group?: string;
-        }> = [];
-
-        for (const row of slice) {
-          const payload = row.payload!;
-          const docRef = row.sourceId
-            ? doc(db, 'notes', row.sourceId)
-            : doc(notesCollection);
-
-          const { customUpdatedAt, clearGroup, group, ...restPayload } = payload;
-
-          if (row.isExistingUpdate) {
-            const updatablePayload: UpdateData<DocumentData> = {
-              ...restPayload,
-              updatedAt: customUpdatedAt ?? serverTimestamp(),
-            };
-            delete updatablePayload.authorId;
-            if (clearGroup) {
-              updatablePayload.group = deleteField();
-            } else if (group !== undefined) {
-              updatablePayload.group = group;
-            }
-            batch.update(docRef, updatablePayload);
-          } else {
-            const firestoreDoc = {
-              ...restPayload,
-              ...(group ? { group } : {}),
-              authorId: user.uid,
-              createdAt: serverTimestamp(),
-              updatedAt: customUpdatedAt ?? serverTimestamp(),
-            };
-            batch.set(docRef, firestoreDoc);
-          }
-
-          batchEntries.push({
-            rowIndex: row.rowIndex,
-            sourceId: row.sourceId || '',
-            firestoreNoteId: docRef.id,
-            contentFormat: payload.contentFormat,
-            lat: payload.location.lat,
-            lng: payload.location.lng,
-            privacy: payload.privacy,
-            updatedAtIso: customUpdatedAt ? customUpdatedAt.toDate().toISOString() : 'serverTimestamp',
-            group: clearGroup ? '' : (group ?? row.groupDisplay ?? ''),
-          });
-        }
-
-        try {
-          await batch.commit();
-          createdCount += batchEntries.length;
-          for (const entry of batchEntries) {
-            collectedManifest.push({
-              ...entry,
-              batchNumber,
-              status: 'created',
-            });
-          }
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          failedCount += batchEntries.length;
-          for (const entry of batchEntries) {
-            collectedManifest.push({
-              ...entry,
-              batchNumber,
-              status: 'failed',
-              error: msg,
-            });
-          }
-          setImportError(
-            t('admin.csvImporter.batch_error', {
-              batch: batchNumber,
-              total: totalBatches,
-              message: msg,
-              defaultValue:
-                'Error in batch {{batch}}/{{total}}: {{message}}. Check the manifest to see which batches were saved before retrying.',
-            })
-          );
-          break;
-        }
-
-        setBatchProgress({
-          currentBatch: batchNumber,
-          totalBatches,
-          createdCount,
-          failedCount,
-        });
-      }
-
-      setManifest(collectedManifest);
-      logAnalyticsEvent('admin_csv_import', {
-        created_count: createdCount,
-        failed_count: failedCount,
-        total_batches: totalBatches,
-        batch_size: chunkSize,
-      });
-    } finally {
-      importTrace?.stop({
-        created_count: createdCount,
-        failed_count: failedCount,
-        total_batches: totalBatches,
-      });
-      setIsImporting(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
-      {/* Section 1: Auth & File Upload */}
+      {session.problem && <p className="text-sm p-3 bg-red-50 text-red-800" role="alert">{t("admin.csvImporter." + session.problem)}</p>}
+      {plan ? <CsvProgress plan={plan} session={session} verified={!!user?.emailVerified} reset={handleReset} /> : (
+      <fieldset disabled={phase !== "idle"} className="space-y-6 min-w-0">
       <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stone-100 pb-4">
           <div>
@@ -455,14 +259,6 @@ export const AdminCsvImporter = ({
                 ? t('admin.csvImporter.verified_badge', 'Verified account')
                 : t('admin.csvImporter.unverified_badge', 'Unverified account (blocked by rules)')}
             </span>
-          </div>
-          <div className="text-stone-500 tabular-nums">
-            {notesLoading
-              ? t('admin.csvImporter.loading_existing', 'Loading existing notes...')
-              : t('admin.csvImporter.existing_count', {
-                  count: existingNotes.length,
-                  defaultValue: '{{count}} notes in database',
-                })}
           </div>
         </div>
 
@@ -758,7 +554,7 @@ export const AdminCsvImporter = ({
                 onChange={(e) =>
                   setDefaults((d) => ({
                     ...d,
-                    batchSize: Math.max(1, Math.min(500, Number(e.target.value) || 20)),
+                    batchSize: Math.max(1, Math.min(500, Math.trunc(Number(e.target.value)) || DEFAULT_BATCH_SIZE)),
                   }))
                 }
                 className="w-full px-3 py-2 font-mono tabular-nums bg-white border border-stone-300 rounded-lg text-xs text-stone-800"
@@ -828,6 +624,8 @@ export const AdminCsvImporter = ({
         </div>
       )}
 
+      </fieldset>)}
+      {importError && <p role="alert" className="text-red-800"><AlertCircle />{importError}</p>}
       {/* Section 3: Validation Summary & Preview Table */}
       {prepared && (
         <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-5">
@@ -958,256 +756,184 @@ export const AdminCsvImporter = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={isImporting || prepared.validCount === 0 || !user?.emailVerified}
-              onClick={handleExecuteBatchImport}
-              className="px-5 py-2.5 bg-[#081e2b] hover:bg-[#0e2a38] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-            >
-              <Play className="w-3.5 h-3.5 text-[#00a88f]" />
-              {isImporting
-                ? t('admin.csvImporter.importing_batches', 'Importing batches...')
-                : t(
-                    prepared.batchCount === 1
-                      ? 'admin.csvImporter.import_button_one'
-                      : 'admin.csvImporter.import_button_other',
-                    {
-                      count: prepared.validCount,
-                      batches: prepared.batchCount,
-                      defaultValue:
-                        prepared.batchCount === 1
-                          ? 'Import {{count}} notes in {{batches}} batch'
-                          : 'Import {{count}} notes in {{batches}} batches',
-                    }
-                  )}
-            </button>
           </div>
+          {!plan && local && <div className="space-y-3 text-xs text-stone-700">
+            <p>{t("admin.csvImporter.estimate", { queries: estimatedQueries, writes: local.validCount })}</p>
+            {phase === "checking" ? <div role="status">
+              {t("admin.csvImporter.checking", session.checks)}
+              <button className="px-3 font-semibold" onClick={() => session.interrupt("cancelled")}>{t("admin.csvImporter.cancel")}</button>
+            </div> : <button type="button" disabled={phase !== "idle" || !local.validCount || !user?.emailVerified}
+              onClick={() => user && session.check({ text: rawCsvText, name: fileName, mapping, defaults, delimiter: parsedCsv.delimiter, uid: user.uid }, local)}
+              className="flex gap-2 rounded-lg bg-teal-800 px-4 py-2 text-white font-bold disabled:opacity-50">
+              <Play className="w-4 h-4" />{t("admin.csvImporter.check")}
+            </button>}
+          </div>}
 
-          {importError && (
-            <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3 text-xs text-red-800">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-              <p>{importError}</p>
-            </div>
-          )}
-
-          {batchProgress && (
-            <div className="p-4 bg-stone-50 border border-stone-200 rounded-lg space-y-2">
-              <div className="flex items-center justify-between text-xs font-semibold text-stone-800 tabular-nums">
-                <span>
-                  {t('admin.csvImporter.batch_progress', {
-                    current: batchProgress.currentBatch,
-                    total: batchProgress.totalBatches,
-                    defaultValue: 'Batch progress: {{current}} / {{total}}',
-                  })}
-                </span>
-                <span>
-                  {t('admin.csvImporter.batch_counts', {
-                    created: batchProgress.createdCount,
-                    failed: batchProgress.failedCount,
-                    defaultValue: 'Created: {{created}} · Failed: {{failed}}',
-                  })}
-                </span>
-              </div>
-              <div className="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[#0d9488] transition-all duration-200"
-                  style={{
-                    width: `${
-                      batchProgress.totalBatches > 0
-                        ? Math.round((batchProgress.currentBatch / batchProgress.totalBatches) * 100)
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {manifest.length > 0 && (
-            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs text-emerald-900">
-                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                <span>
-                  {t('admin.csvImporter.manifest_generated', {
-                    count: manifest.filter((m) => m.status === 'created').length,
-                    defaultValue: 'Manifest generated with {{count}} records saved in Firestore.',
-                  })}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleDownloadManifest('csv')}
-                  className="px-3 py-1.5 bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                >
-                  {t('admin.csvImporter.download_manifest_csv', 'Download CSV Manifest')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDownloadManifest('json')}
-                  className="px-3 py-1.5 bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                >
-                  {t('admin.csvImporter.download_manifest_json', 'Download JSON Manifest')}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Data Grid Preview */}
-          <div className="border border-stone-200 rounded-lg overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold">
-                  <th className="py-2.5 px-3 whitespace-nowrap">
-                    {t('admin.csvImporter.col_row', '#')}
-                  </th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">
-                    {t('admin.csvImporter.col_status', 'Status')}
-                  </th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">
-                    {t('admin.csvImporter.col_source_id', 'Source ID')}
-                  </th>
-                  <th className="py-2.5 px-3">
-                    {t('admin.csvImporter.col_content_format', 'Content / Format')}
-                  </th>
-                  <th className="py-2.5 px-3 whitespace-nowrap text-right">
-                    {t('admin.csvImporter.col_coordinates', 'Coordinates')}
-                  </th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">
-                    {t('admin.csvImporter.col_group', 'Group')}
-                  </th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">
-                    {t('admin.csvImporter.col_privacy', 'Privacy')}
-                  </th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">
-                    {t('admin.csvImporter.col_updated_at', 'updatedAt')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {filteredPreviewRows.slice(0, 100).map((row) => (
-                  <tr key={row.rowIndex} className="hover:bg-stone-50/80 align-top">
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-stone-500">
-                      {row.rowIndex}
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      {row.status === 'valid' ? (
-                        <span className="text-emerald-700 font-semibold">
-                          {t('admin.csvImporter.status_valid', 'Valid')}
-                        </span>
-                      ) : row.status === 'duplicate' ? (
-                        <span className="text-amber-700 font-semibold">
-                          {t('admin.csvImporter.status_duplicate', 'Duplicate')}
-                        </span>
-                      ) : (
-                        <span className="text-red-700 font-semibold">
-                          {t('admin.csvImporter.status_error', 'Error')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-stone-600 whitespace-nowrap">
-                      {row.sourceId || t('admin.csvImporter.id_auto', 'auto')}
-                    </td>
-                    <td className="py-2.5 px-3 max-w-md space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <span
-                          className={`px-1.5 py-0.5 rounded font-mono font-semibold ${
-                            row.contentFormat === 'markdown'
-                              ? 'bg-teal-50 text-teal-800 border border-teal-200'
-                              : 'bg-stone-100 text-stone-700 border border-stone-200'
-                          }`}
-                        >
-                          {row.contentFormat}
-                        </span>
-                        <span className="font-mono tabular-nums text-stone-500">
-                          {t('admin.csvImporter.counts_inline', {
-                            visible: row.visibleLength,
-                            max: MAX_NOTE_LENGTH,
-                            storage: row.storageLength,
-                            defaultValue: '{{visible}}/{{max}} vis. · {{storage}} st.',
-                          })}
-                        </span>
-                      </div>
-
-                      {previewMode === 'rendered' && row.contentFormat === 'markdown' ? (
-                        <div className="max-h-40 overflow-y-auto rounded-lg bg-stone-50/80 border border-stone-200/80 px-2.5 py-2 text-xs text-stone-800">
-                          <RichTextViewer
-                            content={row.previewContent}
-                            contentFormat="markdown"
-                            variant="compact"
-                            tone="light"
-                          />
-                        </div>
-                      ) : (
-                        <div
-                          className={`max-h-40 overflow-y-auto rounded-lg border border-stone-200/80 px-2.5 py-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-stone-800 ${
-                            previewMode === 'raw' ? 'bg-stone-100/80 font-mono text-[11px]' : 'bg-stone-50/60 text-xs'
-                          }`}
-                        >
-                          {row.previewContent || row.raw[mapping.content] || '—'}
-                        </div>
-                      )}
-
-                      {row.errors.length > 0 && (
-                        <p className="text-red-700 font-medium">{row.errors.join(' ')}</p>
-                      )}
-                      {row.warnings.length > 0 && (
-                        <p className="text-amber-700 font-medium">{row.warnings.join(' ')}</p>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-right text-stone-700 whitespace-nowrap">
-                      {row.payload
-                        ? `${row.payload.location.lat.toFixed(5)}, ${row.payload.location.lng.toFixed(5)}`
-                        : '—'}
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      {row.groupDisplay ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-teal-50 text-[#0d9488] border border-teal-200 text-[11px] font-semibold">
-                          {row.groupDisplay}
-                        </span>
-                      ) : (
-                        <span className="text-stone-400 italic">
-                          {t('admin.csvImporter.ungrouped', 'Ungrouped')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-stone-700 whitespace-nowrap">
-                      {row.payload?.privacy === 'public'
-                        ? t('filters.privacy_public', 'Public')
-                        : row.payload?.privacy === 'unlisted'
-                          ? t('filters.privacy_unlisted', 'Unlisted')
-                          : row.payload?.privacy === 'private'
-                            ? t('filters.privacy_private', 'Private')
-                            : '—'}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono tabular-nums text-stone-600 whitespace-nowrap">
-                      {row.payload?.customUpdatedAt
-                        ? row.payload.customUpdatedAt.toDate().toISOString().slice(0, 10)
-                        : 'serverTimestamp'}
-                    </td>
-                  </tr>
-                ))}
-                {filteredPreviewRows.length === 0 && (
-                  <tr>
-                    <td colSpan={8} className="py-8 text-center text-stone-500">
-                      {t('admin.csvImporter.empty_filtered', 'No rows match the selected filter.')}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-            {filteredPreviewRows.length > 100 && (
-              <div className="px-3 py-2 bg-stone-50 border-t border-stone-200 text-[11px] text-stone-500">
-                {t('admin.csvImporter.truncated_preview', {
-                  total: filteredPreviewRows.length,
-                  defaultValue:
-                    'Showing first 100 of {{total}} rows (all rows are validated and imported).',
-                })}
-              </div>
-            )}
-          </div>
+          <PreviewGrid filteredPreviewRows={filteredPreviewRows} previewMode={previewMode} mapping={plan?.mapping ?? mapping} />
         </div>
       )}
     </div>
   );
 };
+
+const PreviewGrid = React.memo(function PreviewGrid({ filteredPreviewRows, previewMode, mapping }: {
+  filteredPreviewRows: PreparedImportRow[];
+  previewMode: 'rendered' | 'raw';
+  mapping: CsvFieldMapping;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="border border-stone-200 rounded-lg overflow-x-auto">
+      <table className="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr className="bg-stone-50 border-b border-stone-200 text-stone-600 font-semibold">
+            <th className="py-2.5 px-3 whitespace-nowrap">
+              {t('admin.csvImporter.col_row', '#')}
+            </th>
+            <th className="py-2.5 px-3 whitespace-nowrap">
+              {t('admin.csvImporter.col_status', 'Status')}
+            </th>
+            <th className="py-2.5 px-3 whitespace-nowrap">
+              {t('admin.csvImporter.col_source_id', 'Source ID')}
+            </th>
+            <th className="py-2.5 px-3">
+              {t('admin.csvImporter.col_content_format', 'Content / Format')}
+            </th>
+            <th className="py-2.5 px-3 whitespace-nowrap text-right">
+              {t('admin.csvImporter.col_coordinates', 'Coordinates')}
+            </th>
+            <th className="py-2.5 px-3 whitespace-nowrap">
+              {t('admin.csvImporter.col_group', 'Group')}
+            </th>
+            <th className="py-2.5 px-3 whitespace-nowrap">
+              {t('admin.csvImporter.col_privacy', 'Privacy')}
+            </th>
+            <th className="py-2.5 px-3 whitespace-nowrap">
+              {t('admin.csvImporter.col_updated_at', 'updatedAt')}
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-stone-100">
+          {filteredPreviewRows.slice(0, 100).map((row) => (
+            <tr key={row.rowIndex} className="hover:bg-stone-50/80 align-top">
+              <td className="py-2.5 px-3 font-mono tabular-nums text-stone-500">
+                {row.rowIndex}
+              </td>
+              <td className="py-2.5 px-3 whitespace-nowrap">
+                {row.status === 'valid' ? (
+                  <span className="text-emerald-700 font-semibold">
+                    {t('admin.csvImporter.status_valid', 'Valid')}
+                  </span>
+                ) : row.status === 'duplicate' ? (
+                  <span className="text-amber-700 font-semibold">
+                    {t('admin.csvImporter.status_duplicate', 'Duplicate')}
+                  </span>
+                ) : (
+                  <span className="text-red-700 font-semibold">
+                    {t('admin.csvImporter.status_error', 'Error')}
+                  </span>
+                )}
+              </td>
+              <td className="py-2.5 px-3 font-mono text-stone-600 whitespace-nowrap">
+                {row.sourceId || t('admin.csvImporter.id_auto', 'auto')}
+              </td>
+              <td className="py-2.5 px-3 max-w-md space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-mono font-semibold ${
+                      row.contentFormat === 'markdown'
+                        ? 'bg-teal-50 text-teal-800 border border-teal-200'
+                        : 'bg-stone-100 text-stone-700 border border-stone-200'
+                    }`}
+                  >
+                    {row.contentFormat}
+                  </span>
+                  <span className="font-mono tabular-nums text-stone-500">
+                    {t('admin.csvImporter.counts_inline', {
+                      visible: row.visibleLength,
+                      max: MAX_NOTE_LENGTH,
+                      storage: row.storageLength,
+                      defaultValue: '{{visible}}/{{max}} vis. · {{storage}} st.',
+                    })}
+                  </span>
+                </div>
+
+                {previewMode === 'rendered' && row.contentFormat === 'markdown' ? (
+                  <div className="max-h-40 overflow-y-auto rounded-lg bg-stone-50/80 border border-stone-200/80 px-2.5 py-2 text-xs text-stone-800">
+                    <RichTextViewer
+                      content={row.previewContent}
+                      contentFormat="markdown"
+                      variant="compact"
+                      tone="light"
+                    />
+                  </div>
+                ) : (
+                  <div
+                    className={`max-h-40 overflow-y-auto rounded-lg border border-stone-200/80 px-2.5 py-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-stone-800 ${
+                      previewMode === 'raw' ? 'bg-stone-100/80 font-mono text-[11px]' : 'bg-stone-50/60 text-xs'
+                    }`}
+                  >
+                    {row.previewContent || row.raw[mapping.content] || '—'}
+                  </div>
+                )}
+
+                {row.errors.length > 0 && (
+                  <p className="text-red-700 font-medium">{row.errors.join(' ')}</p>
+                )}
+                {row.warnings.length > 0 && (
+                  <p className="text-amber-700 font-medium">{row.warnings.join(' ')}</p>
+                )}
+              </td>
+              <td className="py-2.5 px-3 font-mono tabular-nums text-right text-stone-700 whitespace-nowrap">
+                {row.payload
+                  ? `${row.payload.location.lat.toFixed(5)}, ${row.payload.location.lng.toFixed(5)}`
+                  : '—'}
+              </td>
+              <td className="py-2.5 px-3 whitespace-nowrap">
+                {row.groupDisplay ? (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded bg-teal-50 text-[#0d9488] border border-teal-200 text-[11px] font-semibold">
+                    {row.groupDisplay}
+                  </span>
+                ) : (
+                  <span className="text-stone-400 italic">
+                    {t('admin.csvImporter.ungrouped', 'Ungrouped')}
+                  </span>
+                )}
+              </td>
+              <td className="py-2.5 px-3 text-stone-700 whitespace-nowrap">
+                {row.payload?.privacy === 'public'
+                  ? t('filters.privacy_public', 'Public')
+                  : row.payload?.privacy === 'unlisted'
+                    ? t('filters.privacy_unlisted', 'Unlisted')
+                    : row.payload?.privacy === 'private'
+                      ? t('filters.privacy_private', 'Private')
+                      : '—'}
+              </td>
+              <td className="py-2.5 px-3 font-mono tabular-nums text-stone-600 whitespace-nowrap">
+                {row.payload?.customUpdatedAt
+                  ? row.payload.customUpdatedAt.toDate().toISOString().slice(0, 10)
+                  : t('admin.csvImporter.serverTime')}
+              </td>
+            </tr>
+          ))}
+          {filteredPreviewRows.length === 0 && (
+            <tr>
+              <td colSpan={8} className="py-8 text-center text-stone-500">
+                {t('admin.csvImporter.empty_filtered', 'No rows match the selected filter.')}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {filteredPreviewRows.length > 100 && (
+        <div className="px-3 py-2 bg-stone-50 border-t border-stone-200 text-[11px] text-stone-500">
+          {t('admin.csvImporter.truncated_preview', {
+            total: filteredPreviewRows.length,
+            defaultValue:
+              'Showing first 100 of {{total}} rows (all rows are validated and imported).',
+          })}
+        </div>
+      )}
+    </div>
+  );
+});

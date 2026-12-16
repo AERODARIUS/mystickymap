@@ -1,3 +1,4 @@
+import { useImportActivity } from './useImportActivity';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { User } from 'firebase/auth';
 import { onSnapshot } from 'firebase/firestore';
@@ -85,7 +86,7 @@ export const useNotes = (
 ) => {
   const { mapBounds } = options;
   const skipPublic = Boolean(options.skipPublic || mapBounds === null);
-  const pauseAll = Boolean(options.pauseAll);
+  const pauseAll = useImportActivity() || Boolean(options.pauseAll);
   const initialOwnerPageSize =
     options.initialOwnerPageSize ??
     (skipPublic || mapBounds !== undefined ? DEFAULT_SPATIAL_OWNER_PAGE_SIZE : 0);

@@ -329,6 +329,14 @@ export class SpatialSessionStore {
   private viewerUid: string | null = null;
   private isAdmin = false;
   private isOffline = false;
+  private importing = false;
+
+  suspendForImport(value: boolean) {
+    if (this.importing === value) return;
+    this.importing = value;
+    if (value) this.reconcileActiveCellListeners();
+    else void this.resumeScopes();
+  }
   private clockSkewOffsetMs = 0;
 
   private cells = new Map<string, CellCacheEntry>();
@@ -555,7 +563,7 @@ export class SpatialSessionStore {
   async handleVisibilityResume(): Promise<void> {
     this.pruneExpiredNotesLocally();
     await this.syncServerClock();
-    if (this.isOffline) return;
+    if (this.isOffline || this.importing) return;
     this.reconcileActiveCellListeners();
     await this.resyncActiveCells();
   }
@@ -916,6 +924,7 @@ export class SpatialSessionStore {
 
   private getAllDesiredPinCellKeys(): Set<string> {
     const active = new Set<string>();
+    if (this.importing) return active;
     for (const target of this.scopes.values()) {
       if (target.mode === 'pins') {
         for (const key of target.desiredCellKeys) {
@@ -990,7 +999,7 @@ export class SpatialSessionStore {
     scopeKey: string,
     coarseKeys: string[]
   ): Promise<void> {
-    if (coarseKeys.length === 0 || this.isOffline) return;
+    if (coarseKeys.length === 0 || this.isOffline || this.importing) return;
     const pending = new Set<Promise<void>>();
     const now = this.nowMs();
     const toFetch: string[] = [];
@@ -1074,7 +1083,7 @@ export class SpatialSessionStore {
 
   private async ensurePinCells(scopeKey: string, cellKeys: string[]): Promise<void> {
     if (cellKeys.length === 0) return;
-    if (this.isOffline) return;
+    if (this.isOffline || this.importing) return;
     const epoch = this.authEpoch;
 
     const tasks: Array<Promise<void>> = [];

@@ -91,6 +91,10 @@ export const db = initializeFirestore(app, {
   experimentalForceLongPolling: true,
 }, local ? '(default)' : firebaseConfig.firestoreDatabaseId);
 
+export const importTarget = {
+  origin: local ? 'http://' + emulators.firestore.host + ':' + emulators.firestore.port : 'https://firestore.googleapis.com',
+  database: 'projects/' + app.options.projectId + '/databases/' + (local ? '(default)' : firebaseConfig.firestoreDatabaseId),
+};
 export const auth = getAuth(app);
 if (local) {
   const { auth: authHost, firestore, functions } = emulators;

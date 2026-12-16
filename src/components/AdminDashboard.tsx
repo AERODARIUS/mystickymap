@@ -45,24 +45,19 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
   const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<AdminSection>('moderation');
 
+  const inImporter = activeSection === 'import_csv';
   // Reports state
   const [reports, setReports] = useState<NoteReport[]>([]);
   const [reportsLoading, setReportsLoading] = useState(true);
   const [reportsError, setReportsError] = useState<string | null>(null);
   const [filter, setFilter] = useState<'pending' | 'resolved' | 'dismissed'>('pending');
 
-  // Subscribe once per dashboard session, only after a tool needs the full collection.
-  const [notesRequested, setNotesRequested] = useState(false);
   const [adminNotes, setAdminNotes] = useState<Note[]>([]);
   const [notesLoading, setNotesLoading] = useState(true);
   const [notesError, setNotesError] = useState<string | null>(null);
 
-  const openNotesTool = (section: 'notes' | 'import_csv') => {
-    setNotesRequested(true);
-    setActiveSection(section);
-  };
-
   useEffect(() => {
+    if (inImporter) return;
     const q = query(collection(db, 'reports'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(
       q,
@@ -89,10 +84,10 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
       }
     );
     return unsubscribe;
-  }, [t]);
+  }, [inImporter, t]);
 
   useEffect(() => {
-    if (!notesRequested) return;
+    if (activeSection !== 'notes') return;
     const q = query(collection(db, 'notes'), orderBy('createdAt', 'desc'));
     const unsubscribe = onSnapshot(
       q,
@@ -119,7 +114,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
       }
     );
     return unsubscribe;
-  }, [notesRequested, t]);
+  }, [activeSection, t]);
 
   const handleAction = async (report: NoteReport, action: 'dismiss' | 'remove') => {
     try {
@@ -203,7 +198,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
 
           <button
             type="button"
-            onClick={() => openNotesTool('notes')}
+            onClick={() => setActiveSection('notes')}
             className={`px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-3 transition-colors whitespace-nowrap shrink-0 ${
               activeSection === 'notes'
                 ? 'bg-[#081e2b] text-white'
@@ -238,7 +233,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
 
           <button
             type="button"
-            onClick={() => openNotesTool('import_csv')}
+            onClick={() => setActiveSection('import_csv')}
             className={`px-3 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-3 transition-colors whitespace-nowrap shrink-0 ${
               activeSection === 'import_csv'
                 ? 'bg-[#081e2b] text-white'
@@ -328,17 +323,7 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
               <AdminCustomMapsManager user={user} />
             )}
 
-            {activeSection === 'import_csv' && (notesError ? (
-              <p role="alert" className="text-sm text-red-800">{t('admin.notes.load_error')}</p>
-            ) : notesLoading ? (
-              <p role="status" className="text-sm text-stone-600">{t('admin.csvImporter.loading_existing')}</p>
-            ) : (
-              <AdminCsvImporter
-                user={user}
-                existingNotes={adminNotes}
-                notesLoading={notesLoading}
-              />
-            ))}
+            {activeSection === 'import_csv' && <AdminCsvImporter key={user?.uid} user={user} />}
           </div>
         </main>
       </div>
