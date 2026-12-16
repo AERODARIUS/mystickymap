@@ -135,15 +135,17 @@ const FeatureFlagsBoundary: React.FC<{ children: React.ReactNode }> =
     : ({ children }) => <>{children}</>;
 
 export function AppShell(props: AppShellProps) {
+  const adminResult = useAdmin(props.user);
   return (
     <FeatureFlagsBoundary>
-      <AppShellInner {...props} />
+      <AppShellInner {...props} adminResult={adminResult} />
     </FeatureFlagsBoundary>
   );
 }
 
 function AppShellInner({
   user,
+  adminResult,
   isAuthReady,
   notes,
   myNotes,
@@ -156,7 +158,7 @@ function AppShellInner({
   onUserProfileRefresh,
   isMapUnavailable = false,
   mapAuthFailureReason = null,
-}: AppShellProps) {
+}: AppShellProps & { adminResult: ReturnType<typeof useAdmin> }) {
   const spatial = useSpatialNotesOptional();
   const [view, setViewState] = useState<AppView>(() => {
     if (typeof window !== 'undefined') {
@@ -272,16 +274,10 @@ function AppShellInner({
     loading: customMapsLoading,
     error: customMapsError,
   } = useCustomMaps(user, isAuthReady);
-  const adminResult = useAdmin(user) as {
-    isAdmin: boolean;
-    loading?: boolean;
-    roleStatus?: 'guest' | 'loading' | 'resolved' | 'error';
-  };
-  const isAdmin = Boolean(adminResult.isAdmin);
-  const isRoleLoading = Boolean(adminResult.loading);
-  const roleStatus = adminResult.roleStatus ?? (isRoleLoading ? 'loading' : user ? 'resolved' : 'guest');
+  const { isAdmin, roleStatus } = adminResult;
   const isConfirmedNonAdmin =
-    isAuthReady && (!user || (!isRoleLoading && roleStatus === 'resolved' && !isAdmin));
+    isAuthReady && (!user || (roleStatus === 'resolved' && !isAdmin));
+  const canOpenAdminHub = isAdmin && flags.enableAdminHub;
 
   const resolvedAnnouncement: ResolvedReleaseAnnouncement = releaseAnnouncement ?? {
     status: 'active',
@@ -289,7 +285,8 @@ function AppShellInner({
     source: 'bundled',
   };
 
-  const showAdminHub = showAdminHubState.ownerKey === identityKey && showAdminHubState.open;
+  const showAdminHub =
+    canOpenAdminHub && showAdminHubState.ownerKey === identityKey && showAdminHubState.open;
   const isReleaseDialogOpen =
     isConfirmedNonAdmin && releaseDialogState.ownerKey === identityKey && releaseDialogState.open;
   const isContactOpen =
@@ -1447,7 +1444,7 @@ function AppShellInner({
             handleLogin={handleLogin}
             handleLogout={handleLogout}
             heading={heading}
-            isAdmin={isAdmin && flags.enableAdminHub}
+            isAdmin={canOpenAdminHub}
             showHelpMenu={isConfirmedNonAdmin && !isCreating && !editingNote}
             onOpenAdmin={() => {
               logAnalyticsEvent('admin_view');
@@ -1725,7 +1722,7 @@ function AppInner() {
   });
 
   const { flags, loading: flagsLoading } = useFeatureFlags();
-  const adminResult = useAdmin(user) as { isAdmin: boolean };
+  const adminResult = useAdmin(user);
   const spatialEnabled = Boolean(!flagsLoading && flags.enableSpatialLoading);
 
   const isAppCheckConfigured = Boolean(
@@ -1923,10 +1920,11 @@ function AppInner() {
         enabled={spatialEnabled}
         mapActive={activeView === 'map' && !embedMapId && !isMapUnavailable}
         userUid={user?.uid ?? null}
-        isAdmin={Boolean(adminResult.isAdmin)}
+        isAdmin={adminResult.isAdmin}
       >
         <AppRoutedBody
           user={user}
+          adminResult={adminResult}
           isAuthReady={isAuthReady}
           notes={notes}
           myNotes={myNotes}
@@ -1953,6 +1951,7 @@ function AppInner() {
 
 function AppRoutedBody({
   user,
+  adminResult,
   isAuthReady,
   notes,
   myNotes,
@@ -1973,6 +1972,7 @@ function AppRoutedBody({
   onMapsApiError,
 }: {
   user: User | null;
+  adminResult: ReturnType<typeof useAdmin>;
   isAuthReady: boolean;
   notes: Note[];
   myNotes: Note[];
@@ -2033,8 +2033,9 @@ function AppRoutedBody({
           />
         ) : (
           <GroupFilterProvider notes={groupFilterNotes} myNotes={myNotes}>
-            <AppShell
+            <AppShellInner
               user={user}
+              adminResult={adminResult}
               isAuthReady={isAuthReady}
               notes={notes}
               myNotes={myNotes}

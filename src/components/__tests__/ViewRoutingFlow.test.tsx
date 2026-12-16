@@ -97,7 +97,7 @@ vi.mock('../../hooks/useFeatureFlags', () => ({
 }));
 
 vi.mock('../../hooks/useAdmin', () => ({
-  useAdmin: () => ({ isAdmin: false }),
+  useAdmin: (user: User | null) => ({ isAdmin: false, roleStatus: user ? 'resolved' : 'guest' }),
 }));
 
 const locationState = vi.hoisted(() => ({
