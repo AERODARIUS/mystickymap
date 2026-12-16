@@ -406,6 +406,8 @@ describe('SpatialSessionStore', () => {
     const afterA1 = store.getMetricsSnapshot();
     expect(afterA1.pinPayloadsTransferred).toBe(9);
     expect(afterA1.activeListeners).toBe(9);
+    await store.handleVisibilityResume();
+    expect(store.getMetricsSnapshot().revisionChecks).toBe(afterA1.revisionChecks);
 
     // Move to B (1 column east -> dx=0..2 visible + hysteresis may keep dx=-1): only 3 new east cells fetched
     store.resetMetrics();

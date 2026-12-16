@@ -1161,7 +1161,10 @@ export class SpatialSessionStore {
   }
 
   private async resyncActiveCells(recoveryReason?: RecoveryReloadReason): Promise<void> {
-    const activeKeys = Array.from(this.getAllDesiredPinCellKeys());
+    // A live metadata listener already receives changes during background tabs.
+    const activeKeys = Array.from(this.getAllDesiredPinCellKeys()).filter(
+      key => recoveryReason || !this.activeListeners.has(key)
+    );
     if (activeKeys.length === 0) return;
 
     const epoch = this.authEpoch;
