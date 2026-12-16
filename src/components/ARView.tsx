@@ -40,10 +40,11 @@ export const ARView = ({
   const spatial = useSpatialNotesOptional();
   const videoRef = useRef<HTMLVideoElement>(null);
 
+  const setArTarget = spatial?.setArTarget;
   useEffect(() => {
-    if (!spatial?.enabled) return;
-    spatial.setArTarget(userLocation);
-  }, [spatial, userLocation]);
+    setArTarget?.(userLocation);
+  }, [setArTarget, userLocation]);
+  useEffect(() => () => setArTarget?.(null), [setArTarget]);
 
   useEffect(() => {
     if (!spatial?.enabled || !userLocation || heading === null) return;

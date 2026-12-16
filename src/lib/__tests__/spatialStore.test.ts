@@ -712,6 +712,15 @@ describe('SpatialSessionStore', () => {
     expect(store.getMetricsSnapshot().activeListeners).toBe(0);
   });
 
+  it('releases unused radius listeners when leaving Nearby and AR', async () => {
+    await store.setRadiusTarget('nearby', centerOfTile(0, 0), 100);
+    await store.setRadiusTarget('ar', centerOfTile(0, 0), 100);
+    await store.setRadiusTarget('nearby', null, 0);
+    expect(store.getMetricsSnapshot().activeListeners).toBeGreaterThan(0);
+    await store.setRadiusTarget('ar', null, 100);
+    expect(store.getMetricsSnapshot().activeListeners).toBe(0);
+  });
+
   it('shares pending requests and caches empty areas, retries errors without fetching pins', async () => {
     const adapter = backend.createAdapter();
     const fetch = vi.spyOn(adapter, 'fetchClusterCells');

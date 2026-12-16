@@ -239,9 +239,13 @@ export const AnchorView = ({
   const [hydratingNoteId, setHydratingNoteId] = useState<string | null>(null);
 
   React.useEffect(() => {
-    if (!spatialActive || effectiveTab !== 'nearby' || !triggerNearbyTarget) return;
-    triggerNearbyTarget(effectiveOrigin, radius);
-  }, [spatialActive, effectiveTab, triggerNearbyTarget, effectiveOrigin, radius]);
+    if (effectiveTab === 'nearby') triggerNearbyTarget?.(effectiveOrigin, radius);
+  }, [effectiveTab, triggerNearbyTarget, effectiveOrigin, radius]);
+
+  React.useEffect(() => {
+    if (effectiveTab !== 'nearby') return;
+    return () => triggerNearbyTarget?.(null, 0);
+  }, [effectiveTab, triggerNearbyTarget]);
 
   const handleExpandPartialNote = useCallback(
     async (noteId: string) => {
