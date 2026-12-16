@@ -712,6 +712,18 @@ describe('SpatialSessionStore', () => {
     expect(store.getMetricsSnapshot().activeListeners).toBe(0);
   });
 
+  it('reattaches a failed listener only when the tab resumes', async () => {
+    await store.setRadiusTarget('ar', centerOfTile(0, 0), 100);
+    await flushMicrotasks();
+    const count = store.getMetricsSnapshot().activeListeners;
+    const error = [...backend.errorListeners.values()][0].values().next().value;
+    expect(error).toBeDefined();
+    error?.(new Error('subscription ended'));
+    expect(store.getMetricsSnapshot().activeListeners).toBe(count - 1);
+    await store.handleVisibilityResume();
+    expect(store.getMetricsSnapshot().activeListeners).toBe(count);
+  });
+
   it('restores a stationary view after role resolution without reusing the previous cache', async () => {
     await store.setRadiusTarget('nearby', centerOfTile(0, 0), 100);
     const count = store.getMetricsSnapshot().activeListeners;

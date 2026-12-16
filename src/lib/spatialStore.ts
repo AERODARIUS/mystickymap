@@ -548,12 +548,15 @@ export class SpatialSessionStore {
   async handleOnline(): Promise<void> {
     if (!this.isOffline) return;
     this.isOffline = false;
+    this.reconcileActiveCellListeners();
     await this.resyncActiveCells('offline_reconcile');
   }
 
   async handleVisibilityResume(): Promise<void> {
     this.pruneExpiredNotesLocally();
     await this.syncServerClock();
+    if (this.isOffline) return;
+    this.reconcileActiveCellListeners();
     await this.resyncActiveCells();
   }
 
@@ -957,8 +960,12 @@ export class SpatialSessionStore {
         },
         (error) => {
           if (epoch !== this.authEpoch) return;
+          // Firestore errors terminate the listener. Retry on resume, never in a loop.
+          this.activeListeners.get(cellKey)?.();
+          this.activeListeners.delete(cellKey);
           const entry = this.cells.get(cellKey);
           if (entry) {
+            entry.isListenerActive = false;
             entry.status = entry.noteIds.size > 0 ? 'stale' : 'failed';
             entry.error = error instanceof Error ? error.message : String(error);
           }
