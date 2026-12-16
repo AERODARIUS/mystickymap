@@ -96,6 +96,7 @@ function reportSpatialAdapterError(error: unknown, operation: 'get' | 'list', pa
 export interface SpatialNotesProviderProps {
   enabled: boolean;
   mapActive?: boolean;
+  onRadiusTarget?: (center: LatLng | null, radiusMeters: number) => void;
   userUid: string | null;
   isAdmin?: boolean;
   children: React.ReactNode;
@@ -104,6 +105,7 @@ export interface SpatialNotesProviderProps {
 export function SpatialNotesProvider({
   enabled,
   mapActive = true,
+  onRadiusTarget,
   userUid,
   isAdmin = false,
   children,
@@ -236,7 +238,8 @@ export function SpatialNotesProvider({
 
   const setNearbyTarget = useCallback(
     (origin: LatLng | null, radiusMeters: number) => {
-      if (!enabled || !storeRef.current) return;
+      if (!enabled) return onRadiusTarget?.(origin, radiusMeters);
+      if (!storeRef.current) return;
       const sig = origin
         ? `${origin.lat.toFixed(5)}:${origin.lng.toFixed(5)}:${Math.round(radiusMeters)}`
         : 'none';
@@ -244,18 +247,19 @@ export function SpatialNotesProvider({
       signaturesRef.current.nearby = sig;
       void storeRef.current.setRadiusTarget('nearby', origin, radiusMeters);
     },
-    [enabled]
+    [enabled, onRadiusTarget]
   );
 
   const setArTarget = useCallback(
     (origin: LatLng | null) => {
-      if (!enabled || !storeRef.current) return;
+      if (!enabled) return onRadiusTarget?.(origin, 100);
+      if (!storeRef.current) return;
       const sig = origin ? `${origin.lat.toFixed(5)}:${origin.lng.toFixed(5)}:100` : 'none';
       if (signaturesRef.current.ar === sig) return;
       signaturesRef.current.ar = sig;
       void storeRef.current.setRadiusTarget('ar', origin, 100);
     },
-    [enabled]
+    [enabled, onRadiusTarget]
   );
 
   const setEmbedViewport = useCallback(

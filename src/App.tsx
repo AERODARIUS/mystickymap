@@ -15,7 +15,7 @@ import { User } from 'firebase/auth';
 // Components
 import { SplashScreen } from './components/SplashScreen';
 import { StartupScreen } from './components/StartupScreen';
-import { mapQueryWindow } from './lib/mapWindow';
+import { mapQueryWindow, radiusQueryWindow } from './lib/mapWindow';
 import { filterAreas } from './lib/areaMarkers';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ARView } from './components/ARView';
@@ -41,7 +41,7 @@ import { MyMapsView } from './components/MyMapsView';
 import { EmbedMapView } from './components/EmbedMapView';
 import { GroupFilterProvider, useGroupFilter } from './context/GroupFilterContext';
 import { SpatialNotesProvider, useSpatialNotesOptional } from './context/SpatialNotesContext';
-import type { TileBounds } from './lib/spatialTypes';
+import type { LatLng as SpatialCenter, TileBounds } from './lib/spatialTypes';
 import type { FilterUrlDecodeErrorReason, SharedGeographicArea } from './lib/filterUrlCodec';
 import { attachMapsAppCheck } from './lib/mapsAppCheck';
 import { verifyProtectedAction } from './lib/fraudDefense';
@@ -1774,6 +1774,10 @@ function AppInner() {
   const updateMapWindow = useCallback((bounds: TileBounds, zoom: number) => {
     setMapWindow(previous => mapQueryWindow(previous, bounds, zoom));
   }, []);
+  const [radiusWindow, setRadiusWindow] = useState<TileBounds | null>(null);
+  const updateRadiusWindow = useCallback((origin: SpatialCenter | null, meters: number) => {
+    setRadiusWindow(previous => radiusQueryWindow(previous, origin, meters));
+  }, []);
   const useBoundedMap = !spatialEnabled && activeView === 'map' && !embedMapId &&
     !(user && isMyMapsPath(window.location.pathname));
 
@@ -1786,7 +1790,9 @@ function AppInner() {
   } = useNotes(user, isAuthReady, {
     pauseAll: flagsLoading || !hasValidKey,
     skipPublic: spatialEnabled,
-    mapBounds: useBoundedMap ? (isMapUnavailable ? null : mapWindow) : undefined,
+    mapBounds: embedMapId || (user && isMyMapsPath(window.location.pathname)) ? undefined
+      : useBoundedMap ? (isMapUnavailable ? null : mapWindow)
+      : activeView === 'anchor' || activeView === 'ar' ? radiusWindow : null,
   });
 
   const installGmAuthFailureTap = useCallback(() => {
@@ -1936,6 +1942,7 @@ function AppInner() {
     <ErrorBoundary>
       <SpatialNotesProvider
         enabled={spatialEnabled}
+        onRadiusTarget={updateRadiusWindow}
         mapActive={activeView === 'map' && !embedMapId && !isMapUnavailable}
         userUid={user?.uid ?? null}
         isAdmin={adminResult.isAdmin}
