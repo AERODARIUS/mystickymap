@@ -5,6 +5,7 @@ import {
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
+const serve = process.argv.includes('--serve');
 const projectId = 'demo-spotheon';
 const require = createRequire(import.meta.url);
 const source = resolve('functions');
@@ -47,13 +48,18 @@ for (const name of [
   delete env[name];
 }
 
+// Use the rules-protected default database for development. Integration tests
+// intentionally exercise both the named app database and the default database.
+if (serve) env.FIRESTORE_DATABASE_ID = '(default)';
+else delete env.FIRESTORE_DATABASE_ID;
+
 const firebase = spawn(process.execPath, [
   require.resolve('firebase-tools/lib/bin/firebase.js'),
-  'emulators:exec',
+  serve ? 'emulators:start' : 'emulators:exec',
   '--project', projectId,
   '--config', 'firebase.emulators.json',
   '--only', 'auth,firestore,functions',
-  'node node_modules/vitest/vitest.mjs run --config vitest.integration.config.ts',
+  ...(serve ? [] : ['node node_modules/vitest/vitest.mjs run --config vitest.integration.config.ts']),
 ], { env, stdio: ['inherit', 'pipe', 'pipe'] });
 
 for (const [input, output] of [[firebase.stdout, process.stdout], [firebase.stderr, process.stderr]]) {

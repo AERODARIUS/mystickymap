@@ -11,6 +11,7 @@
     "clean": "rm -rf dist && rm -f build/server.cjs build/server.cjs.map",
     "lint": "eslint . && tsc --noEmit",
     "test": "vitest run",
+    "emulators": "node tests/run-emulators.mjs --serve",
     "test:integration": "node tests/run-emulators.mjs",
     "test:all": "npm test && npm run test:integration",
     "migrate:expires-at": "tsx scripts/migrations/001_add_notes_expires_at.ts",

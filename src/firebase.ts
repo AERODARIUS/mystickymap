@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import {
+  connectAuthEmulator,
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
@@ -19,7 +20,10 @@ import {
   getToken as getAppCheckToken,
   type AppCheck,
 } from 'firebase/app-check';
-import { initializeFirestore, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
+import { useFirebaseEmulators } from './lib/firebaseTarget';
+import { emulators } from '../firebase.emulators.json';
+import { connectFirestoreEmulator, initializeFirestore, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { getRemoteConfig, fetchAndActivate, ensureInitialized, getValue, RemoteConfig } from 'firebase/remote-config';
 import { getAnalytics, logEvent as firebaseLogEvent, isSupported, Analytics } from 'firebase/analytics';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -33,12 +37,22 @@ const isTestRuntime =
   (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || ''));
 
 // Initialize Firebase SDK
-export const app = initializeApp(firebaseConfig);
-export const performanceMonitoring = initPerformanceMonitoring(app);
+const local = !isTestRuntime && useFirebaseEmulators(
+  Boolean(metaEnv?.DEV),
+  typeof window === 'undefined' ? '' : window.location.hostname,
+  metaEnv?.VITE_USE_PRODUCTION_FIREBASE
+);
+export const app = initializeApp(local ? {
+  apiKey: 'demo-spotheon',
+  authDomain: 'demo-spotheon.firebaseapp.com',
+  projectId: 'demo-spotheon',
+  appId: '1:123456789:web:abcdef',
+} : firebaseConfig);
+export const performanceMonitoring = local ? null : initPerformanceMonitoring(app);
 
 // Initialize Analytics safely
 let analyticsInstance: Analytics | null = null;
-const analyticsPromise: Promise<Analytics | null> = isSupported()
+const analyticsPromise: Promise<Analytics | null> = local ? Promise.resolve(null) : isSupported()
   .then((supported) => {
     if (supported) {
       analyticsInstance = getAnalytics(app);
@@ -52,6 +66,7 @@ const analyticsPromise: Promise<Analytics | null> = isSupported()
   });
 
 export async function logAnalyticsEvent(eventName: string, eventParams?: Record<string, unknown>) {
+  if (local) return;
   try {
     // 1. Direct dispatch to Google tag (gtag.js)
     if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
@@ -74,9 +89,15 @@ export async function logAnalyticsEvent(eventName: string, eventParams?: Record<
 // Initialize Firestore with experimental long polling for better compatibility in AI Studio preview
 export const db = initializeFirestore(app, {
   experimentalForceLongPolling: true,
-}, firebaseConfig.firestoreDatabaseId);
+}, local ? '(default)' : firebaseConfig.firestoreDatabaseId);
 
 export const auth = getAuth(app);
+if (local) {
+  const { auth: authHost, firestore, functions } = emulators;
+  connectAuthEmulator(auth, `http://${authHost.host}:${authHost.port}`);
+  connectFirestoreEmulator(db, firestore.host, firestore.port);
+  connectFunctionsEmulator(getFunctions(app), functions.host, functions.port);
+}
 
 // Initialize Firebase App Check (reCAPTCHA Enterprise / v3)
 const envPublicSiteKey =
@@ -100,7 +121,7 @@ const appCheckProviderType = String(
   .trim()
   .toLowerCase();
 
-if (!isTestRuntime && typeof window !== 'undefined' && metaEnv?.DEV && metaEnv?.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN) {
+if (!local && !isTestRuntime && typeof window !== 'undefined' && metaEnv?.DEV && metaEnv?.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN) {
   (window as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
     metaEnv.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN === 'true'
       ? true
@@ -109,7 +130,7 @@ if (!isTestRuntime && typeof window !== 'undefined' && metaEnv?.DEV && metaEnv?.
 
 let appCheckInstance: AppCheck | null = null;
 export let appCheck: AppCheck | null = null;
-export const isAppCheckConfigured = !isTestRuntime && typeof window !== 'undefined' && Boolean(recaptchaSiteKey);
+export const isAppCheckConfigured = !local && !isTestRuntime && typeof window !== 'undefined' && Boolean(recaptchaSiteKey);
 
 export interface AppCheckDiagnosticError {
   code?: string;
@@ -230,7 +251,7 @@ export async function fetchMapsAppCheckToken(): Promise<{ token: string }> {
 }
 
 let remoteConfigInstance: RemoteConfig | null = null;
-try {
+if (!local) try {
   remoteConfigInstance = getRemoteConfig(app);
   remoteConfigInstance.settings.minimumFetchIntervalMillis = 3600000; // 1 hour by default
   if (process.env.NODE_ENV !== 'production') {

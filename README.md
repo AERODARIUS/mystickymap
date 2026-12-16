@@ -1,5 +1,19 @@
 # Spotheon 📍✨
 
+## Local Firebase development
+
+Install dependencies with `npm ci` and `npm ci --prefix functions`. Use Java 21 or later on PATH.
+Run `npm run emulators` in one terminal and `npm run dev` in another.
+Set the Google Maps browser key in your local environment as usual. Maps is a separate live service.
+
+Vite development and loopback previews use the demo-spotheon Auth, Firestore and Functions
+emulators. The local default database starts empty and uses the repository rules. Local users
+and notes are separate from production. Remote Config uses bundled defaults. Stopping the
+emulators does not switch the client to live Firebase. Stop them before running integration tests.
+For a deliberate live check only, set `VITE_USE_PRODUCTION_FIREBASE=true` and restart Vite.
+Unset it immediately afterward. Hosted production builds use the configured named database.
+
+
 **Spotheon** is an innovative augmented reality (AR) social application that allows users to "stick" digital notes to physical locations in the real world. By combining real-time geolocation with AR visualization, speech technology, and QR sharing, it creates a persistent layer of digital messages on top of the physical environment.
 
 ---
