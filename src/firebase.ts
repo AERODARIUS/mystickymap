@@ -19,7 +19,7 @@ import {
   getToken as getAppCheckToken,
   type AppCheck,
 } from 'firebase/app-check';
-import { initializeFirestore, doc, getDocFromServer, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { initializeFirestore, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { getRemoteConfig, fetchAndActivate, ensureInitialized, getValue, RemoteConfig } from 'firebase/remote-config';
 import { getAnalytics, logEvent as firebaseLogEvent, isSupported, Analytics } from 'firebase/analytics';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -319,25 +319,3 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
-
-async function testConnection() {
-  try {
-    // Attempt to verify connection without alarming logs for transient network issues
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    // Only log warning if it's clearly a configuration issue, not just a temporary "offline" state
-    if (error instanceof Error) {
-      const isPermissionError = error.message.includes('permission-denied') || 
-                               error.message.includes('Missing or insufficient permissions');
-      
-      if (isPermissionError) {
-        console.warn("Firestore access denied. Please check your security rules at /firestore.rules or verify you are authenticated if required.");
-      } else if (!error.message.includes('the client is offline')) {
-        console.error("Firestore connection error:", error.message);
-      }
-    }
-  }
-}
-testConnection();
-
-// Removed extra Timestamp export as it is now in the main export block
