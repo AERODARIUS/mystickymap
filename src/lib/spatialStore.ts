@@ -391,10 +391,10 @@ export class SpatialSessionStore {
   /**
    * Resets identity-sensitive caches & active subscriptions on logout or user UID switch.
    */
-  setIdentity(uid: string | null, isAdmin: boolean = false): void {
+  setIdentity(uid: string | null, isAdmin: boolean = false): boolean {
     const normalizedUid = uid ?? null;
     if (this.viewerUid === normalizedUid && this.isAdmin === isAdmin) {
-      return;
+      return false;
     }
 
     this.viewerUid = normalizedUid;
@@ -403,6 +403,13 @@ export class SpatialSessionStore {
 
     this.clearAllStateForIdentityChange();
     this.emit();
+    return true;
+  }
+
+  /** Restore only the current views after discarding the previous viewer's cache. */
+  async resumeScopes(): Promise<void> {
+    this.reconcileActiveCellListeners();
+    await Promise.all(Array.from(this.scopes.keys(), key => this.retryScope(key)));
   }
 
   private clearAllStateForIdentityChange(): void {

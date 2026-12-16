@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -133,7 +134,7 @@ export function SpatialNotesProvider({
     embed: IDLE_SCOPE,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     signaturesRef.current = {};
     const adapter = createFirestoreSpatialAdapter(db, reportSpatialAdapterError);
     const store = new SpatialSessionStore({
@@ -213,11 +214,9 @@ export function SpatialNotesProvider({
     };
   }, [enabled]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const store = storeRef.current;
-    if (!store) return;
-    store.setIdentity(userUid, isAdmin);
-    if (store.getScopeSnapshot('map').mode === 'clusters') void store.retryScope('map');
+    if (store?.setIdentity(userUid, isAdmin)) void store.resumeScopes();
   }, [enabled, userUid, isAdmin]);
 
   const setMapViewport = useCallback(

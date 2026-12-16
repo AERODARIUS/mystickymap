@@ -712,6 +712,19 @@ describe('SpatialSessionStore', () => {
     expect(store.getMetricsSnapshot().activeListeners).toBe(0);
   });
 
+  it('restores a stationary view after role resolution without reusing the previous cache', async () => {
+    await store.setRadiusTarget('nearby', centerOfTile(0, 0), 100);
+    const count = store.getMetricsSnapshot().activeListeners;
+    expect(store.setIdentity('member', false)).toBe(true);
+    expect(store.getMetricsSnapshot().activeListeners).toBe(0);
+    await store.resumeScopes();
+    expect(store.getMetricsSnapshot().activeListeners).toBe(count);
+    expect(store.setIdentity('member', false)).toBe(false);
+    expect(store.setIdentity('member', true)).toBe(true);
+    await store.resumeScopes();
+    expect(store.getMetricsSnapshot().activeListeners).toBe(count);
+  });
+
   it('releases unused radius listeners when leaving Nearby and AR', async () => {
     await store.setRadiusTarget('nearby', centerOfTile(0, 0), 100);
     await store.setRadiusTarget('ar', centerOfTile(0, 0), 100);
