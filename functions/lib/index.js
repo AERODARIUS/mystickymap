@@ -41,76 +41,41 @@ const app_1 = require("firebase-admin/app");
 const firestore_2 = require("firebase-admin/firestore");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const contact_1 = require("./contact");
+const errorLogging_1 = require("./errorLogging");
 const spatial_1 = require("./spatial");
 var translation_1 = require("./translation");
 Object.defineProperty(exports, "translateNoteText", { enumerable: true, get: function () { return translation_1.translateNoteText; } });
 const DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6";
+const IS_EMULATOR = process.env.FUNCTIONS_EMULATOR === "true";
 const app = (0, app_1.initializeApp)();
 const db = (0, firestore_2.getFirestore)(app, DATABASE_ID);
 exports.sendContactMessage = (0, https_1.onCall)({
     secrets: [contact_1.contactEmailConfig],
+    memory: "256MiB",
+    minInstances: 0,
     maxInstances: 3,
+    concurrency: 10,
     timeoutSeconds: 30,
-}, request => (0, contact_1.deliverContactMessage)(db, request.data, request.rawRequest.ip || 'unknown'));
+}, request => (0, contact_1.deliverContactMessage)(db, request.data, request.rawRequest.ip || "unknown"));
 /**
- * Sanitizes sensitive data from the payload
- */
-function sanitizePayload(payload) {
-    const sensitiveFields = ['auth', 'token', 'password', 'secret', 'key', 'lat', 'lng', 'content'];
-    const sanitized = JSON.parse(JSON.stringify(payload));
-    const recursiveSanitize = (obj) => {
-        if (!obj || typeof obj !== 'object')
-            return;
-        for (const key in obj) {
-            if (sensitiveFields.some(field => key.toLowerCase().includes(field))) {
-                obj[key] = '[REDACTED]';
-            }
-            else if (obj[key] && typeof obj[key] === 'object') {
-                recursiveSanitize(obj[key]);
-            }
-        }
-    };
-    recursiveSanitize(sanitized);
-    return sanitized;
-}
-/**
- * Persists error to Cloud Logging and Firestore
+ * Validates, rate-limits, deduplicates, samples, and selectively persists
+ * frontend error logs to Cloud Logging and Firestore (with TTL retention).
  */
 exports.logError = (0, https_1.onCall)({
     cors: true,
-    maxInstances: 10,
+    enforceAppCheck: !IS_EMULATOR,
+    memory: "256MiB",
+    minInstances: 0,
+    maxInstances: 5,
+    concurrency: 20,
+    timeoutSeconds: 10,
 }, async (request) => {
-    const userId = request.auth?.uid || "anonymous";
-    const rawPayload = request.data;
-    if (!rawPayload.message || !rawPayload.severity) {
-        throw new https_1.HttpsError("invalid-argument", "Message and severity are required.");
-    }
-    const sanitized = sanitizePayload(rawPayload);
-    // 1. Structured Cloud Logging
-    logger.write({
-        severity: String(sanitized.severity || 'error').toUpperCase(),
-        message: String(sanitized.message),
-        stack: sanitized.stack,
-        userId,
-        route: sanitized.route,
-        source: sanitized.source,
-        metadata: sanitized.metadata,
-        httpRequest: {
-            userAgent: sanitized.userAgent,
-        },
+    return (0, errorLogging_1.handleLogErrorRequest)({
+        db,
+        rawPayload: request.data,
+        uid: request.auth?.uid,
+        clientIp: request.rawRequest.ip || "unknown",
     });
-    // 2. Persist to Firestore
-    try {
-        await db.collection("errorLogs").add({
-            ...sanitized,
-            userId,
-            createdAt: firestore_2.FieldValue.serverTimestamp(),
-        });
-    }
-    catch (err) {
-        logger.error("Failed to persist error to Firestore", err);
-    }
-    return { success: true };
 });
 /**
  * Triggered when a new moderation report is created.
@@ -119,6 +84,11 @@ exports.logError = (0, https_1.onCall)({
 exports.onReportCreated = (0, firestore_1.onDocumentCreated)({
     document: "reports/{reportId}",
     database: DATABASE_ID,
+    memory: "256MiB",
+    minInstances: 0,
+    maxInstances: 2,
+    concurrency: 10,
+    timeoutSeconds: 30,
 }, (event) => {
     const snapshot = event.data;
     if (!snapshot) {
@@ -134,7 +104,7 @@ exports.onReportCreated = (0, firestore_1.onDocumentCreated)({
         reason: data.reason,
         reporterId: data.reporterId,
         // Using a specific severity (NOTICE) to allow filtered alerting in GCP
-        severity: "NOTICE"
+        severity: "NOTICE",
     });
 });
 exports.onNoteWrittenSpatial = (0, firestore_1.onDocumentWritten)({
@@ -142,9 +112,20 @@ exports.onNoteWrittenSpatial = (0, firestore_1.onDocumentWritten)({
     database: DATABASE_ID,
     region: "us-west2",
     retry: true,
+    memory: "256MiB",
+    minInstances: 0,
     maxInstances: 4,
+    concurrency: 4,
+    timeoutSeconds: 60,
 }, async (event) => {
     const noteId = event.params.noteId;
+    if (event.data) {
+        const beforeData = event.data.before.exists ? event.data.before.data() : undefined;
+        const afterData = event.data.after.exists ? event.data.after.data() : undefined;
+        if (!(0, spatial_1.shouldSyncNoteSpatialChange)(beforeData, afterData)) {
+            return;
+        }
+    }
     try {
         await (0, spatial_1.syncNoteSpatialProjection)(db, noteId);
     }
@@ -156,42 +137,103 @@ exports.onNoteWrittenSpatial = (0, firestore_1.onDocumentWritten)({
         throw err;
     }
 });
+const MAINTENANCE_LEASE_MS = 10 * 60 * 1000;
+const EXPIRED_PAGE_LIMIT = 250;
+const EXPIRED_MAX_PER_RUN = 1000;
+const EXPIRED_SYNC_CONCURRENCY = 10;
 // The initial pass is resumable and reads only IDs before reconciling each
-// canonical note in its own transaction. Subsequent ticks scan only expired rows.
+// canonical note in its own transaction. Subsequent hourly ticks perform 2
+// reads when idle and sweep expired rows in bounded concurrent batches.
 exports.maintainSpatialCounts = (0, scheduler_1.onSchedule)({
-    schedule: "every 5 minutes", region: "us-west2", maxInstances: 1,
-    concurrency: 1, timeoutSeconds: 540,
+    schedule: "every 1 hours",
+    region: "us-west2",
+    memory: "256MiB",
+    minInstances: 0,
+    maxInstances: 1,
+    concurrency: 1,
+    timeoutSeconds: 540,
 }, async () => {
     const checkpoint = db.collection("spatialMaintenance").doc("areaCountsV1");
+    const nowMs = Date.now();
     const state = (await checkpoint.get()).data();
-    if (!state?.complete) {
-        let query = db.collection("notes").orderBy(firestore_2.FieldPath.documentId()).select().limit(750);
-        if (state?.cursor)
-            query = query.startAfter(state.cursor);
-        const page = await query.get();
-        let processed = 0;
-        for (const note of page.docs) {
-            await (0, spatial_1.syncNoteSpatialProjection)(db, note.id);
-            if (++processed % 50 === 0)
-                await checkpoint.set({ cursor: note.id });
-        }
-        await checkpoint.set({
-            cursor: page.docs.at(-1)?.id ?? null, complete: page.size < 750,
-            updatedAt: firestore_2.FieldValue.serverTimestamp(),
+    if (typeof state?.lockUntilMs === "number" && state.lockUntilMs > nowMs) {
+        logger.info("Skipping overlapping maintainSpatialCounts execution", {
+            lockUntilMs: state.lockUntilMs,
         });
-        logger.info("Spatial counts initialized", { processed });
+        return;
     }
-    const expired = await db.collection("spatialNoteIndex")
-        .where("active", "==", true)
-        .where("expiresAt", ">", firestore_2.Timestamp.fromMillis(0))
-        .where("expiresAt", "<=", firestore_2.Timestamp.now())
-        .orderBy("expiresAt").select().limit(500).get();
-    for (const entry of expired.docs)
-        await (0, spatial_1.syncNoteSpatialProjection)(db, entry.id);
+    let lockHeld = false;
+    try {
+        if (!state?.complete) {
+            await checkpoint.set({ lockUntilMs: nowMs + MAINTENANCE_LEASE_MS }, { merge: true });
+            lockHeld = true;
+            let query = db.collection("notes").orderBy(firestore_2.FieldPath.documentId()).select().limit(750);
+            if (state?.cursor)
+                query = query.startAfter(state.cursor);
+            const page = await query.get();
+            let processed = 0;
+            for (const note of page.docs) {
+                await (0, spatial_1.syncNoteSpatialProjection)(db, note.id);
+                if (++processed % 50 === 0) {
+                    await checkpoint.set({ cursor: note.id }, { merge: true });
+                }
+            }
+            await checkpoint.set({
+                cursor: page.docs.at(-1)?.id ?? null,
+                complete: page.size < 750,
+                lockUntilMs: 0,
+                updatedAt: firestore_2.FieldValue.serverTimestamp(),
+            }, { merge: true });
+            lockHeld = false;
+            logger.info("Spatial counts initialized", { processed, complete: page.size < 750 });
+        }
+        let expiredProcessed = 0;
+        const nowTs = firestore_2.Timestamp.fromMillis(nowMs);
+        while (expiredProcessed < EXPIRED_MAX_PER_RUN) {
+            const remaining = EXPIRED_MAX_PER_RUN - expiredProcessed;
+            const pageSize = Math.min(EXPIRED_PAGE_LIMIT, remaining);
+            const expired = await db
+                .collection("spatialNoteIndex")
+                .where("active", "==", true)
+                .where("expiresAt", ">", firestore_2.Timestamp.fromMillis(0))
+                .where("expiresAt", "<=", nowTs)
+                .orderBy("expiresAt")
+                .select()
+                .limit(pageSize)
+                .get();
+            if (expired.empty)
+                break;
+            if (!lockHeld) {
+                await checkpoint.set({ lockUntilMs: nowMs + MAINTENANCE_LEASE_MS }, { merge: true });
+                lockHeld = true;
+            }
+            for (let i = 0; i < expired.docs.length; i += EXPIRED_SYNC_CONCURRENCY) {
+                const slice = expired.docs.slice(i, i + EXPIRED_SYNC_CONCURRENCY);
+                await Promise.all(slice.map((entry) => (0, spatial_1.syncNoteSpatialProjection)(db, entry.id, nowMs)));
+            }
+            expiredProcessed += expired.docs.length;
+            if (expired.docs.length < pageSize)
+                break;
+        }
+        if (expiredProcessed > 0) {
+            logger.info("Cleaned up expired spatial projections", { expiredProcessed });
+        }
+    }
+    finally {
+        if (lockHeld) {
+            await checkpoint.set({
+                lockUntilMs: 0,
+                updatedAt: firestore_2.FieldValue.serverTimestamp(),
+            }, { merge: true }).catch(() => { });
+        }
+    }
 });
 exports.reconcileSpatialCell = (0, https_1.onCall)({
     cors: true,
-    maxInstances: 3,
+    memory: "256MiB",
+    minInstances: 0,
+    maxInstances: 2,
+    concurrency: 2,
     timeoutSeconds: 60,
 }, async (request) => {
     const uid = request.auth?.uid;

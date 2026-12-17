@@ -125,7 +125,7 @@ it('keeps area totals stable across creation, edit, move, expiry and deletion', 
   await deleteDoc(ref);
   await sync();
   expect((await summaries(destination)).every(x => !x)).toBe(true);
-}, 60000);
+});
 
 it('enforces note content limits, group shape, and expiration on writes', async () => {
   const owner = await client(ownerUser);

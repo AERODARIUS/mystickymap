@@ -17,6 +17,7 @@ import { SplashScreen } from './components/SplashScreen';
 import { StartupScreen } from './components/StartupScreen';
 import { mapQueryWindow, radiusQueryWindow } from './lib/mapWindow';
 import { filterAreas } from './lib/areaMarkers';
+import { clearNoteTranslationCache } from './lib/noteTranslation';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ARView } from './components/ARView';
 import { MapController } from './components/MapController';
@@ -1505,16 +1506,22 @@ function AppShellInner({
                 <p id="account-access-error" role="status" className="font-semibold">
                   {adminResult.failure === 'quota'
                     ? t('nav.access_quota')
-                    : t('nav.access_unavailable')}
+                    : adminResult.failure === 'auth'
+                      ? t('nav.access_auth', 'Your session could not be verified. Sign in again to restore account permissions.')
+                      : adminResult.failure === 'permission-denied'
+                        ? t('nav.access_permission_denied', 'Permission check was denied. Restricted controls remain locked.')
+                        : t('nav.access_unavailable')}
                 </p>
-                <button
-                  type="button"
-                  aria-describedby="account-access-error"
-                  onClick={adminResult.retry}
-                  className="px-3 min-h-9 rounded-lg bg-[#081e2b] text-white hover:bg-[#0e2a38] font-bold shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
-                >
-                  {t('common.retry')}
-                </button>
+                {adminResult.retry && (
+                  <button
+                    type="button"
+                    aria-describedby="account-access-error"
+                    onClick={adminResult.retry}
+                    className="px-3 min-h-9 rounded-lg bg-[#081e2b] text-white hover:bg-[#0e2a38] font-bold shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                  >
+                    {t('common.retry')}
+                  </button>
+                )}
               </div>
             )}
             {isEmailUnverified && (
@@ -1857,7 +1864,13 @@ function AppInner() {
   }, [installGmAuthFailureTap]);
 
   useEffect(() => {
+    let previousUid: string | null | undefined;
     const unsubscribe = onAuthStateChanged(auth, (userProfile) => {
+      const nextUid = userProfile?.uid ?? null;
+      if (previousUid !== undefined && nextUid !== previousUid) {
+        clearNoteTranslationCache('all');
+      }
+      previousUid = nextUid;
       setUser(userProfile);
       setIsAuthReady(true);
       if (userProfile && typeof window !== 'undefined' && typeof window.gtag === 'function') {

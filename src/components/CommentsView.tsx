@@ -179,6 +179,8 @@ export const CommentsView = ({ note, isOpen, user, onClose, onEditNote, onReport
                 <div className="text-sm text-stone-600 flex-1 max-h-36 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin min-w-0">
                   <NoteContent
                     key={effectiveNote?.id || note.id}
+                    noteId={effectiveNote?.id || note.id}
+                    privacy={effectiveNote?.privacy ?? note.privacy}
                     content={effectiveNote?.content || ''}
                     contentFormat={effectiveNote?.contentFormat}
                     language={effectiveNote?.language}

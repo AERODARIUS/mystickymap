@@ -990,6 +990,8 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
                     </button>
                     <div className="px-3.5 pb-2 empty:hidden">
                       <NoteTranslation
+                        noteId={note.id}
+                        privacy={note.privacy}
                         content={note.content || ''}
                         contentFormat={note.contentFormat}
                         language={note.language}
@@ -1042,6 +1044,8 @@ export const EmbedMapView: React.FC<EmbedMapViewProps> = ({
           <div className="text-xs max-h-36 overflow-y-auto pr-1">
             <NoteContent
               key={selectedNote.id}
+              noteId={selectedNote.id}
+              privacy={selectedNote.privacy}
               content={selectedNote.content || ''}
               contentFormat={selectedNote.contentFormat}
               language={selectedNote.language}

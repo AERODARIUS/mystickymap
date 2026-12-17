@@ -278,9 +278,14 @@
         "userId": { "type": "string" },
         "appVersion": { "type": "string" },
         "metadata": { "type": "object" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore TTL expiration timestamp (30 days for info/warning/error, 90 days for critical)."
+        }
       },
-      "required": ["message", "severity", "createdAt"]
+      "required": ["message", "severity", "createdAt", "expiresAt"]
     },
     "errorReportRuns": {
       "title": "Error Report Run",

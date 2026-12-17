@@ -41,6 +41,11 @@ import {
   parseCsv,
   validateAndPrepareNotes,
 } from '../lib/csv';
+import {
+  isQuotaExhaustedError,
+  isTransientAvailabilityError,
+  notifyFirestoreQuotaExhausted,
+} from '../lib/firestoreResilience';
 import { extractAvailableGroups } from '../lib/groups';
 import { resolveDefaultNoteLanguage, resolveNoteLanguageDisplay } from '../lib/language';
 import { GroupCombobox } from './GroupCombobox';
@@ -50,6 +55,17 @@ interface AdminCsvImporterProps {
   user: User | null;
   existingNotes: Note[];
   notesLoading: boolean;
+  interBatchDelayMs?: number;
+  batchRetryBaseDelayMs?: number;
+}
+
+const DEFAULT_INTER_BATCH_DELAY_MS = 150;
+const DEFAULT_BATCH_RETRY_BASE_MS = 400;
+const MAX_BATCH_RETRY_ATTEMPTS = 2;
+
+function sleepMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 type DelimiterOption = 'auto' | ',' | ';' | '\t';
@@ -59,6 +75,8 @@ export const AdminCsvImporter = ({
   user,
   existingNotes,
   notesLoading,
+  interBatchDelayMs = DEFAULT_INTER_BATCH_DELAY_MS,
+  batchRetryBaseDelayMs = DEFAULT_BATCH_RETRY_BASE_MS,
 }: AdminCsvImporterProps) => {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -116,6 +134,11 @@ export const AdminCsvImporter = ({
   } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [manifest, setManifest] = useState<ImportManifestItem[]>([]);
+  const [resumeState, setResumeState] = useState<{
+    signature: string;
+    committedRowIndices: number[];
+    committedManifest: ImportManifestItem[];
+  } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const parsedCsv = useMemo(() => {
@@ -183,6 +206,31 @@ export const AdminCsvImporter = ({
     );
   }, [parsedCsv, mapping, defaults, existingNotes, user?.uid]);
 
+  const importSignature = useMemo(
+    () =>
+      `${rawCsvText.length}:${rawCsvText.slice(0, 64)}:${JSON.stringify(mapping)}:${JSON.stringify(defaults)}`,
+    [rawCsvText, mapping, defaults]
+  );
+
+  const activeCommittedRowIndices = useMemo(() => {
+    if (!resumeState || resumeState.signature !== importSignature) {
+      return new Set<number>();
+    }
+    return new Set(resumeState.committedRowIndices);
+  }, [resumeState, importSignature]);
+
+  const priorCommittedManifest = useMemo(
+    () => (resumeState && resumeState.signature === importSignature ? resumeState.committedManifest : []),
+    [resumeState, importSignature]
+  );
+
+  const remainingValidRows = useMemo(() => {
+    if (!prepared) return [];
+    const allValid = prepared.rows.filter((r) => r.status === 'valid' && r.payload);
+    if (activeCommittedRowIndices.size === 0) return allValid;
+    return allValid.filter((r) => !activeCommittedRowIndices.has(r.rowIndex));
+  }, [prepared, activeCommittedRowIndices]);
+
   const filteredPreviewRows = useMemo(() => {
     if (!prepared) return [];
     if (previewFilter === 'all') return prepared.rows;
@@ -222,6 +270,7 @@ export const AdminCsvImporter = ({
     setFileName('');
     setRawCsvText('');
     setManifest([]);
+    setResumeState(null);
     setBatchProgress(null);
     setImportError(null);
     if (fileInputRef.current) {
@@ -243,115 +292,165 @@ export const AdminCsvImporter = ({
       );
       return;
     }
-    if (!prepared || prepared.validCount === 0) {
+    if (!prepared || remainingValidRows.length === 0) {
       setImportError(t('admin.csvImporter.no_valid_rows', 'No valid rows to import.'));
       return;
     }
 
-    const validRows = prepared.rows.filter((r) => r.status === 'valid' && r.payload);
+    const validRows = remainingValidRows;
     const chunkSize = Math.max(1, Math.min(500, defaults.batchSize || 20));
     const totalBatches = Math.ceil(validRows.length / chunkSize);
 
     setIsImporting(true);
     setImportError(null);
-    setManifest([]);
+    setManifest(priorCommittedManifest);
     setBatchProgress({
       currentBatch: 0,
       totalBatches,
-      createdCount: 0,
+      createdCount: priorCommittedManifest.length,
       failedCount: 0,
     });
 
     const notesCollection = collection(db, 'notes');
-    const collectedManifest: ImportManifestItem[] = [];
-    let createdCount = 0;
+    const collectedManifest: ImportManifestItem[] = [...priorCommittedManifest];
+    const newlyCommittedIndices = new Set<number>(activeCommittedRowIndices);
+    const newlyCommittedItems: ImportManifestItem[] = [...priorCommittedManifest];
+    let createdCount = priorCommittedManifest.length;
     let failedCount = 0;
     const importTrace = startTrace('admin_csv_import', {
       batch_size: String(chunkSize),
     });
 
+    const buildAndCommitBatch = async (
+      slice: typeof validRows,
+      batchNumber: number
+    ): Promise<ImportManifestItem[]> => {
+      const batch = writeBatch(db);
+      const batchEntries: Array<{
+        rowIndex: number;
+        sourceId: string;
+        firestoreNoteId: string;
+        contentFormat: ContentFormat;
+        lat: number;
+        lng: number;
+        privacy: NotePrivacy;
+        updatedAtIso: string;
+        group?: string;
+      }> = [];
+
+      for (const row of slice) {
+        const payload = row.payload!;
+        const docRef = row.sourceId
+          ? doc(db, 'notes', row.sourceId)
+          : doc(notesCollection);
+
+        const { customUpdatedAt, clearGroup, group, ...restPayload } = payload;
+
+        if (row.isExistingUpdate) {
+          const updatablePayload: UpdateData<DocumentData> = {
+            ...restPayload,
+            updatedAt: customUpdatedAt ?? serverTimestamp(),
+          };
+          delete updatablePayload.authorId;
+          if (clearGroup) {
+            updatablePayload.group = deleteField();
+          } else if (group !== undefined) {
+            updatablePayload.group = group;
+          }
+          batch.update(docRef, updatablePayload);
+        } else {
+          const firestoreDoc = {
+            ...restPayload,
+            ...(group ? { group } : {}),
+            authorId: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: customUpdatedAt ?? serverTimestamp(),
+          };
+          batch.set(docRef, firestoreDoc);
+        }
+
+        batchEntries.push({
+          rowIndex: row.rowIndex,
+          sourceId: row.sourceId || '',
+          firestoreNoteId: docRef.id,
+          contentFormat: payload.contentFormat,
+          lat: payload.location.lat,
+          lng: payload.location.lng,
+          privacy: payload.privacy,
+          updatedAtIso: customUpdatedAt ? customUpdatedAt.toDate().toISOString() : 'serverTimestamp',
+          group: clearGroup ? '' : (group ?? row.groupDisplay ?? ''),
+        });
+      }
+
+      let lastErr: unknown;
+      for (let attempt = 0; attempt <= MAX_BATCH_RETRY_ATTEMPTS; attempt++) {
+        try {
+          await batch.commit();
+          return batchEntries.map((entry) => ({
+            ...entry,
+            batchNumber,
+            status: 'created' as const,
+          }));
+        } catch (err) {
+          lastErr = err;
+          const retryable = isQuotaExhaustedError(err) || isTransientAvailabilityError(err);
+          if (!retryable || attempt >= MAX_BATCH_RETRY_ATTEMPTS) {
+            throw err;
+          }
+          const delay = batchRetryBaseDelayMs * Math.pow(2, attempt);
+          await sleepMs(delay);
+        }
+      }
+      throw lastErr;
+    };
+
     try {
       for (let b = 0; b < totalBatches; b++) {
         const batchNumber = b + 1;
         const slice = validRows.slice(b * chunkSize, (b + 1) * chunkSize);
-        const batch = writeBatch(db);
-        const batchEntries: Array<{
-          rowIndex: number;
-          sourceId: string;
-          firestoreNoteId: string;
-          contentFormat: ContentFormat;
-          lat: number;
-          lng: number;
-          privacy: NotePrivacy;
-          updatedAtIso: string;
-          group?: string;
-        }> = [];
-
-        for (const row of slice) {
-          const payload = row.payload!;
-          const docRef = row.sourceId
-            ? doc(db, 'notes', row.sourceId)
-            : doc(notesCollection);
-
-          const { customUpdatedAt, clearGroup, group, ...restPayload } = payload;
-
-          if (row.isExistingUpdate) {
-            const updatablePayload: UpdateData<DocumentData> = {
-              ...restPayload,
-              updatedAt: customUpdatedAt ?? serverTimestamp(),
-            };
-            delete updatablePayload.authorId;
-            if (clearGroup) {
-              updatablePayload.group = deleteField();
-            } else if (group !== undefined) {
-              updatablePayload.group = group;
-            }
-            batch.update(docRef, updatablePayload);
-          } else {
-            const firestoreDoc = {
-              ...restPayload,
-              ...(group ? { group } : {}),
-              authorId: user.uid,
-              createdAt: serverTimestamp(),
-              updatedAt: customUpdatedAt ?? serverTimestamp(),
-            };
-            batch.set(docRef, firestoreDoc);
-          }
-
-          batchEntries.push({
-            rowIndex: row.rowIndex,
-            sourceId: row.sourceId || '',
-            firestoreNoteId: docRef.id,
-            contentFormat: payload.contentFormat,
-            lat: payload.location.lat,
-            lng: payload.location.lng,
-            privacy: payload.privacy,
-            updatedAtIso: customUpdatedAt ? customUpdatedAt.toDate().toISOString() : 'serverTimestamp',
-            group: clearGroup ? '' : (group ?? row.groupDisplay ?? ''),
-          });
-        }
 
         try {
-          await batch.commit();
-          createdCount += batchEntries.length;
-          for (const entry of batchEntries) {
-            collectedManifest.push({
-              ...entry,
-              batchNumber,
-              status: 'created',
-            });
+          const committedItems = await buildAndCommitBatch(slice, batchNumber);
+          createdCount += committedItems.length;
+          for (const item of committedItems) {
+            collectedManifest.push(item);
+            newlyCommittedItems.push(item);
+            newlyCommittedIndices.add(item.rowIndex);
+          }
+          if (b < totalBatches - 1 && interBatchDelayMs > 0) {
+            await sleepMs(interBatchDelayMs);
           }
         } catch (err) {
+          if (isQuotaExhaustedError(err)) {
+            notifyFirestoreQuotaExhausted();
+          }
           const msg = err instanceof Error ? err.message : String(err);
-          failedCount += batchEntries.length;
-          for (const entry of batchEntries) {
+          failedCount += slice.length;
+          for (const row of slice) {
+            const payload = row.payload!;
+            const docRef = row.sourceId ? doc(db, 'notes', row.sourceId) : doc(notesCollection);
             collectedManifest.push({
-              ...entry,
+              rowIndex: row.rowIndex,
+              sourceId: row.sourceId || '',
+              firestoreNoteId: docRef.id,
               batchNumber,
+              contentFormat: payload.contentFormat,
+              lat: payload.location.lat,
+              lng: payload.location.lng,
+              privacy: payload.privacy,
+              updatedAtIso: payload.customUpdatedAt
+                ? payload.customUpdatedAt.toDate().toISOString()
+                : 'serverTimestamp',
               status: 'failed',
               error: msg,
+              group: payload.clearGroup ? '' : (payload.group ?? row.groupDisplay ?? ''),
             });
           }
+          setResumeState({
+            signature: importSignature,
+            committedRowIndices: Array.from(newlyCommittedIndices),
+            committedManifest: newlyCommittedItems,
+          });
           setImportError(
             t('admin.csvImporter.batch_error', {
               batch: batchNumber,
@@ -372,6 +471,9 @@ export const AdminCsvImporter = ({
         });
       }
 
+      if (failedCount === 0) {
+        setResumeState(null);
+      }
       setManifest(collectedManifest);
       logAnalyticsEvent('admin_csv_import', {
         created_count: createdCount,
@@ -864,13 +966,23 @@ export const AdminCsvImporter = ({
               <p className="text-xl font-bold text-amber-700 font-mono tabular-nums mt-0.5">
                 {prepared.duplicateCount}
               </p>
+              {prepared.unchangedCount > 0 && (
+                <p className="text-[11px] text-stone-500 mt-0.5">
+                  {t('admin.csvImporter.unchanged_skipped_note', {
+                    count: prepared.unchangedCount,
+                    defaultValue: '{{count}} unchanged vs Firestore',
+                  })}
+                </p>
+              )}
             </div>
             <div className="p-3 bg-stone-50 border border-stone-200 rounded-lg">
               <p className="text-[11px] font-medium text-stone-500">
                 {t('admin.csvImporter.metric_batches', 'Batches to run')}
               </p>
               <p className="text-xl font-bold text-stone-900 font-mono tabular-nums mt-0.5">
-                {prepared.batchCount}
+                {remainingValidRows.length > 0
+                  ? Math.ceil(remainingValidRows.length / Math.max(1, Math.min(500, defaults.batchSize || 20)))
+                  : 0}
               </p>
             </div>
           </div>
@@ -958,29 +1070,53 @@ export const AdminCsvImporter = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              disabled={isImporting || prepared.validCount === 0 || !user?.emailVerified}
-              onClick={handleExecuteBatchImport}
-              className="px-5 py-2.5 bg-[#081e2b] hover:bg-[#0e2a38] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
-            >
-              <Play className="w-3.5 h-3.5 text-[#00a88f]" />
-              {isImporting
-                ? t('admin.csvImporter.importing_batches', 'Importing batches...')
-                : t(
-                    prepared.batchCount === 1
-                      ? 'admin.csvImporter.import_button_one'
-                      : 'admin.csvImporter.import_button_other',
-                    {
-                      count: prepared.validCount,
-                      batches: prepared.batchCount,
-                      defaultValue:
-                        prepared.batchCount === 1
-                          ? 'Import {{count}} notes in {{batches}} batch'
-                          : 'Import {{count}} notes in {{batches}} batches',
-                    }
-                  )}
-            </button>
+            {(() => {
+              const remainingCount = remainingValidRows.length;
+              const remainingBatches =
+                remainingCount > 0
+                  ? Math.ceil(remainingCount / Math.max(1, Math.min(500, defaults.batchSize || 20)))
+                  : 0;
+              const isResuming = activeCommittedRowIndices.size > 0 && remainingCount > 0;
+              return (
+                <button
+                  type="button"
+                  disabled={isImporting || remainingCount === 0 || !user?.emailVerified}
+                  onClick={handleExecuteBatchImport}
+                  className="px-5 py-2.5 bg-[#081e2b] hover:bg-[#0e2a38] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-3.5 h-3.5 text-[#00a88f]" />
+                  {isImporting
+                    ? t('admin.csvImporter.importing_batches', 'Importing batches...')
+                    : isResuming
+                      ? t(
+                          remainingBatches === 1
+                            ? 'admin.csvImporter.resume_button_one'
+                            : 'admin.csvImporter.resume_button_other',
+                          {
+                            count: remainingCount,
+                            batches: remainingBatches,
+                            defaultValue:
+                              remainingBatches === 1
+                                ? 'Resume remaining {{count}} notes in {{batches}} batch'
+                                : 'Resume remaining {{count}} notes in {{batches}} batches',
+                          }
+                        )
+                      : t(
+                          prepared.batchCount === 1
+                            ? 'admin.csvImporter.import_button_one'
+                            : 'admin.csvImporter.import_button_other',
+                          {
+                            count: prepared.validCount,
+                            batches: prepared.batchCount,
+                            defaultValue:
+                              prepared.batchCount === 1
+                                ? 'Import {{count}} notes in {{batches}} batch'
+                                : 'Import {{count}} notes in {{batches}} batches',
+                          }
+                        )}
+                </button>
+              );
+            })()}
           </div>
 
           {importError && (

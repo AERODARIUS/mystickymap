@@ -3,6 +3,15 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import * as firebaseModule from '../firebase';
 import { APP_BUILD_NUMBER } from '../release';
 import { isExternalExtensionError } from '../lib/externalErrors';
+import {
+  computeJitteredBackoffMs,
+  DEFAULT_QUOTA_COOLDOWN_MS,
+  isAuthError,
+  isPermissionDeniedError,
+  isQuotaExhaustedError,
+  isTransientAvailabilityError,
+  MAX_QUOTA_COOLDOWN_MS,
+} from '../lib/firestoreResilience';
 
 export enum LogSeverity {
   INFO = 'info',
@@ -22,9 +31,33 @@ export interface Breadcrumb {
   data?: Record<string, unknown>;
 }
 
+export type CircuitBreakerState = 'closed' | 'open' | 'half-open';
+
+export interface CircuitBreakerConfig {
+  failureThreshold: number;
+  baseCooldownMs: number;
+  maxCooldownMs: number;
+  jitterRatio: number;
+}
+
+export interface CircuitBreakerStatus {
+  state: CircuitBreakerState;
+  consecutiveFailures: number;
+  tripCount: number;
+  nextRetryAtMs: number;
+  inFlightHalfOpenProbe: boolean;
+}
+
 const MAX_BREADCRUMBS = 20;
 const DEDUP_WINDOW_MS = 60_000;
 const MAX_DEDUP_ENTRIES = 100;
+
+const DEFAULT_CIRCUIT_CONFIG: CircuitBreakerConfig = {
+  failureThreshold: 3,
+  baseCooldownMs: DEFAULT_QUOTA_COOLDOWN_MS,
+  maxCooldownMs: MAX_QUOTA_COOLDOWN_MS,
+  jitterRatio: 0.2,
+};
 
 class Logger {
   private _functions: ReturnType<typeof getFunctions> | null = null;
@@ -32,6 +65,13 @@ class Logger {
   private isLogging = false;
   private breadcrumbs: Breadcrumb[] = [];
   private recentErrorTimestamps = new Map<string, number>();
+
+  private circuitConfig: CircuitBreakerConfig = { ...DEFAULT_CIRCUIT_CONFIG };
+  private circuitState: CircuitBreakerState = 'closed';
+  private consecutiveFailures = 0;
+  private tripCount = 0;
+  private nextRetryAtMs = 0;
+  private inFlightHalfOpenProbe = false;
 
   private getFunctionsInstance() {
     if (!this._functions) {
@@ -53,6 +93,38 @@ class Logger {
       this._logErrorCallable = httpsCallable(functionsInstance, 'logError');
     }
     return this._logErrorCallable;
+  }
+
+  configureCircuitBreaker(overrides: Partial<CircuitBreakerConfig>) {
+    this.circuitConfig = {
+      ...this.circuitConfig,
+      ...overrides,
+    };
+  }
+
+  getCircuitState(nowMs: number = Date.now()): CircuitBreakerStatus {
+    const effectiveState: CircuitBreakerState =
+      this.circuitState === 'open' && nowMs >= this.nextRetryAtMs
+        ? 'half-open'
+        : this.circuitState;
+    return {
+      state: effectiveState,
+      consecutiveFailures: this.consecutiveFailures,
+      tripCount: this.tripCount,
+      nextRetryAtMs: this.nextRetryAtMs,
+      inFlightHalfOpenProbe: this.inFlightHalfOpenProbe,
+    };
+  }
+
+  /**
+   * Immediately opens the remote logging circuit when Firestore quota exhaustion is observed
+   * so client error handlers do not write back into an already-exhausted database.
+   */
+  notifyFirestoreQuotaExhausted(nowMs: number = Date.now()) {
+    if (this.circuitState === 'open' && nowMs < this.nextRetryAtMs) {
+      return;
+    }
+    this.tripCircuit(nowMs);
   }
 
   /**
@@ -89,6 +161,69 @@ class Logger {
     this._functions = null;
     this._logErrorCallable = null;
     this.isLogging = false;
+    this.circuitConfig = { ...DEFAULT_CIRCUIT_CONFIG };
+    this.circuitState = 'closed';
+    this.consecutiveFailures = 0;
+    this.tripCount = 0;
+    this.nextRetryAtMs = 0;
+    this.inFlightHalfOpenProbe = false;
+  }
+
+  private tripCircuit(nowMs: number) {
+    this.tripCount += 1;
+    const cooldownMs = computeJitteredBackoffMs(
+      this.tripCount,
+      this.circuitConfig.baseCooldownMs,
+      this.circuitConfig.maxCooldownMs,
+      this.circuitConfig.jitterRatio
+    );
+    this.circuitState = 'open';
+    this.nextRetryAtMs = nowMs + cooldownMs;
+    this.inFlightHalfOpenProbe = false;
+  }
+
+  private resetCircuit() {
+    this.circuitState = 'closed';
+    this.consecutiveFailures = 0;
+    this.tripCount = 0;
+    this.nextRetryAtMs = 0;
+    this.inFlightHalfOpenProbe = false;
+  }
+
+  private canSendRemote(nowMs: number): { allowed: boolean; isProbe: boolean } {
+    if (this.circuitState === 'closed') {
+      return { allowed: true, isProbe: false };
+    }
+    if (this.circuitState === 'open') {
+      if (nowMs < this.nextRetryAtMs) {
+        return { allowed: false, isProbe: false };
+      }
+      this.circuitState = 'half-open';
+    }
+    // Half-open permits exactly one in-flight probe request at a time
+    if (this.inFlightHalfOpenProbe) {
+      return { allowed: false, isProbe: false };
+    }
+    this.inFlightHalfOpenProbe = true;
+    return { allowed: true, isProbe: true };
+  }
+
+  private isCircuitTrippingError(error: unknown): {
+    countsAsFailure: boolean;
+    immediateTrip: boolean;
+  } {
+    if (isQuotaExhaustedError(error)) {
+      return { countsAsFailure: true, immediateTrip: true };
+    }
+    if (
+      isTransientAvailabilityError(error) ||
+      isAuthError(error) ||
+      isPermissionDeniedError(error)
+    ) {
+      return { countsAsFailure: true, immediateTrip: false };
+    }
+    // Treat generic network/callable rejections defensively so persistent backend failures open the circuit
+    return { countsAsFailure: true, immediateTrip: false };
   }
 
   /**
@@ -139,7 +274,7 @@ class Logger {
   }
 
   /**
-   * Safely logs an event to the backend
+   * Safely logs an event locally and forwards to backend unless deduplicated or circuit-broken.
    */
   private async log(
     severity: LogSeverity,
@@ -217,12 +352,40 @@ class Logger {
       this.isLogging = false;
     }
 
-    if (logErrorCallable) {
-      try {
-        await logErrorCallable(payload);
-      } catch (err) {
-        // Gracefully fail if logging fails
-        console.warn('Logging utility failed to report error:', err);
+    if (!logErrorCallable) return;
+
+    const nowMs = Date.now();
+    // If the error being reported is itself a Firestore quota error, short-circuit remote Firestore logging
+    if (isQuotaExhaustedError(error)) {
+      this.notifyFirestoreQuotaExhausted(nowMs);
+      return;
+    }
+
+    const decision = this.canSendRemote(nowMs);
+    if (!decision.allowed) {
+      return;
+    }
+
+    try {
+      await logErrorCallable(payload);
+      this.resetCircuit();
+    } catch (err) {
+      const classification = this.isCircuitTrippingError(err);
+      if (classification.countsAsFailure) {
+        this.consecutiveFailures += 1;
+        if (
+          decision.isProbe ||
+          classification.immediateTrip ||
+          this.consecutiveFailures >= this.circuitConfig.failureThreshold
+        ) {
+          this.tripCircuit(Date.now());
+        }
+      }
+      // Gracefully fail without queueing or re-throwing
+      console.warn('Logging utility failed to report error:', err);
+    } finally {
+      if (decision.isProbe) {
+        this.inFlightHalfOpenProbe = false;
       }
     }
   }

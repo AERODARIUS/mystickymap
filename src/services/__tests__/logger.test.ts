@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockGetApps = vi.fn();
 const mockGetFunctions = vi.fn();
@@ -32,6 +32,10 @@ describe('logger service (Web crash & error reporting)', () => {
     mockCallable.mockResolvedValue({ data: { success: true } });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('maintains a bounded breadcrumb trail and attaches it to critical errors', async () => {
@@ -83,5 +87,125 @@ describe('logger service (Web crash & error reporting)', () => {
 
     expect(mockCallable).not.toHaveBeenCalled();
     expect(mockLogAnalyticsEvent).not.toHaveBeenCalled();
+  });
+
+  it('opens circuit breaker after repeated failures, keeps console logging, drops remote flood without queueing', async () => {
+    logger.configureCircuitBreaker({
+      failureThreshold: 3,
+      baseCooldownMs: 300_000,
+      maxCooldownMs: 1_800_000,
+      jitterRatio: 0,
+    });
+    mockCallable.mockRejectedValue(Object.assign(new Error('unavailable'), { code: 'functions/unavailable' }));
+
+    logger.error('Failure 1', new Error('E1'));
+    await vi.waitFor(() => expect(mockCallable).toHaveBeenCalledTimes(1));
+    expect(logger.getCircuitState().state).toBe('closed');
+
+    logger.error('Failure 2', new Error('E2'));
+    await vi.waitFor(() => expect(mockCallable).toHaveBeenCalledTimes(2));
+    expect(logger.getCircuitState().state).toBe('closed');
+
+    logger.error('Failure 3', new Error('E3'));
+    await vi.waitFor(() => expect(logger.getCircuitState().state).toBe('open'));
+    expect(mockCallable).toHaveBeenCalledTimes(3);
+
+    // Subsequent distinct errors while open stay in local console and do NOT invoke callable or queue backlog
+    for (let i = 4; i <= 25; i++) {
+      logger.error(`Storm failure ${i}`, new Error(`Storm ${i}`));
+    }
+    await Promise.resolve();
+    expect(mockCallable).toHaveBeenCalledTimes(3);
+    expect(console.error).toHaveBeenCalledTimes(25);
+  });
+
+  it('immediately trips circuit breaker on Firestore quota exhaustion without re-invoking logError', async () => {
+    const quotaError = Object.assign(new Error('Quota exceeded'), { code: 'resource-exhausted' });
+    logger.error('Firestore read quota failed', quotaError);
+    await Promise.resolve();
+
+    expect(logger.getCircuitState().state).toBe('open');
+    expect(mockCallable).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledTimes(1);
+
+    // Also trips immediately if logError itself rejects with HTTP 429 / resource-exhausted
+    logger.resetForTests();
+    mockCallable.mockRejectedValueOnce(Object.assign(new Error('HTTP 429 Too Many Requests'), { status: 429 }));
+    logger.error('Trigger rate limit', new Error('Burst'));
+    await vi.waitFor(() => expect(logger.getCircuitState().state).toBe('open'));
+    expect(mockCallable).toHaveBeenCalledTimes(1);
+  });
+
+  it('performs single-probe half-open recovery with exponential backoff and does not replay suppressed storm errors', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+
+    logger.configureCircuitBreaker({
+      failureThreshold: 1,
+      baseCooldownMs: 60_000,
+      maxCooldownMs: 600_000,
+      jitterRatio: 0,
+    });
+
+    // First failure -> opens circuit for 60s
+    const t0 = Date.now();
+    mockCallable.mockRejectedValueOnce(Object.assign(new Error('deadline-exceeded'), { code: 'deadline-exceeded' }));
+    logger.error('Outage A', new Error('Timeout'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logger.getCircuitState().state).toBe('open');
+    expect(logger.getCircuitState().nextRetryAtMs).toBe(t0 + 60_000);
+
+    // Suppress storm while open
+    logger.error('Suppressed B', new Error('Suppressed B'));
+    logger.error('Suppressed C', new Error('Suppressed C'));
+    expect(mockCallable).toHaveBeenCalledTimes(1);
+
+    // Advance past 60s -> half-open permits exactly 1 in-flight probe
+    vi.advanceTimersByTime(60_001);
+    expect(logger.getCircuitState().state).toBe('half-open');
+
+    let resolveProbe!: (v: { data: { success: boolean } }) => void;
+    mockCallable.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveProbe = resolve;
+        })
+    );
+
+    logger.error('Probe D', new Error('Probe D'));
+    logger.error('Concurrent blocked E', new Error('Concurrent blocked E'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockCallable).toHaveBeenCalledTimes(2);
+
+    // Probe succeeds -> closes circuit without replaying earlier suppressed B & C
+    resolveProbe({ data: { success: true } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logger.getCircuitState().state).toBe('closed');
+    expect(mockCallable).toHaveBeenCalledTimes(2);
+
+    // Verify exponential escalation when tripped twice
+    let rejectSecondProbe!: (err: unknown) => void;
+    mockCallable
+      .mockRejectedValueOnce(Object.assign(new Error('503'), { code: 'unavailable' }))
+      .mockImplementationOnce(
+        () =>
+          new Promise((_res, rej) => {
+            rejectSecondProbe = rej;
+          })
+      );
+    logger.error('Outage F', new Error('503'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logger.getCircuitState().state).toBe('open');
+    const firstBackoff = logger.getCircuitState().nextRetryAtMs - Date.now();
+    expect(firstBackoff).toBe(60_000);
+
+    vi.advanceTimersByTime(60_001);
+    logger.error('Probe G', new Error('Probe G'));
+    await vi.advanceTimersByTimeAsync(0);
+    rejectSecondProbe(Object.assign(new Error('still down'), { code: 'unavailable' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logger.getCircuitState().tripCount).toBe(2);
+    const secondBackoff = logger.getCircuitState().nextRetryAtMs - Date.now();
+    expect(secondBackoff).toBe(120_000);
   });
 });

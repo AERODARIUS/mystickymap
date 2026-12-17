@@ -3,19 +3,37 @@ import { Languages } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getNoteLanguageTag, getNoteTranslationLanguages, translateNoteText } from '../lib/noteTranslation';
 import { markdownToPlainText } from '../lib/richText';
-import type { ContentFormat } from '../types';
+import type { ContentFormat, NotePrivacy } from '../types';
 import { RichTextViewer, type RichTextViewerProps } from './RichTextViewer';
 
-export function NoteContent({ language, ...viewer }: RichTextViewerProps & { language?: string }) {
+export function NoteContent({
+  language,
+  noteId,
+  privacy,
+  ...viewer
+}: RichTextViewerProps & {
+  language?: string;
+  noteId?: string;
+  privacy?: NotePrivacy | string;
+}) {
   return (
     <>
       <RichTextViewer {...viewer} lang={getNoteLanguageTag(language)} />
-      <NoteTranslation content={viewer.content} contentFormat={viewer.contentFormat} language={language} tone={viewer.tone} />
+      <NoteTranslation
+        noteId={noteId}
+        privacy={privacy}
+        content={viewer.content}
+        contentFormat={viewer.contentFormat}
+        language={language}
+        tone={viewer.tone}
+      />
     </>
   );
 }
 
 interface NoteTranslationProps {
+  noteId?: string;
+  privacy?: NotePrivacy | string;
   content: string;
   contentFormat?: ContentFormat;
   language?: string;
@@ -23,13 +41,22 @@ interface NoteTranslationProps {
 }
 
 interface TranslationControlProps {
+  noteId?: string;
+  privacy?: NotePrivacy | string;
   text: string;
   sourceLanguage: string;
   targetLanguage: string;
   tone?: NoteTranslationProps['tone'];
 }
 
-export function NoteTranslation({ content, contentFormat, language, tone }: NoteTranslationProps) {
+export function NoteTranslation({
+  noteId,
+  privacy,
+  content,
+  contentFormat,
+  language,
+  tone,
+}: NoteTranslationProps) {
   const languages = getNoteTranslationLanguages(language);
   if (!languages || !content.trim()) return null;
 
@@ -39,7 +66,9 @@ export function NoteTranslation({ content, contentFormat, language, tone }: Note
   // Reset the result and any in-flight UI state when a view switches notes or languages.
   return (
     <TranslationControl
-      key={JSON.stringify([languages.sourceLanguage, languages.targetLanguage, text])}
+      key={JSON.stringify([languages.sourceLanguage, languages.targetLanguage, noteId ?? '', text])}
+      noteId={noteId}
+      privacy={privacy}
       text={text}
       tone={tone}
       {...languages}
@@ -47,7 +76,14 @@ export function NoteTranslation({ content, contentFormat, language, tone }: Note
   );
 }
 
-function TranslationControl({ text, sourceLanguage, targetLanguage, tone }: TranslationControlProps) {
+function TranslationControl({
+  noteId,
+  privacy,
+  text,
+  sourceLanguage,
+  targetLanguage,
+  tone,
+}: TranslationControlProps) {
   const { t, i18n } = useTranslation();
   const panelId = useId();
   const [translatedText, setTranslatedText] = useState('');
@@ -65,7 +101,10 @@ function TranslationControl({ text, sourceLanguage, targetLanguage, tone }: Tran
 
     setStatus('loading');
     try {
-      const result = await translateNoteText(text, sourceLanguage, targetLanguage);
+      const result =
+        noteId !== undefined || privacy !== undefined
+          ? await translateNoteText(text, sourceLanguage, targetLanguage, { noteId, privacy })
+          : await translateNoteText(text, sourceLanguage, targetLanguage);
       setTranslatedText(result.text);
       setExpanded(true);
       setStatus('idle');

@@ -75,6 +75,7 @@ export interface PreparedImportRow {
   rowIndex: number; // 1-based data row index
   sourceId?: string;
   isExistingUpdate?: boolean;
+  unchanged?: boolean;
   groupDisplay?: string;
   contentFormat: ContentFormat;
   previewContent: string;
@@ -92,6 +93,7 @@ export interface PreparedImportResult {
   validCount: number;
   errorCount: number;
   duplicateCount: number;
+  unchangedCount: number;
   batchCount: number;
 }
 
@@ -468,6 +470,80 @@ function makeExactContentLocationKey(
 function makeVisibleContentLocationKey(lat: number, lng: number, visibleText: string): string {
   const normalizedVisible = visibleText.replace(/\s+/g, ' ').trim().toLowerCase();
   return `${lat.toFixed(6)},${lng.toFixed(6)}|${normalizedVisible}`;
+}
+
+function toComparableMillis(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'object') {
+    const candidate = value as { toMillis?: () => number; seconds?: number };
+    if (typeof candidate.toMillis === 'function') {
+      try {
+        return candidate.toMillis();
+      } catch {
+        return null;
+      }
+    }
+    if (typeof candidate.seconds === 'number') {
+      return candidate.seconds * 1000;
+    }
+  }
+  return null;
+}
+
+export function hasExistingNoteChanged(
+  existing: Note,
+  payload: ValidatedNotePayload
+): boolean {
+  const existingType = existing.type || 'text';
+  if (existingType !== payload.type) return true;
+
+  if ((existing.content ?? '') !== payload.content) return true;
+
+  const existingFormat: ContentFormat = existing.contentFormat === 'markdown' ? 'markdown' : 'plain';
+  if (existingFormat !== payload.contentFormat) return true;
+
+  if ((existing.audioUrl ?? '') !== (payload.audioUrl ?? '')) return true;
+
+  const existingLat = existing.location?.lat;
+  const existingLng = existing.location?.lng;
+  if (
+    typeof existingLat !== 'number' ||
+    typeof existingLng !== 'number' ||
+    Math.abs(existingLat - payload.location.lat) > 1e-7 ||
+    Math.abs(existingLng - payload.location.lng) > 1e-7
+  ) {
+    return true;
+  }
+
+  if ((existing.privacy || 'public') !== payload.privacy) return true;
+  if ((existing.color ?? '').toLowerCase() !== payload.color.toLowerCase()) return true;
+  if ((existing.emoji ?? '') !== payload.emoji) return true;
+  if ((existing.language ?? '') !== payload.language) return true;
+  if ((existing.authorName ?? '') !== payload.authorName) return true;
+  if ((existing.moderationState || 'visible') !== payload.moderationState) return true;
+
+  const existingExpiresMs = toComparableMillis(existing.expiresAt);
+  const payloadExpiresMs = toComparableMillis(payload.expiresAt);
+  if (existingExpiresMs !== payloadExpiresMs) return true;
+
+  const existingGroup = normalizeGroupName(existing.group);
+  if (payload.clearGroup) {
+    if (existingGroup) return true;
+  } else if (payload.group !== undefined) {
+    if ((existingGroup ?? '') !== payload.group) return true;
+  }
+
+  if (payload.customUpdatedAt) {
+    const existingUpdatedMs = toComparableMillis(existing.updatedAt ?? existing.createdAt);
+    const nextUpdatedMs = payload.customUpdatedAt.toMillis();
+    if (existingUpdatedMs === null || Math.abs(existingUpdatedMs - nextUpdatedMs) > 1000) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export function validateAndPrepareNotes(
@@ -901,6 +977,29 @@ export function validateAndPrepareNotes(
       ...(clearGroup ? { clearGroup: true } : {}),
     };
 
+    if (isExistingUpdate && existingNote && !hasExistingNoteChanged(existingNote, payload)) {
+      return {
+        rowIndex,
+        sourceId: sourceId || undefined,
+        isExistingUpdate: true,
+        unchanged: true,
+        groupDisplay,
+        contentFormat,
+        previewContent: content,
+        visibleLength,
+        storageLength,
+        raw: rawObj,
+        status: 'duplicate',
+        errors: [],
+        warnings: [
+          i18n.t('csv.errors.unchanged_existing_firestore', {
+            id: sourceId,
+            defaultValue: 'Note "{{id}}" matches Firestore with no changes (skipped).',
+          }),
+        ],
+      };
+    }
+
     return {
       rowIndex,
       sourceId: sourceId || undefined,
@@ -921,6 +1020,7 @@ export function validateAndPrepareNotes(
   const validCount = preparedRows.filter((r) => r.status === 'valid').length;
   const errorCount = preparedRows.filter((r) => r.status === 'error').length;
   const duplicateCount = preparedRows.filter((r) => r.status === 'duplicate').length;
+  const unchangedCount = preparedRows.filter((r) => r.unchanged).length;
   const safeBatchSize = Math.max(1, Math.min(500, defaults.batchSize || 20));
   const batchCount = validCount > 0 ? Math.ceil(validCount / safeBatchSize) : 0;
 
@@ -929,6 +1029,7 @@ export function validateAndPrepareNotes(
     validCount,
     errorCount,
     duplicateCount,
+    unchangedCount,
     batchCount,
   };
 }

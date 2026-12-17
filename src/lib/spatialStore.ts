@@ -16,6 +16,12 @@ import {
 import type { Note } from '../types';
 import { isNoteExpired } from './expiration';
 import {
+  isFirestoreQuotaBlocked,
+  isQuotaExhaustedError,
+  notifyFirestoreQuotaExhausted,
+  notifyFirestoreRecovered,
+} from './firestoreResilience';
+import {
   buildNoteDetailVersion,
   buildSpatialCellChangesQuery,
   buildSpatialCellMetaRef,
@@ -460,6 +466,9 @@ export class SpatialSessionStore {
     if (!target) {
       return this.getScopeSnapshot(scopeKey);
     }
+    if (isFirestoreQuotaBlocked()) {
+      return this.getScopeSnapshot(scopeKey);
+    }
     if (target.mode === 'clusters') {
       await this.ensureCoarseClusterCells(scopeKey, target.desiredCoarseKeys);
       this.emit();
@@ -548,14 +557,19 @@ export class SpatialSessionStore {
   async handleOnline(): Promise<void> {
     if (!this.isOffline) return;
     this.isOffline = false;
+    if (isFirestoreQuotaBlocked()) {
+      this.emit();
+      return;
+    }
     this.reconcileActiveCellListeners();
     await this.resyncActiveCells('offline_reconcile');
   }
 
   async handleVisibilityResume(): Promise<void> {
     this.pruneExpiredNotesLocally();
+    if (this.isOffline || isFirestoreQuotaBlocked()) return;
     await this.syncServerClock();
-    if (this.isOffline) return;
+    if (this.isOffline || isFirestoreQuotaBlocked()) return;
     this.reconcileActiveCellListeners();
     await this.resyncActiveCells();
   }
@@ -745,6 +759,10 @@ export class SpatialSessionStore {
       return cachedPin;
     }
 
+    if (isFirestoreQuotaBlocked()) {
+      return cachedPin ?? null;
+    }
+
     const existingFlight = this.inFlightDetails.get(noteId);
     if (existingFlight) {
       return existingFlight;
@@ -756,6 +774,7 @@ export class SpatialSessionStore {
         this.metrics.requests += 1;
         const fullNote = await this.adapter.fetchFullNoteById(noteId);
         if (epoch !== this.authEpoch) return null;
+        notifyFirestoreRecovered();
 
         if (
           !fullNote ||
@@ -792,6 +811,10 @@ export class SpatialSessionStore {
         this.emit();
         return merged;
       } catch (err) {
+        if (isQuotaExhaustedError(err)) {
+          notifyFirestoreQuotaExhausted();
+          return cachedPin ?? null;
+        }
         if (isPermissionDenied(err)) {
           if (cachedPin) {
             this.removeNoteFromCellMembership(noteId, cachedPin.spatialCellKey);
@@ -946,6 +969,10 @@ export class SpatialSessionStore {
     }
 
     // 2. Attach listeners for active cells up to MAX_ACTIVE_CELL_LISTENERS
+    if (this.isOffline || isFirestoreQuotaBlocked()) {
+      this.metrics.activeListeners = this.activeListeners.size;
+      return;
+    }
     for (const cellKey of desired) {
       if (this.activeListeners.has(cellKey)) continue;
       if (this.activeListeners.size >= this.maxActiveListeners) break;
@@ -956,6 +983,7 @@ export class SpatialSessionStore {
         cellKey,
         (meta) => {
           if (epoch !== this.authEpoch) return;
+          notifyFirestoreRecovered();
           void this.handleCellMetaUpdate(cellKey, meta, epoch);
         },
         (error) => {
@@ -969,7 +997,9 @@ export class SpatialSessionStore {
             entry.status = entry.noteIds.size > 0 ? 'stale' : 'failed';
             entry.error = error instanceof Error ? error.message : String(error);
           }
-          if (isOfflineNetworkError(error)) {
+          if (isQuotaExhaustedError(error)) {
+            notifyFirestoreQuotaExhausted();
+          } else if (isOfflineNetworkError(error)) {
             this.handleOffline();
           }
           this.emit();
@@ -990,7 +1020,7 @@ export class SpatialSessionStore {
     scopeKey: string,
     coarseKeys: string[]
   ): Promise<void> {
-    if (coarseKeys.length === 0 || this.isOffline) return;
+    if (coarseKeys.length === 0 || this.isOffline || isFirestoreQuotaBlocked()) return;
     const pending = new Set<Promise<void>>();
     const now = this.nowMs();
     const toFetch: string[] = [];
@@ -1023,7 +1053,11 @@ export class SpatialSessionStore {
     } catch (error) {
       if (this.authEpoch !== epoch || this.scopes.get(scopeKey) !== current) return;
       this.scopeErrors.set(scopeKey, String(error));
-      if (isOfflineNetworkError(error)) this.handleOffline();
+      if (isQuotaExhaustedError(error)) {
+        notifyFirestoreQuotaExhausted();
+      } else if (isOfflineNetworkError(error)) {
+        this.handleOffline();
+      }
     }
   }
 
@@ -1031,6 +1065,7 @@ export class SpatialSessionStore {
     this.metrics.requests += Math.ceil(toFetch.length / 30);
     const fetched = await this.adapter.fetchClusterCells(toFetch);
     if (epoch !== this.authEpoch) return;
+    notifyFirestoreRecovered();
 
     const foundMap = new Map<string, SpatialClusterCellDoc>();
     for (const doc of fetched) {
@@ -1074,7 +1109,7 @@ export class SpatialSessionStore {
 
   private async ensurePinCells(scopeKey: string, cellKeys: string[]): Promise<void> {
     if (cellKeys.length === 0) return;
-    if (this.isOffline) return;
+    if (this.isOffline || isFirestoreQuotaBlocked()) return;
     const epoch = this.authEpoch;
 
     const tasks: Array<Promise<void>> = [];
@@ -1087,14 +1122,24 @@ export class SpatialSessionStore {
         if (!this.activeListeners.has(cellKey)) {
           tasks.push(
             (async () => {
-              if (epoch !== this.authEpoch) return;
-              const meta = await this.runLimited(async () => {
-                if (epoch !== this.authEpoch) return null;
-                this.metrics.requests += 1;
-                return this.adapter.getCellMeta(cellKey);
-              });
-              if (epoch !== this.authEpoch) return;
-              await this.handleCellMetaUpdate(cellKey, meta, epoch);
+              if (epoch !== this.authEpoch || isFirestoreQuotaBlocked()) return;
+              try {
+                const meta = await this.runLimited(async () => {
+                  if (epoch !== this.authEpoch) return null;
+                  this.metrics.requests += 1;
+                  return this.adapter.getCellMeta(cellKey);
+                });
+                if (epoch !== this.authEpoch) return;
+                notifyFirestoreRecovered();
+                await this.handleCellMetaUpdate(cellKey, meta, epoch);
+              } catch (err) {
+                if (isQuotaExhaustedError(err)) {
+                  notifyFirestoreQuotaExhausted();
+                  this.scopeErrors.set(scopeKey, err instanceof Error ? err.message : String(err));
+                } else if (isOfflineNetworkError(err)) {
+                  this.handleOffline();
+                }
+              }
             })()
           );
         }
@@ -1119,13 +1164,15 @@ export class SpatialSessionStore {
     epoch: number,
     scopeKey?: string
   ): Promise<void> {
+    if (isFirestoreQuotaBlocked()) return Promise.resolve();
     const existing = this.inFlightCells.get(cellKey);
     if (existing) return existing;
 
     const promise = this.runLimited(async () => {
-      if (epoch !== this.authEpoch) return;
+      if (epoch !== this.authEpoch || isFirestoreQuotaBlocked()) return;
       try {
         await this.syncCellFromMeta(cellKey, epoch);
+        notifyFirestoreRecovered();
         if (scopeKey) {
           this.scopeErrors.set(scopeKey, null);
         }
@@ -1140,7 +1187,9 @@ export class SpatialSessionStore {
           entry.status = entry.noteIds.size > 0 ? 'stale' : 'failed';
           entry.error = message;
         }
-        if (isOfflineNetworkError(err)) {
+        if (isQuotaExhaustedError(err)) {
+          notifyFirestoreQuotaExhausted();
+        } else if (isOfflineNetworkError(err)) {
           this.handleOffline();
         }
       }
@@ -1175,6 +1224,7 @@ export class SpatialSessionStore {
   }
 
   private async resyncActiveCells(recoveryReason?: RecoveryReloadReason): Promise<void> {
+    if (isFirestoreQuotaBlocked()) return;
     // A live metadata listener already receives changes during background tabs.
     const activeKeys = Array.from(this.getAllDesiredPinCellKeys()).filter(
       key => recoveryReason || !this.activeListeners.has(key)
@@ -1184,7 +1234,7 @@ export class SpatialSessionStore {
     const epoch = this.authEpoch;
     await Promise.all(
       activeKeys.map(async (key) => {
-        if (epoch !== this.authEpoch) return;
+        if (epoch !== this.authEpoch || isFirestoreQuotaBlocked()) return;
         const entry = this.cells.get(key);
         try {
           const meta = await this.runLimited(async () => {
@@ -1195,12 +1245,15 @@ export class SpatialSessionStore {
             return this.adapter.getCellMeta(key);
           });
           if (epoch !== this.authEpoch || meta === undefined) return;
+          notifyFirestoreRecovered();
           if (recoveryReason && entry && meta && meta.revision !== entry.revision) {
             // Delta or reconciliation handles recovery
           }
           await this.handleCellMetaUpdate(key, meta, epoch);
         } catch (err) {
-          if (isOfflineNetworkError(err)) {
+          if (isQuotaExhaustedError(err)) {
+            notifyFirestoreQuotaExhausted();
+          } else if (isOfflineNetworkError(err)) {
             this.handleOffline();
           }
         }

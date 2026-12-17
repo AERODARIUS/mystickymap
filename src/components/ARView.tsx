@@ -174,6 +174,8 @@ export const ARView = ({
                       </div>
                       <div className="text-[13px] leading-snug font-medium max-h-48 overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin">
                         <NoteContent
+                          noteId={note.id}
+                          privacy={note.privacy}
                           content={note.content || ''}
                           contentFormat={note.contentFormat}
                           language={note.language}
