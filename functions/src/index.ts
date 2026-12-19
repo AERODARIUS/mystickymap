@@ -4,6 +4,7 @@ import * as logger from "firebase-functions/logger";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldPath, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { onSchedule } from "firebase-functions/v2/scheduler";
+import { claimMaintenance, sweepAreas } from "./maintenance";
 import { contactEmailConfig, deliverContactMessage } from "./contact";
 import { handleLogErrorRequest } from "./errorLogging";
 import {
@@ -133,16 +134,15 @@ export const onNoteWrittenSpatial = onDocumentWritten(
   }
 );
 
-const MAINTENANCE_LEASE_MS = 10 * 60 * 1000;
 const EXPIRED_PAGE_LIMIT = 250;
 const EXPIRED_MAX_PER_RUN = 1000;
-const EXPIRED_SYNC_CONCURRENCY = 10;
 
 // The initial pass is resumable and reads only IDs before reconciling each
 // canonical note in its own transaction. Subsequent hourly ticks perform 2
 // reads when idle and sweep expired rows in bounded concurrent batches.
 export const maintainSpatialCounts = onSchedule({
-  schedule: "every 1 hours",
+  schedule: "0 * * * *",
+  timeZone: "UTC",
   region: "us-west2",
   memory: "256MiB",
   minInstances: 0,
@@ -161,32 +161,28 @@ export const maintainSpatialCounts = onSchedule({
     return;
   }
 
-  let lockHeld = false;
+  let lease: Awaited<ReturnType<typeof claimMaintenance>> = null;
   try {
     if (!state?.complete) {
-      await checkpoint.set({ lockUntilMs: nowMs + MAINTENANCE_LEASE_MS }, { merge: true });
-      lockHeld = true;
-
+      lease = await claimMaintenance(checkpoint, nowMs);
+      if (!lease) return;
+    }
+    if (lease && !lease.state?.complete) {
       let query = db.collection("notes").orderBy(FieldPath.documentId()).select().limit(750);
-      if (state?.cursor) query = query.startAfter(state.cursor);
+      if (lease.state?.cursor) query = query.startAfter(lease.state.cursor);
       const page = await query.get();
       let processed = 0;
       for (const note of page.docs) {
         await syncNoteSpatialProjection(db, note.id);
         if (++processed % 50 === 0) {
-          await checkpoint.set({ cursor: note.id }, { merge: true });
+          await lease.save({ cursor: note.id });
         }
       }
-      await checkpoint.set(
-        {
-          cursor: page.docs.at(-1)?.id ?? null,
-          complete: page.size < 750,
-          lockUntilMs: 0,
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-      lockHeld = false;
+      await lease.save({
+        cursor: page.docs.at(-1)?.id ?? null,
+        complete: page.size < 750,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
       logger.info("Spatial counts initialized", { processed, complete: page.size < 750 });
     }
 
@@ -201,21 +197,18 @@ export const maintainSpatialCounts = onSchedule({
         .where("expiresAt", ">", Timestamp.fromMillis(0))
         .where("expiresAt", "<=", nowTs)
         .orderBy("expiresAt")
-        .select()
+        .select("coarseKeys")
         .limit(pageSize)
         .get();
 
       if (expired.empty) break;
 
-      if (!lockHeld) {
-        await checkpoint.set({ lockUntilMs: nowMs + MAINTENANCE_LEASE_MS }, { merge: true });
-        lockHeld = true;
-      }
-
-      for (let i = 0; i < expired.docs.length; i += EXPIRED_SYNC_CONCURRENCY) {
-        const slice = expired.docs.slice(i, i + EXPIRED_SYNC_CONCURRENCY);
-        await Promise.all(slice.map((entry) => syncNoteSpatialProjection(db, entry.id, nowMs)));
-      }
+      lease ??= await claimMaintenance(checkpoint, nowMs);
+      if (!lease) return;
+      await sweepAreas(expired.docs.map(entry => ({
+        id: entry.id,
+        area: entry.data().coarseKeys?.["2"] ?? "legacy",
+      })), id => syncNoteSpatialProjection(db, id, nowMs));
 
       expiredProcessed += expired.docs.length;
       if (expired.docs.length < pageSize) break;
@@ -225,15 +218,7 @@ export const maintainSpatialCounts = onSchedule({
       logger.info("Cleaned up expired spatial projections", { expiredProcessed });
     }
   } finally {
-    if (lockHeld) {
-      await checkpoint.set(
-        {
-          lockUntilMs: 0,
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      ).catch(() => {});
-    }
+    if (lease) await lease.release();
   }
 });
 

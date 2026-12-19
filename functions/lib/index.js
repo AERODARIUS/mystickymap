@@ -40,6 +40,7 @@ const logger = __importStar(require("firebase-functions/logger"));
 const app_1 = require("firebase-admin/app");
 const firestore_2 = require("firebase-admin/firestore");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
+const maintenance_1 = require("./maintenance");
 const contact_1 = require("./contact");
 const errorLogging_1 = require("./errorLogging");
 const spatial_1 = require("./spatial");
@@ -137,15 +138,14 @@ exports.onNoteWrittenSpatial = (0, firestore_1.onDocumentWritten)({
         throw err;
     }
 });
-const MAINTENANCE_LEASE_MS = 10 * 60 * 1000;
 const EXPIRED_PAGE_LIMIT = 250;
 const EXPIRED_MAX_PER_RUN = 1000;
-const EXPIRED_SYNC_CONCURRENCY = 10;
 // The initial pass is resumable and reads only IDs before reconciling each
 // canonical note in its own transaction. Subsequent hourly ticks perform 2
 // reads when idle and sweep expired rows in bounded concurrent batches.
 exports.maintainSpatialCounts = (0, scheduler_1.onSchedule)({
-    schedule: "every 1 hours",
+    schedule: "0 * * * *",
+    timeZone: "UTC",
     region: "us-west2",
     memory: "256MiB",
     minInstances: 0,
@@ -162,29 +162,30 @@ exports.maintainSpatialCounts = (0, scheduler_1.onSchedule)({
         });
         return;
     }
-    let lockHeld = false;
+    let lease = null;
     try {
         if (!state?.complete) {
-            await checkpoint.set({ lockUntilMs: nowMs + MAINTENANCE_LEASE_MS }, { merge: true });
-            lockHeld = true;
+            lease = await (0, maintenance_1.claimMaintenance)(checkpoint, nowMs);
+            if (!lease)
+                return;
+        }
+        if (lease && !lease.state?.complete) {
             let query = db.collection("notes").orderBy(firestore_2.FieldPath.documentId()).select().limit(750);
-            if (state?.cursor)
-                query = query.startAfter(state.cursor);
+            if (lease.state?.cursor)
+                query = query.startAfter(lease.state.cursor);
             const page = await query.get();
             let processed = 0;
             for (const note of page.docs) {
                 await (0, spatial_1.syncNoteSpatialProjection)(db, note.id);
                 if (++processed % 50 === 0) {
-                    await checkpoint.set({ cursor: note.id }, { merge: true });
+                    await lease.save({ cursor: note.id });
                 }
             }
-            await checkpoint.set({
+            await lease.save({
                 cursor: page.docs.at(-1)?.id ?? null,
                 complete: page.size < 750,
-                lockUntilMs: 0,
                 updatedAt: firestore_2.FieldValue.serverTimestamp(),
-            }, { merge: true });
-            lockHeld = false;
+            });
             logger.info("Spatial counts initialized", { processed, complete: page.size < 750 });
         }
         let expiredProcessed = 0;
@@ -198,19 +199,18 @@ exports.maintainSpatialCounts = (0, scheduler_1.onSchedule)({
                 .where("expiresAt", ">", firestore_2.Timestamp.fromMillis(0))
                 .where("expiresAt", "<=", nowTs)
                 .orderBy("expiresAt")
-                .select()
+                .select("coarseKeys")
                 .limit(pageSize)
                 .get();
             if (expired.empty)
                 break;
-            if (!lockHeld) {
-                await checkpoint.set({ lockUntilMs: nowMs + MAINTENANCE_LEASE_MS }, { merge: true });
-                lockHeld = true;
-            }
-            for (let i = 0; i < expired.docs.length; i += EXPIRED_SYNC_CONCURRENCY) {
-                const slice = expired.docs.slice(i, i + EXPIRED_SYNC_CONCURRENCY);
-                await Promise.all(slice.map((entry) => (0, spatial_1.syncNoteSpatialProjection)(db, entry.id, nowMs)));
-            }
+            lease ?? (lease = await (0, maintenance_1.claimMaintenance)(checkpoint, nowMs));
+            if (!lease)
+                return;
+            await (0, maintenance_1.sweepAreas)(expired.docs.map(entry => ({
+                id: entry.id,
+                area: entry.data().coarseKeys?.["2"] ?? "legacy",
+            })), id => (0, spatial_1.syncNoteSpatialProjection)(db, id, nowMs));
             expiredProcessed += expired.docs.length;
             if (expired.docs.length < pageSize)
                 break;
@@ -220,12 +220,8 @@ exports.maintainSpatialCounts = (0, scheduler_1.onSchedule)({
         }
     }
     finally {
-        if (lockHeld) {
-            await checkpoint.set({
-                lockUntilMs: 0,
-                updatedAt: firestore_2.FieldValue.serverTimestamp(),
-            }, { merge: true }).catch(() => { });
-        }
+        if (lease)
+            await lease.release();
     }
 });
 exports.reconcileSpatialCell = (0, https_1.onCall)({
