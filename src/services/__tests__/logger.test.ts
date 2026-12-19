@@ -89,6 +89,22 @@ describe('logger service (Web crash & error reporting)', () => {
     expect(logger.getCircuitState().state).toBe('closed');
   });
 
+  it('keeps info local, samples warnings once, and always submits distinct errors', () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.25);
+    try {
+      logger.info('local');
+      logger.warn('filtered');
+      random.mockReturnValue(0.24);
+      logger.warn('sampled');
+      logger.error('problem');
+      logger.critical('crash');
+      expect(mockCallable.mock.calls.map(([p]) => p.severity)).toEqual(['warning', 'error', 'critical']);
+      expect(console.warn).toHaveBeenCalledTimes(3);
+    } finally {
+      random.mockRestore();
+    }
+  });
+
   it('deduplicates identical errors within the session window', async () => {
     logger.error('Repeated failure', new Error('Same error'));
     logger.error('Repeated failure', new Error('Same error'));

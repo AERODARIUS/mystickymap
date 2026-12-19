@@ -349,6 +349,8 @@ class Logger {
         });
       }
 
+      // Console-only INFO. Backend WARNINGs are not sampled a second time.
+      if (severity === LogSeverity.INFO || (severity === LogSeverity.WARNING && Math.random() >= 0.25)) return;
       logErrorCallable = this.getLogErrorCallable();
     } catch (err) {
       console.warn('Logging utility failed to prepare error payload:', err);
