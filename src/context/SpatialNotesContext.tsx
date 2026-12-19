@@ -11,7 +11,7 @@ import React, {
 } from 'react';
 import { mapQueryWindow } from '../lib/mapWindow';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { isFirestoreQuotaBlocked } from '../lib/firestoreResilience';
+import { isFirestoreQuotaBlocked, subscribeQuotaState } from '../lib/firestoreResilience';
 import {
   createFirestoreSpatialAdapter,
   SpatialSessionStore,
@@ -170,6 +170,9 @@ export function SpatialNotesProvider({
     };
 
     const unsubscribe = store.subscribe(syncSnapshots);
+    const unsubscribeQuota = subscribeQuotaState(() => {
+      if (!isFirestoreQuotaBlocked()) void store.resumeScopes();
+    });
     const markUserActive = () => {
       lastActivityAtRef.current = Date.now();
     };
@@ -230,6 +233,7 @@ export function SpatialNotesProvider({
 
     return () => {
       window.clearInterval(timer);
+      unsubscribeQuota();
       unsubscribe();
       if (typeof window !== 'undefined') {
         window.removeEventListener('offline', onOffline);

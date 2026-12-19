@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import type { User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { useQuotaRecovery } from './useQuotaRecovery';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   classifyFirestoreError,
   type FirestoreFailureCategory,
   isFirestoreQuotaBlocked,
   notifyFirestoreQuotaExhausted,
-  notifyFirestoreRecovered,
+  probeQuotaRecovery,
 } from '../lib/firestoreResilience';
 
 export type RoleResolutionStatus = 'guest' | 'loading' | 'resolved' | 'error';
@@ -20,6 +21,7 @@ interface AdminResolutionState {
 }
 
 export const useAdmin = (user: User | null) => {
+  const recovery = useQuotaRecovery();
   const currentUid = user?.uid ?? null;
   const [resolution, setResolution] = useState<AdminResolutionState | null>(null);
   const manualRetryBypassUidRef = useRef<string | null>(null);
@@ -27,6 +29,11 @@ export const useAdmin = (user: User | null) => {
   // Discard the previous session even when the same UID signs back in.
   if (resolution && resolution.uid !== currentUid) {
     setResolution(null);
+  }
+  const [lastRecovery, setLastRecovery] = useState(recovery);
+  if (lastRecovery !== recovery) {
+    setLastRecovery(recovery);
+    if (resolution?.failure === 'quota') setResolution(null);
   }
   const needsCheck = Boolean(currentUid && resolution?.uid !== currentUid);
 
@@ -54,26 +61,22 @@ export const useAdmin = (user: User | null) => {
 
     const checkAdmin = async () => {
       try {
-        // Check admins collection first (as used in firestore.rules)
-        const adminDoc = await getDoc(doc(db, 'admins', currentUid));
-        if (cancelled) return;
-        notifyFirestoreRecovered();
-
-        if (adminDoc.exists()) {
-          setResolution({ uid: currentUid, isAdmin: true, status: 'resolved' });
-          return;
+        // Only admins/{uid} is authoritative in rules. A profile can be user-created.
+        const readRole = async () => {
+          const snap = await getDocFromServer(doc(db, 'admins', currentUid));
+          if (cancelled || snap.metadata?.fromCache || snap.metadata?.hasPendingWrites) {
+            throw new Error('Unverified role response');
+          }
+          return snap.exists();
+        };
+        let verified: boolean | undefined;
+        if (bypassQuotaCooldown && isFirestoreQuotaBlocked()) {
+          const recovered = await probeQuotaRecovery(async () => { verified = await readRole(); });
+          if (cancelled) return;
+          if (!recovered) throw { code: 'resource-exhausted' };
         }
-
-        // Fallback check users collection for role
-        const userDoc = await getDoc(doc(db, 'users', currentUid));
-        if (cancelled) return;
-        notifyFirestoreRecovered();
-
-        setResolution({
-          uid: currentUid,
-          isAdmin: userDoc.exists() && userDoc.data()?.role === 'admin',
-          status: 'resolved',
-        });
+        const isAdmin = verified ?? await readRole();
+        if (!cancelled) setResolution({ uid: currentUid, isAdmin, status: 'resolved' });
       } catch (error) {
         if (cancelled) return;
         console.error('Error checking admin status:', error);

@@ -1,3 +1,4 @@
+import { useQuotaRecovery } from './useQuotaRecovery';
 import { useEffect, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -5,7 +6,6 @@ import {
   isFirestoreQuotaBlocked,
   isQuotaExhaustedError,
   notifyFirestoreQuotaExhausted,
-  notifyFirestoreRecovered,
 } from '../lib/firestoreResilience';
 import {
   CustomMapGlobalSettings,
@@ -29,6 +29,7 @@ export function useCustomMapConfig(userId?: string | null) {
   }>({ ownerKey: null, data: null });
   const [loading, setLoading] = useState(true);
 
+  const recovery = useQuotaRecovery();
   useEffect(() => {
     if (isFirestoreQuotaBlocked()) {
       const timer = window.setTimeout(() => {
@@ -47,7 +48,6 @@ export function useCustomMapConfig(userId?: string | null) {
         doc(db, 'customMapSettings', 'global'),
         (snap) => {
           if (cancelled) return;
-          notifyFirestoreRecovered();
           if (snap.exists()) {
             const data = snap.data() as Partial<CustomMapGlobalSettings>;
             setSettings({
@@ -100,7 +100,7 @@ export function useCustomMapConfig(userId?: string | null) {
       if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
       unsubscribe();
     };
-  }, []);
+  }, [recovery]);
 
   useEffect(() => {
     if (!userId || isFirestoreQuotaBlocked()) return;
@@ -113,7 +113,6 @@ export function useCustomMapConfig(userId?: string | null) {
         doc(db, 'userCustomMapUsage', userId),
         (snap) => {
           if (cancelled) return;
-          notifyFirestoreRecovered();
           if (snap.exists()) {
             setUsageState({ ownerKey: userId, data: snap.data() as UserCustomMapUsage });
           } else {
@@ -144,7 +143,7 @@ export function useCustomMapConfig(userId?: string | null) {
       cancelled = true;
       unsubscribe();
     };
-  }, [userId]);
+  }, [recovery, userId]);
 
   const usage = userId && usageState.ownerKey === userId ? usageState.data : null;
   const limits: CustomMapLimits = resolveEffectiveLimits(settings, usage);

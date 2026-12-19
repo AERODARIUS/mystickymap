@@ -135,7 +135,61 @@ export function computeJitteredBackoffMs(
   const raw = Math.min(maxMs, baseMs * Math.pow(2, safeAttempt - 1));
   if (jitterRatio <= 0) return Math.round(raw);
   const spread = (randomValue * 2 - 1) * jitterRatio;
-  return Math.max(1, Math.round(raw * (1 + spread)));
+  return Math.min(maxMs, Math.max(1, Math.round(raw * (1 + spread))));
+}
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+let checkServer: (() => Promise<unknown>) | undefined;
+let inFlight: Promise<boolean> | undefined;
+let generation = 0;
+let recovery = 0;
+export const recoveryVersion = () => recovery;
+
+function scheduleProbe() {
+  clearTimeout(timer);
+  if (!quotaTripCount || !checkServer || typeof window === 'undefined' ||
+      document.hidden || !navigator.onLine || inFlight) return;
+  timer = setTimeout(() => { void probeQuotaRecovery(); }, getQuotaCooldownRemainingMs());
+}
+
+// Exactly one timer for the application. Offline and hidden tabs wake on events.
+export function installQuotaProbe(check: () => Promise<unknown>) {
+  checkServer = check;
+  window.addEventListener('online', scheduleProbe);
+  window.addEventListener('offline', scheduleProbe);
+  document.addEventListener('visibilitychange', scheduleProbe);
+  scheduleProbe();
+  return () => {
+    checkServer = undefined;
+    clearTimeout(timer);
+    window.removeEventListener('online', scheduleProbe);
+    window.removeEventListener('offline', scheduleProbe);
+    document.removeEventListener('visibilitychange', scheduleProbe);
+  };
+}
+
+export function probeQuotaRecovery(manualCheck?: () => Promise<unknown>): Promise<boolean> {
+  if (inFlight) return inFlight;
+  const check = manualCheck ?? checkServer;
+  if (!quotaTripCount || !check || (!manualCheck && (getQuotaCooldownRemainingMs() ||
+      document.hidden || !navigator.onLine))) return Promise.resolve(false);
+  const ticket = generation;
+  clearTimeout(timer);
+  inFlight = Promise.resolve().then(check).then(() => {
+    if (ticket !== generation) return false;
+    notifyFirestoreRecovered();
+    return true;
+  }).catch(() => {
+    if (ticket === generation) {
+      quotaBlockedUntilMs = 0;
+      notifyFirestoreQuotaExhausted();
+    }
+    return false;
+  }).finally(() => {
+    inFlight = undefined;
+    scheduleProbe();
+  });
+  return inFlight;
 }
 
 function emitQuotaStateChange(): void {
@@ -160,6 +214,7 @@ export function notifyFirestoreQuotaExhausted(
       tripCount: quotaTripCount,
     };
   }
+  generation++;
   quotaTripCount += 1;
   const cooldownMs = computeJitteredBackoffMs(
     quotaTripCount,
@@ -169,6 +224,7 @@ export function notifyFirestoreQuotaExhausted(
     randomValue
   );
   quotaBlockedUntilMs = nowMs + cooldownMs;
+  scheduleProbe();
   emitQuotaStateChange();
   return {
     blockedUntilMs: quotaBlockedUntilMs,
@@ -179,13 +235,16 @@ export function notifyFirestoreQuotaExhausted(
 
 export function notifyFirestoreRecovered(): void {
   if (quotaTripCount === 0 && quotaBlockedUntilMs === 0) return;
+  clearTimeout(timer);
+  generation++;
+  recovery++;
   quotaTripCount = 0;
   quotaBlockedUntilMs = 0;
   emitQuotaStateChange();
 }
 
 export function isFirestoreQuotaBlocked(nowMs: number = Date.now()): boolean {
-  return quotaBlockedUntilMs > nowMs;
+  return quotaBlockedUntilMs > nowMs || (quotaTripCount > 0 && Boolean(checkServer || inFlight));
 }
 
 export function getQuotaCooldownRemainingMs(nowMs: number = Date.now()): number {
@@ -216,5 +275,7 @@ export function resetQuotaResilienceForTests(): void {
   maxQuotaCooldownMs = MAX_QUOTA_COOLDOWN_MS;
   quotaTripCount = 0;
   quotaBlockedUntilMs = 0;
+  generation++;
+  clearTimeout(timer);
   quotaListeners.clear();
 }

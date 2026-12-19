@@ -19,7 +19,6 @@ import {
   isFirestoreQuotaBlocked,
   isQuotaExhaustedError,
   notifyFirestoreQuotaExhausted,
-  notifyFirestoreRecovered,
 } from './firestoreResilience';
 import {
   buildNoteDetailVersion,
@@ -782,7 +781,6 @@ export class SpatialSessionStore {
         this.metrics.requests += 1;
         const fullNote = await this.adapter.fetchFullNoteById(noteId);
         if (epoch !== this.authEpoch) return null;
-        notifyFirestoreRecovered();
 
         if (
           !fullNote ||
@@ -992,7 +990,6 @@ export class SpatialSessionStore {
         cellKey,
         (meta) => {
           if (epoch !== this.authEpoch) return;
-          notifyFirestoreRecovered();
           void this.handleCellMetaUpdate(cellKey, meta, epoch);
         },
         (error) => {
@@ -1074,7 +1071,6 @@ export class SpatialSessionStore {
     this.metrics.requests += Math.ceil(toFetch.length / 30);
     const fetched = await this.adapter.fetchClusterCells(toFetch);
     if (epoch !== this.authEpoch) return;
-    notifyFirestoreRecovered();
 
     const foundMap = new Map<string, SpatialClusterCellDoc>();
     for (const doc of fetched) {
@@ -1139,7 +1135,6 @@ export class SpatialSessionStore {
                   return this.adapter.getCellMeta(cellKey);
                 });
                 if (epoch !== this.authEpoch) return;
-                notifyFirestoreRecovered();
                 await this.handleCellMetaUpdate(cellKey, meta, epoch);
               } catch (err) {
                 if (isQuotaExhaustedError(err)) {
@@ -1181,7 +1176,6 @@ export class SpatialSessionStore {
       if (epoch !== this.authEpoch || isFirestoreQuotaBlocked()) return;
       try {
         await this.syncCellFromMeta(cellKey, epoch);
-        notifyFirestoreRecovered();
         if (scopeKey) {
           this.scopeErrors.set(scopeKey, null);
         }
@@ -1254,7 +1248,6 @@ export class SpatialSessionStore {
             return this.adapter.getCellMeta(key);
           });
           if (epoch !== this.authEpoch || meta === undefined) return;
-          notifyFirestoreRecovered();
           if (recoveryReason && entry && meta && meta.revision !== entry.revision) {
             // Delta or reconciliation handles recovery
           }

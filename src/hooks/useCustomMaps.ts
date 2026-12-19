@@ -1,3 +1,4 @@
+import { useQuotaRecovery } from './useQuotaRecovery';
 import { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore';
@@ -6,7 +7,6 @@ import {
   isFirestoreQuotaBlocked,
   isQuotaExhaustedError,
   notifyFirestoreQuotaExhausted,
-  notifyFirestoreRecovered,
 } from '../lib/firestoreResilience';
 import { CustomMap } from '../types';
 
@@ -28,6 +28,7 @@ export function useCustomMaps(user: User | null, enabled: boolean = true) {
     error: null,
   });
 
+  const recovery = useQuotaRecovery();
   useEffect(() => {
     if (!userId || !enabled) return;
     if (isFirestoreQuotaBlocked()) return;
@@ -47,7 +48,6 @@ export function useCustomMaps(user: User | null, enabled: boolean = true) {
         q,
         (snapshot) => {
           if (cancelled) return;
-          notifyFirestoreRecovered();
           const items = snapshot.docs.map((docSnap) => ({
             id: docSnap.id,
             ...docSnap.data(),
@@ -90,7 +90,7 @@ export function useCustomMaps(user: User | null, enabled: boolean = true) {
       if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
       unsubscribe();
     };
-  }, [userId, enabled]);
+  }, [recovery, userId, enabled]);
 
   const isActive = Boolean(userId && enabled);
   const isSynced = state.scopeKey === scopeKey;

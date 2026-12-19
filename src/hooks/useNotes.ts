@@ -1,3 +1,4 @@
+import { useQuotaRecovery } from './useQuotaRecovery';
 import { useImportActivity } from './useImportActivity';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { User } from 'firebase/auth';
@@ -18,7 +19,6 @@ import {
   isPermissionDeniedError as isResiliencePermissionDenied,
   isQuotaExhaustedError,
   notifyFirestoreQuotaExhausted,
-  notifyFirestoreRecovered,
 } from '../lib/firestoreResilience';
 
 const QUERY_CLOCK_SKEW_BUFFER_MS = 30_000;
@@ -177,6 +177,7 @@ export const useNotes = (
   }, [userId, skipPublic, recomputePartition, getAlignedNowMs, syncServerClock]);
 
   // Pre-align clock offset with authoritative server UTC time on mount
+  const recovery = useQuotaRecovery();
   useEffect(() => {
     void syncServerClock();
   }, [syncServerClock]);
@@ -317,7 +318,6 @@ export const useNotes = (
         publicQuery,
         (snapshot) => {
           if (!isActive) return;
-          notifyFirestoreRecovered();
           skewStateRef.current.attempt = 0;
           skewStateRef.current.serverSynced = false;
           skewStateRef.current.minAnchorMs = 0;
@@ -343,7 +343,7 @@ export const useNotes = (
       publicReady.current = false;
       unsubscribePublic?.();
     };
-  }, [isAuthReady, pauseAll, skipPublic, mapBounds, userId, queryCycle, recomputePartition,
+  }, [recovery, isAuthReady, pauseAll, skipPublic, mapBounds, userId, queryCycle, recomputePartition,
     getAlignedNowMs, syncServerClock, finishIfReady]);
 
   // Map pans must never reconnect the owner's subscription.
@@ -369,7 +369,6 @@ export const useNotes = (
         ownerQuery,
         (snapshot) => {
           if (!isActive) return;
-          notifyFirestoreRecovered();
           ownerDocsRef.current = snapshot.docs.map((docSnap) => ({
             id: docSnap.id,
             ...docSnap.data(),
@@ -409,7 +408,7 @@ export const useNotes = (
       ownerDocsRef.current = [];
       unsubscribeOwner?.();
     };
-  }, [isAuthReady, pauseAll, userId, ownerLimit, recomputePartition, getAlignedNowMs, finishIfReady]);
+  }, [recovery, isAuthReady, pauseAll, userId, ownerLimit, recomputePartition, getAlignedNowMs, finishIfReady]);
 
   return { notes, myNotes, loading, refresh, hasMoreMyNotes, loadMoreMyNotes };
 };

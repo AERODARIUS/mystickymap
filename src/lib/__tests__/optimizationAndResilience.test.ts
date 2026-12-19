@@ -480,7 +480,7 @@ describe('Frontend quota resilience, SpatialNotesContext idle guard & CSV skip',
       return {
         ...actual,
         doc: (_db: unknown, col: string, id: string) => ({ path: `${col}/${id}` }),
-        getDoc: (...args: unknown[]) => getDocMock(...args),
+        getDocFromServer: (...args: unknown[]) => getDocMock(...args),
       };
     });
 

@@ -18,7 +18,7 @@ const { getDocMock, fetchAndActivateMock, ensureInitializedMock, getValueMock, r
 
 vi.mock('firebase/firestore', () => ({
   doc: (_db: unknown, collection: string, id: string) => ({ path: `${collection}/${id}` }),
-  getDoc: (...args: unknown[]) => getDocMock(...args),
+  getDocFromServer: (...args: unknown[]) => getDocMock(...args),
 }));
 
 vi.mock('../../firebase', () => ({
@@ -127,7 +127,16 @@ describe('useAdmin race conditions and failure handling', () => {
     expect(probe).toHaveAttribute('data-status', 'loading');
     await waitFor(() => expect(probe).toHaveAttribute('data-status', 'resolved'));
     expect(probe).toHaveAttribute('data-admin', 'false');
-    expect(getDocMock).toHaveBeenLastCalledWith({ path: 'users/returning' });
+    expect(getDocMock).toHaveBeenLastCalledWith({ path: 'admins/returning' });
+  });
+
+  it('never grants access from cached snapshots or a user-created role', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    getDocMock.mockResolvedValueOnce({ exists: () => true, metadata: { fromCache: true } });
+    render(<AdminProbe user={{ uid: 'cached' } as User} />);
+    await waitFor(() => expect(screen.getByTestId('admin-probe')).toHaveAttribute('data-status', 'error'));
+    expect(screen.getByTestId('admin-probe')).toHaveAttribute('data-admin', 'false');
+    expect(getDocMock).toHaveBeenCalledTimes(1);
   });
 
   it('marks roleStatus as error when lookup fails instead of falling through as a confirmed non-admin', async () => {

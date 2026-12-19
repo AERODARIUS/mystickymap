@@ -39,6 +39,7 @@ vi.mock('firebase/firestore', async () => {
     ...actual,
     doc: (_db: unknown, collection: string, id: string) => ({ path: `${collection}/${id}` }),
     getDoc: (...args: unknown[]) => getDocMock(...args),
+    getDocFromServer: (...args: unknown[]) => getDocMock(...args),
   };
 });
 

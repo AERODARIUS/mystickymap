@@ -23,7 +23,7 @@ import {
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import { shouldUseFirebaseEmulators } from './lib/firebaseTarget';
 import { emulators } from '../firebase.emulators.json';
-import { connectFirestoreEmulator, initializeFirestore, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { doc, getDocFromServer, connectFirestoreEmulator, initializeFirestore, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { getRemoteConfig, fetchAndActivate, ensureInitialized, getValue, RemoteConfig } from 'firebase/remote-config';
 import { getAnalytics, logEvent as firebaseLogEvent, isSupported, Analytics } from 'firebase/analytics';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -90,6 +90,11 @@ export async function logAnalyticsEvent(eventName: string, eventParams?: Record<
 export const db = initializeFirestore(app, {
   experimentalForceLongPolling: true,
 }, local ? '(default)' : firebaseConfig.firestoreDatabaseId);
+
+if (!isTestRuntime && typeof window !== 'undefined') {
+  const dispose = installQuotaProbe(() => getDocFromServer(doc(db, 'test', 'connection')));
+  import.meta.hot?.dispose(dispose);
+}
 
 export const importTarget = {
   origin: local ? 'http://' + emulators.firestore.host + ':' + emulators.firestore.port : 'https://firestore.googleapis.com',
@@ -288,6 +293,7 @@ export {
 import { logger } from './services/logger';
 import {
   isQuotaExhaustedError,
+  installQuotaProbe,
   notifyFirestoreQuotaExhausted,
 } from './lib/firestoreResilience';
 
