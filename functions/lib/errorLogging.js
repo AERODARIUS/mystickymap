@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CRITICAL_RETENTION_DAYS = exports.NORMAL_RETENTION_DAYS = exports.MAX_METADATA_ARRAY = exports.MAX_METADATA_KEYS = exports.MAX_METADATA_DEPTH = exports.MAX_METADATA_BYTES = exports.MAX_APP_VERSION_LENGTH = exports.MAX_BROWSER_LENGTH = exports.MAX_SOURCE_LENGTH = exports.MAX_ROUTE_LENGTH = exports.MAX_STACK_LENGTH = exports.MAX_MESSAGE_LENGTH = exports.MAX_TOTAL_PAYLOAD_BYTES = void 0;
+exports.LogWriteBudget = exports.CRITICAL_RETENTION_DAYS = exports.NORMAL_RETENTION_DAYS = exports.MAX_METADATA_ARRAY = exports.MAX_METADATA_KEYS = exports.MAX_METADATA_DEPTH = exports.MAX_METADATA_BYTES = exports.MAX_APP_VERSION_LENGTH = exports.MAX_BROWSER_LENGTH = exports.MAX_SOURCE_LENGTH = exports.MAX_ROUTE_LENGTH = exports.MAX_STACK_LENGTH = exports.MAX_MESSAGE_LENGTH = exports.MAX_TOTAL_PAYLOAD_BYTES = void 0;
 exports.resetErrorLoggingStateForTests = resetErrorLoggingStateForTests;
 exports.validateAndSanitizeErrorPayload = validateAndSanitizeErrorPayload;
 exports.shouldPersistLogToFirestore = shouldPersistLogToFirestore;
@@ -80,26 +80,15 @@ const MAX_CALLS_PER_MINUTE_ANON = 6;
 const DEDUP_WINDOW_MS = 60000;
 const MAX_DEDUP_ENTRIES = 500;
 const MAX_CALLER_ENTRIES = 1000;
-const GLOBAL_BUDGET_SYNC_MS = 30000;
+const RESERVATION_SIZE = 5;
 const DEFAULT_GLOBAL_WRITES_PER_MINUTE = 40;
 const DEFAULT_CRITICAL_GLOBAL_WRITES_PER_MINUTE = 120;
 const callerWindows = new Map();
 const recentFingerprints = new Map();
-let globalBucketCache = {
-    windowMinute: -1,
-    count: 0,
-    syncedAtMs: 0,
-    pendingIncrement: 0,
-};
 function resetErrorLoggingStateForTests() {
     callerWindows.clear();
     recentFingerprints.clear();
-    globalBucketCache = {
-        windowMinute: -1,
-        count: 0,
-        syncedAtMs: 0,
-        pendingIncrement: 0,
-    };
+    budget = new LogWriteBudget();
 }
 function scrubInlineSecrets(text) {
     return text
@@ -309,76 +298,61 @@ function computeErrorLogExpiresAt(severity, nowMs = Date.now()) {
     const days = severity === 'critical' ? criticalDays : normalDays;
     return firestore_1.Timestamp.fromMillis(nowMs + days * DAY_MS);
 }
-/**
- * Coarse multi-instance global Firestore write budget guard.
- * Reads at most once per 30s per instance and batches increments so normal
- * traffic incurs minimal overhead while stopping multi-instance abuse floods.
- */
-async function tryAcquireGlobalFirestoreBudget(db, severity, nowMs) {
-    const currentMinute = Math.floor(nowMs / RATE_WINDOW_MS);
-    const normalMax = parsePositiveInt(process.env.ERROR_LOG_GLOBAL_WRITES_PER_MINUTE, DEFAULT_GLOBAL_WRITES_PER_MINUTE);
-    const criticalMax = parsePositiveInt(process.env.ERROR_LOG_CRITICAL_GLOBAL_WRITES_PER_MINUTE, DEFAULT_CRITICAL_GLOBAL_WRITES_PER_MINUTE);
-    const maxForSeverity = severity === 'critical' ? criticalMax : normalMax;
-    if (globalBucketCache.windowMinute !== currentMinute) {
-        globalBucketCache = {
-            windowMinute: currentMinute,
-            count: 0,
-            syncedAtMs: 0,
-            pendingIncrement: 0,
-        };
+// Capacity is charged at admission, never refunded or flushed. A cold start
+// can waste up to four unused slots per tier but cannot double-spend them.
+class LogWriteBudget {
+    constructor() {
+        this.minute = -1;
+        this.remaining = [0, 0];
+        this.exhausted = [false, false];
     }
-    if (globalBucketCache.count >= maxForSeverity) {
-        return false;
-    }
-    const bucketRef = db.collection('errorLogRateLimits').doc('global');
-    const needsSync = globalBucketCache.syncedAtMs === 0 ||
-        nowMs - globalBucketCache.syncedAtMs >= GLOBAL_BUDGET_SYNC_MS;
-    if (needsSync) {
-        try {
-            const snap = await bucketRef.get();
-            const data = snap.exists ? snap.data() : undefined;
-            if (data && data.windowMinute === currentMinute && typeof data.count === 'number') {
-                globalBucketCache.count = Math.max(globalBucketCache.count, data.count);
+    async acquire(db, critical, nowMs) {
+        const minute = Math.floor(nowMs / RATE_WINDOW_MS);
+        const tier = critical ? 1 : 0;
+        while (true) {
+            if (minute < this.minute)
+                return false;
+            if (this.reserving) {
+                await this.reserving;
+                continue;
             }
-            globalBucketCache.syncedAtMs = nowMs;
-        }
-        catch {
-            // Never block or amplify if Firestore budget doc read fails
-            return severity === 'critical';
-        }
-    }
-    if (globalBucketCache.count >= maxForSeverity) {
-        return false;
-    }
-    globalBucketCache.count += 1;
-    globalBucketCache.pendingIncrement += 1;
-    if (globalBucketCache.pendingIncrement >= 5) {
-        const delta = globalBucketCache.pendingIncrement;
-        globalBucketCache.pendingIncrement = 0;
-        try {
-            const snap = await bucketRef.get();
-            const data = snap.exists ? snap.data() : undefined;
-            if (data && data.windowMinute === currentMinute) {
-                await bucketRef.set({
-                    windowMinute: currentMinute,
-                    count: firestore_1.FieldValue.increment(delta),
-                    updatedAt: firestore_1.FieldValue.serverTimestamp(),
-                }, { merge: true });
+            if (minute > this.minute) {
+                this.minute = minute;
+                this.remaining = [0, 0];
+                this.exhausted = [false, false];
             }
-            else {
-                await bucketRef.set({
-                    windowMinute: currentMinute,
-                    count: delta,
-                    updatedAt: firestore_1.FieldValue.serverTimestamp(),
-                });
+            // No await between checking and decrementing local capacity.
+            if (this.remaining[tier] > 0) {
+                this.remaining[tier]--;
+                return true;
             }
-        }
-        catch {
-            // Swallow counter flush errors cleanly
+            if (this.exhausted[tier])
+                return false;
+            const limit = critical
+                ? parsePositiveInt(process.env.ERROR_LOG_CRITICAL_GLOBAL_WRITES_PER_MINUTE, DEFAULT_CRITICAL_GLOBAL_WRITES_PER_MINUTE)
+                : parsePositiveInt(process.env.ERROR_LOG_GLOBAL_WRITES_PER_MINUTE, DEFAULT_GLOBAL_WRITES_PER_MINUTE);
+            const ref = db.collection('errorLogRateLimits').doc('global');
+            this.reserving = db.runTransaction(async (tx) => {
+                const data = (await tx.get(ref)).data();
+                // A delayed request must never roll the shared window backwards.
+                if (data && data.windowMinute > minute)
+                    return 0;
+                const used = data?.windowMinute === minute ? data.count : 0;
+                if (!Number.isSafeInteger(used) || used < 0 || used >= limit)
+                    return 0;
+                const granted = Math.min(RESERVATION_SIZE, limit - used);
+                tx.set(ref, { windowMinute: minute, count: used + granted, updatedAt: firestore_1.FieldValue.serverTimestamp() });
+                return granted;
+            }, { maxAttempts: 2 }).then(granted => {
+                this.remaining[tier] = granted;
+                this.exhausted[tier] = granted < RESERVATION_SIZE;
+            }).finally(() => { this.reserving = undefined; });
+            await this.reserving;
         }
     }
-    return true;
 }
+exports.LogWriteBudget = LogWriteBudget;
+let budget = new LogWriteBudget();
 async function handleLogErrorRequest({ db, rawPayload, uid, clientIp = 'unknown', nowMs = Date.now(), randomValue = Math.random(), cloudLogger = logger, }) {
     const sanitized = validateAndSanitizeErrorPayload(rawPayload);
     const userId = uid || 'anonymous';
@@ -407,7 +381,7 @@ async function handleLogErrorRequest({ db, rawPayload, uid, clientIp = 'unknown'
         });
     }
     if (shouldPersistLogToFirestore(sanitized.severity, randomValue)) {
-        const withinBudget = await tryAcquireGlobalFirestoreBudget(db, sanitized.severity, nowMs);
+        const withinBudget = await budget.acquire(db, sanitized.severity === 'critical', nowMs).catch(() => false);
         if (withinBudget) {
             try {
                 await db.collection('errorLogs').add({

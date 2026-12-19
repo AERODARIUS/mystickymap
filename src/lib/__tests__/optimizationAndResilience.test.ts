@@ -11,6 +11,7 @@ import {
   MAX_TOTAL_PAYLOAD_BYTES,
   NORMAL_RETENTION_DAYS,
   resetErrorLoggingStateForTests,
+  LogWriteBudget,
   shouldPersistLogToFirestore,
   validateAndSanitizeErrorPayload,
 } from '../../../functions/src/errorLogging';
@@ -235,6 +236,29 @@ describe('Backend optimization & security guardrails', () => {
       expect(computeErrorLogExpiresAt('critical', nowMs).toMillis()).toBe(
         nowMs + CRITICAL_RETENTION_DAYS * 86_400_000
       );
+    });
+
+    it('shares reservations across instances, rejects old windows and never spends twice', async () => {
+      const mem = createInMemoryAdminDb();
+      // Serialize commits as Firestore does. Parallel consumers still race for local capacity.
+      let tail = Promise.resolve();
+      const run = mem.db.runTransaction.bind(mem.db);
+      mem.db.runTransaction = ((fn: Parameters<typeof run>[0]) => {
+        const result = tail.then(() => run(fn));
+        tail = result.then(() => undefined);
+        return result;
+      }) as typeof run;
+      const instances = Array.from({ length: 5 }, () => new LogWriteBudget());
+      const burst = async (critical: boolean) => (await Promise.all(Array.from({ length: 200 },
+        (_, i) => instances[i % instances.length].acquire(mem.db, critical, 60001)))).filter(Boolean).length;
+      expect(await burst(false)).toBe(40);
+      expect(await burst(true)).toBe(80);
+      expect(mem.writes).toHaveLength(24);
+      expect(mem.reads.length).toBeLessThanOrEqual(34);
+      expect(await new LogWriteBudget().acquire(mem.db, true, 119999)).toBe(false);
+      expect(await instances[0].acquire(mem.db, false, 120000)).toBe(true);
+      expect(await new LogWriteBudget().acquire(mem.db, true, 119999)).toBe(false);
+      expect(mem.docs.get('errorLogRateLimits/global')).toMatchObject({ windowMinute: 2, count: 5 });
     });
 
     it('enforces per-caller sliding-window rate limits, deduplication, and coarse global Firestore budget', async () => {
