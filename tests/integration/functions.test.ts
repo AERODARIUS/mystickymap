@@ -24,7 +24,7 @@ it('validates logError and persists redacted logs with the signed-in UID', { tim
     severity: 'error',
     metadata: { label: 'Visible', token: 'fixture-secret', nested: { content: 'Fixture body' } },
   });
-  expect(result.data).toEqual({ success: true });
+  expect(result.data).toEqual({ success: true, persistence: 'stored' });
   const snapshot = await logs.get();
   expect(snapshot.size).toBe(1);
   expect(snapshot.docs[0].data()).toMatchObject({
@@ -33,7 +33,9 @@ it('validates logError and persists redacted logs with the signed-in UID', { tim
     userId: user.uid,
     metadata: { label: 'Visible', token: '[REDACTED]', nested: { content: '[REDACTED]' } },
   });
-  expect(snapshot.docs[0].data().createdAt.toMillis()).toBeGreaterThan(0);
+  const { createdAt, expiresAt } = snapshot.docs[0].data();
+  expect(createdAt.toMillis()).toBeGreaterThan(0);
+  expect(Math.abs(expiresAt.toMillis() - createdAt.toMillis() - 30 * 86400000)).toBeLessThan(30000);
 });
 
 it('logs onReportCreated for a report created in the app database', { timeout: 65_000 }, async () => {
