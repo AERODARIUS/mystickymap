@@ -233,6 +233,9 @@ export async function translateNoteText(
   }
 
   cacheMisses += 1;
+  // Clearing the cache invalidates the exact pending promise, even if the
+  // same user signs in again and requests the same key before it settles.
+  const viewer = auth?.currentUser?.uid;
   const requestPromise = (async () => {
     const translate = httpsCallable<TranslationRequest, { text: string }>(
       getFunctions(),
@@ -243,6 +246,10 @@ export async function translateNoteText(
     if (typeof data?.text !== 'string' || !data.text.trim()) {
       throw new Error('Empty note translation');
     }
+    if (!isCurrent() ||
+        (scopeType === 'non-public' && viewer !== auth?.currentUser?.uid)) {
+      throw new Error('Translation session changed');
+    }
     writeCachedTranslation(key, data.text, scopeType, Date.now());
     return data;
   })().finally(() => {
@@ -251,6 +258,7 @@ export async function translateNoteText(
     }
   });
 
+  function isCurrent(): boolean { return inFlightTranslations.get(key) === requestPromise; }
   inFlightTranslations.set(key, requestPromise);
   return requestPromise;
 }

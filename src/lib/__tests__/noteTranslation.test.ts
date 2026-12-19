@@ -38,6 +38,30 @@ describe('noteTranslation bounded cache, dedupe, and user isolation', () => {
     resetNoteTranslationCacheForTests();
   });
 
+  it.each(['all', 'non-public'] as const)('invalidates in-flight private data on %s clear', async scope => {
+    const pending = Promise.withResolvers<{ data: { text: string } }>();
+    mockCallable.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ data: { text: 'fresh' } });
+    const request = () => translateNoteText('secret', 'en', 'es', { privacy: 'private' });
+    const old = request();
+    mockAuth.currentUser = null;
+    clearNoteTranslationCache(scope);
+    mockAuth.currentUser = { uid: 'user-a' };
+    const fresh = request();
+    pending.resolve({ data: { text: 'stale' } });
+    await expect(old).rejects.toThrow('session changed');
+    await expect(fresh).resolves.toEqual({ text: 'fresh' });
+    await expect(request()).resolves.toEqual({ text: 'fresh' });
+    expect(mockCallable).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects an account switch even before cache cleanup', async () => {
+    mockCallable.mockResolvedValueOnce({ data: { text: 'stale' } });
+    const old = translateNoteText('secret', 'en', 'es', { privacy: 'private' });
+    mockAuth.currentUser = { uid: 'user-b' };
+    await expect(old).rejects.toThrow('session changed');
+    expect(getNoteTranslationCacheStats().size).toBe(0);
+  });
+
   it('caches repeated public note translations and deduplicates concurrent in-flight calls', async () => {
     let resolveInFlight!: (res: { data: { text: string } }) => void;
     mockCallable.mockImplementationOnce(
