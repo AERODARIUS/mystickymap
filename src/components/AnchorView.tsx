@@ -1177,6 +1177,8 @@ export const AnchorView = ({
                         {note.type === 'text' ? (
                           <div className="max-h-60 overflow-y-auto touch-pan-y scrollbar-thin space-y-2">
                             <NoteContent
+                              noteId={note.id}
+                              privacy={note.privacy}
                               content={note.content || ''}
                               contentFormat={note.contentFormat}
                               language={note.language}

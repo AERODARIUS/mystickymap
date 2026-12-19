@@ -362,6 +362,8 @@ export const AdminNotesManager = ({
                           : t('admin.notes.audio_note', '(Audio note)')}
                       </p>
                       <NoteTranslation
+                        noteId={note.id}
+                        privacy={note.privacy}
                         content={note.content || ''}
                         contentFormat={note.contentFormat}
                         language={note.language}

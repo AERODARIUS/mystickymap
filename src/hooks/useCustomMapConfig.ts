@@ -2,6 +2,12 @@ import { useEffect, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
+  isFirestoreQuotaBlocked,
+  isQuotaExhaustedError,
+  notifyFirestoreQuotaExhausted,
+  notifyFirestoreRecovered,
+} from '../lib/firestoreResilience';
+import {
   CustomMapGlobalSettings,
   CustomMapLimits,
   UserCustomMapUsage,
@@ -24,6 +30,14 @@ export function useCustomMapConfig(userId?: string | null) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (isFirestoreQuotaBlocked()) {
+      const timer = window.setTimeout(() => {
+        setSettings(DEFAULT_CUSTOM_MAP_GLOBAL_SETTINGS);
+        setLoading(false);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+
     let cancelled = false;
     let unsubscribe = () => {};
     let fallbackTimer: number | null = null;
@@ -33,6 +47,7 @@ export function useCustomMapConfig(userId?: string | null) {
         doc(db, 'customMapSettings', 'global'),
         (snap) => {
           if (cancelled) return;
+          notifyFirestoreRecovered();
           if (snap.exists()) {
             const data = snap.data() as Partial<CustomMapGlobalSettings>;
             setSettings({
@@ -61,8 +76,11 @@ export function useCustomMapConfig(userId?: string | null) {
           }
           setLoading(false);
         },
-        () => {
+        (err) => {
           if (!cancelled) {
+            if (isQuotaExhaustedError(err)) {
+              notifyFirestoreQuotaExhausted();
+            }
             setSettings(DEFAULT_CUSTOM_MAP_GLOBAL_SETTINGS);
             setLoading(false);
           }
@@ -85,7 +103,7 @@ export function useCustomMapConfig(userId?: string | null) {
   }, []);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || isFirestoreQuotaBlocked()) return;
 
     let cancelled = false;
     let unsubscribe = () => {};
@@ -95,6 +113,7 @@ export function useCustomMapConfig(userId?: string | null) {
         doc(db, 'userCustomMapUsage', userId),
         (snap) => {
           if (cancelled) return;
+          notifyFirestoreRecovered();
           if (snap.exists()) {
             setUsageState({ ownerKey: userId, data: snap.data() as UserCustomMapUsage });
           } else {
@@ -108,8 +127,11 @@ export function useCustomMapConfig(userId?: string | null) {
             });
           }
         },
-        () => {
+        (err) => {
           if (!cancelled) {
+            if (isQuotaExhaustedError(err)) {
+              notifyFirestoreQuotaExhausted();
+            }
             setUsageState({ ownerKey: userId, data: null });
           }
         }

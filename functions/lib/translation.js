@@ -13,7 +13,14 @@ function validateLanguage(value) {
     }
     return undefined;
 }
-exports.translateNoteText = (0, https_1.onCall)({ enforceAppCheck: true, maxInstances: 3, concurrency: 10, timeoutSeconds: 20 }, async ({ data }) => {
+exports.translateNoteText = (0, https_1.onCall)({
+    enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== 'true',
+    memory: '256MiB',
+    minInstances: 0,
+    maxInstances: 3,
+    concurrency: 10,
+    timeoutSeconds: 20,
+}, async ({ data }) => {
     const input = data;
     const text = input?.text;
     const sourceLanguageCode = validateLanguage(input?.sourceLanguage);

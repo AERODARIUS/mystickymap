@@ -286,6 +286,10 @@ export {
 };
 
 import { logger } from './services/logger';
+import {
+  isQuotaExhaustedError,
+  notifyFirestoreQuotaExhausted,
+} from './lib/firestoreResilience';
 
 export enum OperationType {
   CREATE = 'create',
@@ -334,8 +338,13 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     operationType,
     path
   }
-  
-  // Log the firestore error to the centralized backend
+
+  if (isQuotaExhaustedError(error)) {
+    notifyFirestoreQuotaExhausted();
+    logger.notifyFirestoreQuotaExhausted();
+  }
+
+  // Log the firestore error locally (and remotely only when circuit allows)
   logger.error(`Firestore ${operationType} failed at ${path}`, error, { 
     firestoreContext: errInfo 
   });

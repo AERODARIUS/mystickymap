@@ -11,6 +11,7 @@ import React, {
 } from 'react';
 import { mapQueryWindow } from '../lib/mapWindow';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { isFirestoreQuotaBlocked } from '../lib/firestoreResilience';
 import {
   createFirestoreSpatialAdapter,
   SpatialSessionStore,
@@ -24,6 +25,9 @@ import type {
 import type { Note } from '../types';
 
 export type SpatialScopeKey = 'map' | 'nearby' | 'ar' | 'embed';
+
+const SPATIAL_IDLE_THRESHOLD_MS = 2 * 60_000;
+const SPATIAL_CLUSTER_REFRESH_INTERVAL_MS = 90_000;
 
 const IDLE_SCOPE: SpatialScopeResult = {
   notes: [],
@@ -117,11 +121,14 @@ export function SpatialNotesProvider({
   const clockOffsetRef = useRef(0);
   const signaturesRef = useRef<Record<string, string>>({});
   const mapActiveRef = useRef(mapActive);
+  const lastActivityAtRef = useRef<number>(0);
   useEffect(() => {
     mapActiveRef.current = mapActive;
     if (!mapActive) {
       delete signaturesRef.current.map;
       storeRef.current?.clearScope('map');
+    } else {
+      lastActivityAtRef.current = Date.now();
     }
   }, [mapActive]);
   const [scopes, setScopes] = useState<{
@@ -138,6 +145,7 @@ export function SpatialNotesProvider({
 
   useLayoutEffect(() => {
     signaturesRef.current = {};
+    lastActivityAtRef.current = Date.now();
     const adapter = createFirestoreSpatialAdapter(db, reportSpatialAdapterError);
     const store = new SpatialSessionStore({
       adapter,
@@ -162,12 +170,27 @@ export function SpatialNotesProvider({
     };
 
     const unsubscribe = store.subscribe(syncSnapshots);
-    const refreshAreas = () => {
-      if (mapActiveRef.current && !document.hidden && store.getScopeSnapshot('map').mode === 'clusters') {
+    const markUserActive = () => {
+      lastActivityAtRef.current = Date.now();
+    };
+    const refreshAreas = (ignoreIdle = false) => {
+      const isVisible = typeof document === 'undefined' || !document.hidden;
+      const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+      const isActiveUser =
+        ignoreIdle || Date.now() - lastActivityAtRef.current < SPATIAL_IDLE_THRESHOLD_MS;
+
+      if (
+        mapActiveRef.current &&
+        isVisible &&
+        isOnline &&
+        isActiveUser &&
+        !isFirestoreQuotaBlocked() &&
+        store.getScopeSnapshot('map').mode === 'clusters'
+      ) {
         void store.retryScope('map');
       }
     };
-    const timer = window.setInterval(refreshAreas, 90_000);
+    const timer = window.setInterval(() => refreshAreas(false), SPATIAL_CLUSTER_REFRESH_INTERVAL_MS);
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       store.handleOffline();
@@ -177,17 +200,23 @@ export function SpatialNotesProvider({
       store.handleOffline();
     };
     const onOnline = () => {
-      void store.handleOnline().then(refreshAreas);
+      markUserActive();
+      void store.handleOnline().then(() => refreshAreas(true));
     };
     const onVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void store.handleVisibilityResume().then(refreshAreas);
+        markUserActive();
+        void store.handleVisibilityResume().then(() => refreshAreas(true));
       }
     };
 
     if (typeof window !== 'undefined') {
       window.addEventListener('offline', onOffline);
       window.addEventListener('online', onOnline);
+      window.addEventListener('pointerdown', markUserActive, { passive: true });
+      window.addEventListener('keydown', markUserActive, { passive: true });
+      window.addEventListener('wheel', markUserActive, { passive: true });
+      window.addEventListener('touchstart', markUserActive, { passive: true });
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibility);
@@ -205,6 +234,10 @@ export function SpatialNotesProvider({
       if (typeof window !== 'undefined') {
         window.removeEventListener('offline', onOffline);
         window.removeEventListener('online', onOnline);
+        window.removeEventListener('pointerdown', markUserActive);
+        window.removeEventListener('keydown', markUserActive);
+        window.removeEventListener('wheel', markUserActive);
+        window.removeEventListener('touchstart', markUserActive);
       }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibility);
@@ -227,6 +260,7 @@ export function SpatialNotesProvider({
 
   const setMapViewport = useCallback(
     (bounds: TileBounds | null, zoom: number) => {
+      lastActivityAtRef.current = Date.now();
       if (!mapActive || !storeRef.current || !bounds) return;
       if (!enabled && mapQueryWindow(null, bounds, zoom)) {
         if (signaturesRef.current.map) storeRef.current.clearScope('map');
@@ -243,6 +277,7 @@ export function SpatialNotesProvider({
 
   const setNearbyTarget = useCallback(
     (origin: LatLng | null, radiusMeters: number) => {
+      lastActivityAtRef.current = Date.now();
       if (!enabled) return onRadiusTarget?.(origin, radiusMeters);
       if (!storeRef.current) return;
       const sig = origin
@@ -257,6 +292,7 @@ export function SpatialNotesProvider({
 
   const setArTarget = useCallback(
     (origin: LatLng | null) => {
+      lastActivityAtRef.current = Date.now();
       if (!enabled) return onRadiusTarget?.(origin, 100);
       if (!storeRef.current) return;
       const sig = origin ? `${origin.lat.toFixed(5)}:${origin.lng.toFixed(5)}:100` : 'none';
@@ -269,6 +305,7 @@ export function SpatialNotesProvider({
 
   const setEmbedViewport = useCallback(
     (bounds: TileBounds | null, zoom: number) => {
+      lastActivityAtRef.current = Date.now();
       if (!enabled || !storeRef.current || !bounds) return;
       const sig = `vp:${zoom.toFixed(2)}:${bounds.north.toFixed(5)}:${bounds.south.toFixed(5)}:${bounds.east.toFixed(5)}:${bounds.west.toFixed(5)}`;
       if (signaturesRef.current.embed === sig) return;
@@ -280,6 +317,7 @@ export function SpatialNotesProvider({
 
   const setEmbedRadiusTarget = useCallback(
     (origin: LatLng | null, radiusMeters: number) => {
+      lastActivityAtRef.current = Date.now();
       if (!enabled || !storeRef.current) return;
       const sig = origin
         ? `rad:${origin.lat.toFixed(5)}:${origin.lng.toFixed(5)}:${Math.round(radiusMeters)}`

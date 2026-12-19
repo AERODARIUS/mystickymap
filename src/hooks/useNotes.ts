@@ -12,19 +12,21 @@ import {
   partitionNotesForViewer,
 } from '../lib/notesQuery';
 
+import {
+  isAuthError,
+  isFirestoreQuotaBlocked,
+  isPermissionDeniedError as isResiliencePermissionDenied,
+  isQuotaExhaustedError,
+  notifyFirestoreQuotaExhausted,
+  notifyFirestoreRecovered,
+} from '../lib/firestoreResilience';
+
 const QUERY_CLOCK_SKEW_BUFFER_MS = 30_000;
 const SKEW_FALLBACK_STEPS_MS = [120_000, 900_000, 3_600_000, 86_400_000] as const;
 const HEALTH_ENDPOINT = '/api/health';
 
 function isPermissionDeniedError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  const code = (error as { code?: unknown }).code;
-  if (code === 'permission-denied') return true;
-  const message = (error as { message?: unknown }).message;
-  return (
-    typeof message === 'string' &&
-    (message.includes('permission-denied') || message.includes('Missing or insufficient permissions'))
-  );
+  return isResiliencePermissionDenied(error);
 }
 
 async function fetchServerTimeMs(): Promise<number | null> {
@@ -168,7 +170,7 @@ export const useNotes = (
       minAnchorMs: 0,
     };
     recomputePartition(getAlignedNowMs());
-    if (!skipPublic) {
+    if (!skipPublic && !isFirestoreQuotaBlocked()) {
       setQueryCycle((c) => c + 1);
     }
     void syncServerClock();
@@ -185,7 +187,7 @@ export const useNotes = (
     if (typeof document === 'undefined') return;
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        if (publicListenerFailed.current) refresh();
+        if (publicListenerFailed.current && !isFirestoreQuotaBlocked()) refresh();
         else recomputePartition(getAlignedNowMs());
       }
     };
@@ -243,6 +245,16 @@ export const useNotes = (
       try {
         if (!isActive) return;
 
+        if (isQuotaExhaustedError(error)) {
+          notifyFirestoreQuotaExhausted();
+          reportFirestoreListError(error);
+          // Preserve already-loaded public docs (recomputePartition still prunes expired notes)
+          recomputePartition(getAlignedNowMs());
+          publicReady.current = true;
+          finishIfReady();
+          return;
+        }
+
         if (isPermissionDeniedError(error) && !retryingPublic) {
           const skewState = skewStateRef.current;
 
@@ -294,12 +306,18 @@ export const useNotes = (
       publicReady.current = true;
       recomputePartition(getAlignedNowMs());
       finishIfReady();
+    } else if (isFirestoreQuotaBlocked()) {
+      publicListenerFailed.current = true;
+      recomputePartition(getAlignedNowMs());
+      publicReady.current = true;
+      finishIfReady();
     } else {
       const publicQuery = buildPublicActiveNotesQuery(db, anchorMs, mapBounds);
       unsubscribePublic = onSnapshot(
         publicQuery,
         (snapshot) => {
           if (!isActive) return;
+          notifyFirestoreRecovered();
           skewStateRef.current.attempt = 0;
           skewStateRef.current.serverSynced = false;
           skewStateRef.current.minAnchorMs = 0;
@@ -335,12 +353,23 @@ export const useNotes = (
     ownerReady.current = !userId;
     let unsubscribeOwner: (() => void) | undefined;
     if (userId) {
+      if (isFirestoreQuotaBlocked()) {
+        ownerReady.current = true;
+        recomputePartition(getAlignedNowMs());
+        finishIfReady();
+        return () => {
+          isActive = false;
+          ownerReady.current = false;
+          ownerDocsRef.current = [];
+        };
+      }
       const pageSizeArg = ownerLimit > 0 ? ownerLimit : undefined;
       const ownerQuery = buildOwnerNotesQuery(db, userId, pageSizeArg);
       unsubscribeOwner = onSnapshot(
         ownerQuery,
         (snapshot) => {
           if (!isActive) return;
+          notifyFirestoreRecovered();
           ownerDocsRef.current = snapshot.docs.map((docSnap) => ({
             id: docSnap.id,
             ...docSnap.data(),
@@ -355,6 +384,14 @@ export const useNotes = (
         },
         (error) => {
           if (!isActive) return;
+          if (isQuotaExhaustedError(error)) {
+            notifyFirestoreQuotaExhausted();
+          }
+          // Fail closed on private/owner notes if authentication or permission fails
+          if (isAuthError(error) || isPermissionDeniedError(error)) {
+            ownerDocsRef.current = [];
+            recomputePartition(getAlignedNowMs());
+          }
           reportFirestoreListError(error);
           ownerReady.current = true;
           finishIfReady();

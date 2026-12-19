@@ -593,6 +593,8 @@ export const MapMarkers = ({
             )}
             <NoteContent
               key={resolvedSelectedNote.id}
+              noteId={resolvedSelectedNote.id}
+              privacy={resolvedSelectedNote.privacy}
               content={resolvedSelectedNote.content || ''}
               contentFormat={resolvedSelectedNote.contentFormat}
               language={resolvedSelectedNote.language}
@@ -1037,6 +1039,8 @@ export const MapMarkers = ({
               )}
               <NoteContent
                 key={resolvedSelectedNote.id}
+                noteId={resolvedSelectedNote.id}
+                privacy={resolvedSelectedNote.privacy}
                 content={resolvedSelectedNote.content || ''}
                 contentFormat={resolvedSelectedNote.contentFormat}
                 language={resolvedSelectedNote.language}

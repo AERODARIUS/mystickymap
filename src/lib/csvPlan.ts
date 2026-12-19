@@ -1,6 +1,6 @@
 import i18n from '../i18n';
 import {
-  escapeCsvCell, makeExactContentLocationKey, makeVisibleContentLocationKey,
+  escapeCsvCell, hasExistingNoteChanged, makeExactContentLocationKey, makeVisibleContentLocationKey,
   type CsvFieldMapping, type ImportDefaults, type ImportManifestItem,
   type PreparedImportResult, type PreparedImportRow,
 } from './csv';
@@ -125,6 +125,10 @@ export async function buildPlan(
     }
     const warnings = [...row.warnings];
     if (!found && visible.has(row.visibleKey!)) warnings.push(i18n.t('csv.errors.possible_duplicate_firestore'));
+    if (found && !hasExistingNoteChanged(found.values as Parameters<typeof hasExistingNoteChanged>[0], payload)) {
+      return { ...row, status: 'duplicate', unchanged: true, isExistingUpdate: true, payload: undefined,
+        warnings: [i18n.t('csv.errors.unchanged_existing_firestore', { id })] };
+    }
     operations.push(operation(id, row.rowIndex, payload, found?.version));
     return { ...row, payload, groupDisplay, warnings, isExistingUpdate: Boolean(found) };
   });
@@ -133,7 +137,7 @@ export async function buildPlan(
     ...input, fingerprint: await fingerprint(text), importId: crypto.randomUUID(),
     operations, queries, reads, internal: local.duplicateCount, existing,
     prepared: {
-      rows, validCount: operations.length, errorCount: local.errorCount,
+      rows, unchangedCount: rows.filter(row => row.unchanged).length, validCount: operations.length, errorCount: local.errorCount,
       duplicateCount: rows.length - operations.length - local.errorCount,
       batchCount: Math.ceil(operations.length / defaults.batchSize),
     },

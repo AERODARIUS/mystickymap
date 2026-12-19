@@ -37,6 +37,8 @@ exports.SPATIAL_PIN_EXCERPT_MAX_CHARS = exports.MAX_CHANGES_PER_CELL = void 0;
 exports.markdownToPlainTextServer = markdownToPlainTextServer;
 exports.buildSpatialExcerptServer = buildSpatialExcerptServer;
 exports.isNoteSpatialPubliclyEligible = isNoteSpatialPubliclyEligible;
+exports.isNotePotentiallyPublicEver = isNotePotentiallyPublicEver;
+exports.shouldSyncNoteSpatialChange = shouldSyncNoteSpatialChange;
 exports.buildSpatialPinDocument = buildSpatialPinDocument;
 exports.syncNoteSpatialProjection = syncNoteSpatialProjection;
 exports.reconcileSingleSpatialCell = reconcileSingleSpatialCell;
@@ -135,6 +137,76 @@ function isNoteSpatialPubliclyEligible(data, nowMs = Date.now()) {
     }
     return true;
 }
+function isNotePotentiallyPublicEver(data) {
+    if (!data)
+        return false;
+    if (data.publishToPublic === false)
+        return false;
+    if (data.privacy !== 'public')
+        return false;
+    const mod = data.moderationState;
+    if (mod && mod !== 'visible')
+        return false;
+    return (0, spatialGrid_js_1.isValidCoordinate)(data.location);
+}
+function getProjectedFieldSignature(data) {
+    const loc = data.location;
+    const content = typeof data.content === 'string' ? data.content : '';
+    const contentFormat = data.contentFormat === 'plain' || data.contentFormat === 'markdown'
+        ? data.contentFormat
+        : '';
+    const group = typeof data.group === 'string' ? data.group.trim() : '';
+    return JSON.stringify([
+        data.privacy ?? '',
+        data.publishToPublic !== false,
+        data.moderationState ?? 'visible',
+        loc.lat,
+        loc.lng,
+        data.type === 'audio' ? 'audio' : 'text',
+        content,
+        contentFormat,
+        typeof data.authorId === 'string' ? data.authorId : '',
+        typeof data.authorName === 'string' ? data.authorName : '',
+        typeof data.color === 'string' ? data.color : '',
+        typeof data.emoji === 'string' ? data.emoji : '',
+        typeof data.language === 'string' ? data.language : '',
+        group,
+        getTimestampMillis(data.createdAt),
+        getTimestampMillis(data.expiresAt),
+    ]);
+}
+/**
+ * Evaluates Firestore before/after snapshots to avoid opening transactions
+ * when neither snapshot is publicly eligible or when only non-spatial/non-pin
+ * metadata (e.g., `customMapIds`, `intendedPrivacy`, `updatedAt`) changed.
+ */
+function shouldSyncNoteSpatialChange(beforeData, afterData, nowMs = Date.now()) {
+    const beforeEver = isNotePotentiallyPublicEver(beforeData);
+    const afterEver = isNotePotentiallyPublicEver(afterData);
+    // Neither snapshot can ever exist in spatial projections (e.g., private/unlisted/hidden note CRUD).
+    if (!beforeEver && !afterEver) {
+        return false;
+    }
+    const beforeEligible = isNoteSpatialPubliclyEligible(beforeData, nowMs);
+    const afterEligible = isNoteSpatialPubliclyEligible(afterData, nowMs);
+    // Eligibility transitioned (created public, published, unpublished, moderated, expired, or deleted).
+    if (beforeEligible !== afterEligible) {
+        return true;
+    }
+    // Both snapshots are ineligible at `nowMs` (e.g., both already expired), unless
+    // `before` could still be lingering in `spatialNoteIndex` awaiting expiration cleanup.
+    if (!beforeEligible && !afterEligible) {
+        if (!beforeEver)
+            return false;
+        const beforeExp = getTimestampMillis(beforeData?.expiresAt);
+        const afterExp = getTimestampMillis(afterData?.expiresAt);
+        // If afterData was deleted (`!afterData`) or expiresAt changed, run cleanup; otherwise
+        // allow sync only when `before` had an active expiration that might still need deactivation.
+        return !afterData || beforeExp !== afterExp || beforeExp !== null;
+    }
+    // Both snapshots are publicly eligible: skip only if every projected pin/filter/location/visibility field matches.
+    return getProjectedFieldSignature(beforeData) !== getProjectedFieldSignature(afterData);
+}
 function buildSpatialPinDocument(noteId, data, cellKey, revision) {
     const { excerpt, contentTruncated } = buildSpatialExcerptServer(data.content, data.contentFormat);
     const doc = {
@@ -231,20 +303,32 @@ async function syncNoteSpatialProjection(db, noteId, nowMs = Date.now()) {
         }
         const facet = nextActive ? (0, areaCounts_js_1.areaFacet)(noteData) : '';
         const prevCoarseMap = prevActive ? prevIndex.coarseKeys || {} : {};
-        const coarseKeysToRead = new Set([
+        const allCoarseKeys = new Set([
             ...Object.values(prevCoarseMap),
             ...Object.values(nextCoarseMap),
         ]);
+        // Skip reading/updating spatialClusterCells when location, facet, and active status are unchanged.
+        const coarseKeyList = Array.from(allCoarseKeys).filter((key) => {
+            const hasOld = Object.values(prevCoarseMap).includes(key);
+            const hasNew = nextLoc !== null && Object.values(nextCoarseMap).includes(key);
+            if (hasOld && hasNew && prevIndex.facet !== undefined) {
+                return !(prevIndex.lat === nextLoc.lat &&
+                    prevIndex.lng === nextLoc.lng &&
+                    prevIndex.facet === facet);
+            }
+            return hasOld || hasNew;
+        });
         const fineKeysToRead = new Set();
         if (prevCellKey)
             fineKeysToRead.add(prevCellKey);
         if (nextCellKey)
             fineKeysToRead.add(nextCellKey);
         const fineKeyList = Array.from(fineKeysToRead);
-        const coarseKeyList = Array.from(coarseKeysToRead);
         const [fineSnaps, coarseSnaps] = await Promise.all([
             Promise.all(fineKeyList.map((key) => tx.get(db.collection('spatialCells').doc(key)))),
-            Promise.all(coarseKeyList.map((key) => tx.get(db.collection('spatialClusterCells').doc(key)))),
+            coarseKeyList.length > 0
+                ? Promise.all(coarseKeyList.map((key) => tx.get(db.collection('spatialClusterCells').doc(key))))
+                : Promise.resolve([]),
         ]);
         const fineMetaByKey = new Map();
         fineKeyList.forEach((key, idx) => {

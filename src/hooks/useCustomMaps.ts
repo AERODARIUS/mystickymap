@@ -2,6 +2,12 @@ import { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
+import {
+  isFirestoreQuotaBlocked,
+  isQuotaExhaustedError,
+  notifyFirestoreQuotaExhausted,
+  notifyFirestoreRecovered,
+} from '../lib/firestoreResilience';
 import { CustomMap } from '../types';
 
 interface CustomMapsSnapshotState {
@@ -24,6 +30,7 @@ export function useCustomMaps(user: User | null, enabled: boolean = true) {
 
   useEffect(() => {
     if (!userId || !enabled) return;
+    if (isFirestoreQuotaBlocked()) return;
 
     let cancelled = false;
     let unsubscribe = () => {};
@@ -40,6 +47,7 @@ export function useCustomMaps(user: User | null, enabled: boolean = true) {
         q,
         (snapshot) => {
           if (cancelled) return;
+          notifyFirestoreRecovered();
           const items = snapshot.docs.map((docSnap) => ({
             id: docSnap.id,
             ...docSnap.data(),
@@ -53,6 +61,9 @@ export function useCustomMaps(user: User | null, enabled: boolean = true) {
         },
         (err) => {
           if (cancelled) return;
+          if (isQuotaExhaustedError(err)) {
+            notifyFirestoreQuotaExhausted();
+          }
           setState({
             scopeKey: userId,
             maps: [],

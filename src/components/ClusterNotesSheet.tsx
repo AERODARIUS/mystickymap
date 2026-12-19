@@ -331,6 +331,8 @@ export const ClusterNotesSheet: React.FC<ClusterNotesSheetProps> = ({
                     </button>
                     <div className="mx-3 pt-1 empty:hidden">
                       <NoteTranslation
+                        noteId={note.id}
+                        privacy={note.privacy}
                         content={note.content || ''}
                         contentFormat={note.contentFormat}
                         language={note.language}

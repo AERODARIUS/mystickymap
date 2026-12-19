@@ -280,6 +280,8 @@ export const QRNotesView = ({
             <div className="text-lg font-handwriting leading-relaxed">
               <NoteContent
                 key={scannedNote.id}
+                noteId={scannedNote.id}
+                privacy={scannedNote.privacy}
                 content={scannedNote.content || ''}
                 contentFormat={scannedNote.contentFormat}
                 language={scannedNote.language}
@@ -423,6 +425,8 @@ export const QRNotesView = ({
                     <div className="text-base font-handwriting leading-relaxed max-h-[50dvh] overflow-y-auto overscroll-contain touch-pan-y scrollbar-thin">
                       <NoteContent
                         key={scannedNote.id}
+                        noteId={scannedNote.id}
+                        privacy={scannedNote.privacy}
                         content={scannedNote.content || ''}
                         contentFormat={scannedNote.contentFormat}
                         language={scannedNote.language}

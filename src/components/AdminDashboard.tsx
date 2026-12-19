@@ -470,7 +470,7 @@ const ReportCard = ({
               {comment ? (
                 <RichTextViewer content={comment.content} contentFormat={comment.contentFormat} variant="comment" />
               ) : (
-                <NoteContent content={note?.content || ''} contentFormat={note?.contentFormat} language={note?.language} />
+                <NoteContent noteId={note?.id} privacy={note?.privacy} content={note?.content || ''} contentFormat={note?.contentFormat} language={note?.language} />
               )}
             </div>
             {comment && (

@@ -14,7 +14,14 @@ function validateLanguage(value: unknown): string | undefined {
 }
 
 export const translateNoteText = onCall<unknown>(
-  { enforceAppCheck: true, maxInstances: 3, concurrency: 10, timeoutSeconds: 20 },
+  {
+    enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== 'true',
+    memory: '256MiB',
+    minInstances: 0,
+    maxInstances: 3,
+    concurrency: 10,
+    timeoutSeconds: 20,
+  },
   async ({ data }) => {
     const input = data as { text?: unknown; sourceLanguage?: unknown; targetLanguage?: unknown } | null;
     const text = input?.text;

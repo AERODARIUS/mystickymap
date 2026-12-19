@@ -901,6 +901,8 @@ export const CustomMapEditor: React.FC<CustomMapEditorProps> = ({
 
                       {!noteModalState.open && !isExistingPickerOpen && (
                         <NoteTranslation
+                          noteId={note.id}
+                          privacy={note.privacy}
                           content={note.content || ''}
                           contentFormat={note.contentFormat}
                           language={note.language}
