@@ -32,6 +32,15 @@ export function operation(id: string, rowIndex: number, payload: ValidatedNotePa
   };
 }
 
+export function matches(op: Operation, doc: Candidate) {
+  if (op.clearGroup && 'group' in doc.values) return false;
+  return Object.entries(op.fields).every(([key, value]) => {
+    if (key !== 'location') return doc.values[key] === value;
+    const point = doc.values.location as Record<string, number> | undefined;
+    return Object.entries(value as Record<string, number>).every(([axis, n]) => point?.[axis] === n);
+  });
+}
+
 type Value = {
   stringValue?: string;
   timestampValue?: string;

@@ -52,6 +52,31 @@ const save = () => {
 };
 const nonstop = () => undefined;
 
+it.each([100, 500, 1000])('writes only changed IDs in update mode for %i co-located notes', async count => {
+  const text = synthetic(count).replace(/,-[\d.]+,-56/g, ',-34,-56');
+  const plan = (data: string) => {
+    const { input, local } = prepare(data, 50, false);
+    return buildPlan(input, local, store);
+  };
+  const { store, docs, metric } = mockStore();
+  const first = await plan(text);
+  const journal = save();
+  await executePlan(first, journal.load(), store, journal.put, nonstop);
+  expect(metric.writes).toBe(count);
+  const saved = docs.get('row_0')!;
+  Object.assign(saved.values, { privacy: 'private', moderationState: 'removed', expiresAt: '2099-01-01T00:00:00.000Z' });
+  const same = await plan(text);
+  expect(same.prepared.unchangedCount).toBe(count);
+  expect(same.operations).toHaveLength(0);
+  const changed = await plan(text.replace('Test 0', 'Edited'));
+  expect(changed.operations).toHaveLength(1);
+  for (const key of ['privacy', 'moderationState', 'expiresAt']) expect(changed.operations[0].fields).not.toHaveProperty(key);
+  console.info('CSV co-located', { count, queries: first.queries, writes: metric.writes, commits: metric.commits,
+    repeatQueries: same.queries, unchanged: same.prepared.unchangedCount, changed: changed.operations.length });
+  saved.version = 'concurrent';
+  await expect(store.commit(changed.operations)).rejects.toThrow('already-exists');
+}, 30000);
+
 it.each([3450, 10000])('imports %i unique rows once, then skips every ID', async count => {
   const start = performance.now();
   const validate = vi.fn(prepare);

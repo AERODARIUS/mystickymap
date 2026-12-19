@@ -1,10 +1,10 @@
 import i18n from '../i18n';
 import {
-  escapeCsvCell, hasExistingNoteChanged, makeExactContentLocationKey, makeVisibleContentLocationKey,
+  escapeCsvCell, makeExactContentLocationKey, makeVisibleContentLocationKey,
   type CsvFieldMapping, type ImportDefaults, type ImportManifestItem,
   type PreparedImportResult, type PreparedImportRow,
 } from './csv';
-import { operation, type Candidate, type ImportStore, type Operation } from './csvFirestore';
+import { operation, matches, type Candidate, type ImportStore, type Operation } from './csvFirestore';
 import { getContentVisibleText } from './tiptapMarkdown';
 import { normalizeGroupName, resolveGroupSpelling } from './groups';
 
@@ -125,11 +125,23 @@ export async function buildPlan(
     }
     const warnings = [...row.warnings];
     if (!found && visible.has(row.visibleKey!)) warnings.push(i18n.t('csv.errors.possible_duplicate_firestore'));
-    if (found && !hasExistingNoteChanged(found.values as Parameters<typeof hasExistingNoteChanged>[0], payload)) {
+    const op = operation(id, row.rowIndex, payload, found?.version);
+    if (found) {
+      // Updates cannot undo moderation or implicitly publish / unexpire a note.
+      delete op.fields.moderationState;
+      if (!row.raw[mapping.privacy]?.trim()) {
+        delete op.fields.privacy;
+        if (found.values.privacy === 'private' || found.values.privacy === 'unlisted' || found.values.privacy === 'public') {
+          payload.privacy = found.values.privacy;
+        }
+      }
+      if (!row.raw[mapping.expiresAt]?.trim()) delete op.fields.expiresAt;
+    }
+    if (found && matches(op, found)) {
       return { ...row, status: 'duplicate', unchanged: true, isExistingUpdate: true, payload: undefined,
         warnings: [i18n.t('csv.errors.unchanged_existing_firestore', { id })] };
     }
-    operations.push(operation(id, row.rowIndex, payload, found?.version));
+    operations.push(op);
     return { ...row, payload, groupDisplay, warnings, isExistingUpdate: Boolean(found) };
   });
 

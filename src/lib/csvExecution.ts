@@ -1,5 +1,5 @@
 import { QUERY_SIZE, type ImportPlan, type Checkpoint } from './csvPlan';
-import type { Candidate, ImportStore, Operation } from './csvFirestore';
+import { matches, type Candidate, type ImportStore, type Operation } from './csvFirestore';
 
 export type Stop = 'paused' | 'cancelled';
 const known = new Set(['resource-exhausted', 'unavailable', 'deadline-exceeded', 'permission-denied',
@@ -15,15 +15,6 @@ export function importErrorCode(error: unknown) {
     if (known.has(code)) return code;
   }
   return 'unavailable';
-}
-
-function matches(op: Operation, doc: Candidate) {
-  if (op.clearGroup && 'group' in doc.values) return false;
-  return Object.entries(op.fields).every(([key, value]) => {
-    if (key !== 'location') return doc.values[key] === value;
-    const point = doc.values.location as Record<string, number> | undefined;
-    return Object.entries(value as Record<string, number>).every(([axis, n]) => point?.[axis] === n);
-  });
 }
 
 // Commit is atomic. Only retry when ALL preconditions still hold. A mixed
