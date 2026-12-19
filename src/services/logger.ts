@@ -72,6 +72,8 @@ class Logger {
   private tripCount = 0;
   private nextRetryAtMs = 0;
   private inFlightHalfOpenProbe = false;
+  private persistenceUnavailable = false;
+  private circuitEpoch = 0;
 
   private getFunctionsInstance() {
     if (!this._functions) {
@@ -157,6 +159,8 @@ class Logger {
 
   resetForTests() {
     this.breadcrumbs = [];
+    this.persistenceUnavailable = false;
+    this.circuitEpoch++;
     this.recentErrorTimestamps.clear();
     this._functions = null;
     this._logErrorCallable = null;
@@ -170,6 +174,7 @@ class Logger {
   }
 
   private tripCircuit(nowMs: number) {
+    this.circuitEpoch++;
     this.tripCount += 1;
     const cooldownMs = computeJitteredBackoffMs(
       this.tripCount,
@@ -366,10 +371,20 @@ class Logger {
       return;
     }
 
+    const epoch = this.circuitEpoch;
     try {
-      await logErrorCallable(payload);
+      const { data } = await logErrorCallable(payload);
+      if (epoch !== this.circuitEpoch) return;
+      const persistence = (data as { persistence?: string } | undefined)?.persistence;
+      if (persistence === 'unavailable' || (this.persistenceUnavailable && persistence !== 'stored')) {
+        this.persistenceUnavailable = true;
+        this.tripCircuit(Date.now());
+        return;
+      }
+      this.persistenceUnavailable = false;
       this.resetCircuit();
     } catch (err) {
+      if (epoch !== this.circuitEpoch) return;
       const classification = this.isCircuitTrippingError(err);
       if (classification.countsAsFailure) {
         this.consecutiveFailures += 1;

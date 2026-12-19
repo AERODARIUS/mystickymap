@@ -89,6 +89,9 @@ function resetErrorLoggingStateForTests() {
     callerWindows.clear();
     recentFingerprints.clear();
     budget = new LogWriteBudget();
+    retryAt = 0;
+    failures = 0;
+    probing = false;
 }
 function scrubInlineSecrets(text) {
     return text
@@ -353,6 +356,9 @@ class LogWriteBudget {
 }
 exports.LogWriteBudget = LogWriteBudget;
 let budget = new LogWriteBudget();
+let retryAt = 0;
+let failures = 0;
+let probing = false;
 async function handleLogErrorRequest({ db, rawPayload, uid, clientIp = 'unknown', nowMs = Date.now(), randomValue = Math.random(), cloudLogger = logger, }) {
     const sanitized = validateAndSanitizeErrorPayload(rawPayload);
     const userId = uid || 'anonymous';
@@ -362,7 +368,7 @@ async function handleLogErrorRequest({ db, rawPayload, uid, clientIp = 'unknown'
     }
     const fingerprint = `${callerKey}:${sanitized.severity}:${sanitized.route || '/'}:${sanitized.message.slice(0, 120)}`;
     if (isDuplicateFingerprint(fingerprint, nowMs)) {
-        return { success: true };
+        return { success: true, persistence: 'skipped' };
     }
     const infoSampleRate = parseRate(process.env.INFO_LOG_SAMPLE_RATE, 0.25);
     const shouldWriteCloudLog = sanitized.severity !== 'info' || infoSampleRate >= 1 || randomValue < infoSampleRate;
@@ -380,22 +386,47 @@ async function handleLogErrorRequest({ db, rawPayload, uid, clientIp = 'unknown'
             },
         });
     }
-    if (shouldPersistLogToFirestore(sanitized.severity, randomValue)) {
-        const withinBudget = await budget.acquire(db, sanitized.severity === 'critical', nowMs).catch(() => false);
-        if (withinBudget) {
-            try {
-                await db.collection('errorLogs').add({
-                    ...sanitized,
-                    userId,
-                    createdAt: firestore_1.FieldValue.serverTimestamp(),
-                    expiresAt: computeErrorLogExpiresAt(sanitized.severity, nowMs),
-                });
-            }
-            catch (err) {
-                cloudLogger.error('Failed to persist error to Firestore', err);
-            }
-        }
+    if (!shouldPersistLogToFirestore(sanitized.severity, randomValue)) {
+        return { success: true, persistence: 'skipped' };
     }
-    return { success: true };
+    if (probing || nowMs < retryAt)
+        return { success: true, persistence: 'unavailable' };
+    const probe = retryAt !== 0;
+    if (probe)
+        probing = true;
+    try {
+        const allowed = await budget.acquire(db, sanitized.severity === 'critical', nowMs);
+        if (!probe && retryAt)
+            return { success: true, persistence: 'unavailable' };
+        if (!allowed)
+            return { success: true, persistence: 'skipped' };
+        await db.collection('errorLogs').add({
+            ...sanitized,
+            userId,
+            createdAt: firestore_1.FieldValue.serverTimestamp(),
+            expiresAt: computeErrorLogExpiresAt(sanitized.severity, nowMs),
+        });
+        if (probe) {
+            failures = 0;
+            retryAt = 0;
+        }
+        return { success: true, persistence: 'stored' };
+    }
+    catch (error) {
+        // Fail closed on any storage error, including unknown SDK/network errors.
+        // Coalesce concurrent failures. Only the next live event probes recovery.
+        if (nowMs >= retryAt) {
+            const code = error;
+            const quota = /^(8|429|resource[-_]exhausted)$/i.test(String(code?.code ?? code?.status));
+            retryAt = nowMs + Math.min(300000, (quota ? 300000 : 30000) * 2 ** Math.min(failures++, 4));
+            budget = new LogWriteBudget();
+            cloudLogger.error('Log persistence suspended', { quota, retryAt });
+        }
+        return { success: true, persistence: 'unavailable' };
+    }
+    finally {
+        if (probe)
+            probing = false;
+    }
 }
 //# sourceMappingURL=errorLogging.js.map

@@ -68,6 +68,27 @@ describe('logger service (Web crash & error reporting)', () => {
     });
   });
 
+  it('keeps the persistence breaker open on degraded, stale and skipped successes', async () => {
+    vi.useFakeTimers();
+    logger.configureCircuitBreaker({ baseCooldownMs: 100, jitterRatio: 0 });
+    mockCallable.mockResolvedValueOnce({ data: { success: true, persistence: 'unavailable' } })
+      .mockResolvedValueOnce({ data: { success: true, persistence: 'stored' } })
+      .mockResolvedValueOnce({ data: { success: true, persistence: 'skipped' } })
+      .mockResolvedValueOnce({ data: { success: true, persistence: 'stored' } });
+    logger.critical('outage');
+    logger.error('late');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(logger.getCircuitState().state).toBe('open');
+    await vi.advanceTimersByTimeAsync(100);
+    logger.error('skipped');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(logger.getCircuitState().state).toBe('open');
+    await vi.advanceTimersByTimeAsync(200);
+    logger.error('probe');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(logger.getCircuitState().state).toBe('closed');
+  });
+
   it('deduplicates identical errors within the session window', async () => {
     logger.error('Repeated failure', new Error('Same error'));
     logger.error('Repeated failure', new Error('Same error'));

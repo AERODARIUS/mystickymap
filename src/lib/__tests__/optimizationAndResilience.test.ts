@@ -238,6 +238,26 @@ describe('Backend optimization & security guardrails', () => {
       );
     });
 
+    it.each([{ code: 8 }, { code: 'unavailable' }, { code: 'deadline-exceeded' }, { status: 429 }])(
+      'preserves cloud diagnostics while the budget is unreachable %o', async failure => {
+        const mem = createInMemoryAdminDb();
+        const reserve = vi.spyOn(mem.db, 'runTransaction').mockRejectedValueOnce(failure);
+        const cloudLogger = { write: vi.fn(), error: vi.fn() };
+        const log = (uid: string, nowMs: number) => handleLogErrorRequest({
+          db: mem.db, uid, nowMs, cloudLogger, rawPayload: { severity: 'critical', message: uid },
+        });
+        await Promise.all(Array.from({ length: 20 }, (_, i) => log(String(i), 1000)));
+        expect((await log('later', 20000)).persistence).toBe('unavailable');
+        expect(reserve).toHaveBeenCalledTimes(1);
+        expect(mem.writes).toHaveLength(0);
+        expect(cloudLogger.write).toHaveBeenCalledTimes(21);
+        expect(cloudLogger.error).toHaveBeenCalledTimes(1);
+        const results = await Promise.all([log('probe', 301001), log('racer', 301001)]);
+        expect(results.map(r => r.persistence)).toEqual(['stored', 'unavailable']);
+        expect(mem.writes.filter(p => p.startsWith('errorLogs/'))).toHaveLength(1);
+      }
+    );
+
     it('shares reservations across instances, rejects old windows and never spends twice', async () => {
       const mem = createInMemoryAdminDb();
       // Serialize commits as Firestore does. Parallel consumers still race for local capacity.
