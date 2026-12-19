@@ -761,6 +761,7 @@ export class SpatialSessionStore {
       return detailEntry.note;
     }
 
+    if (cachedPin && !canUserAccessNote(cachedPin, this.viewerUid, this.nowMs(), this.isAdmin)) return null;
     if (cachedPin && !cachedPin.isPartialBody) {
       this.metrics.cacheHits += 1;
       return cachedPin;
@@ -780,7 +781,7 @@ export class SpatialSessionStore {
       try {
         this.metrics.requests += 1;
         const fullNote = await this.adapter.fetchFullNoteById(noteId);
-        if (epoch !== this.authEpoch) return null;
+        if (epoch !== this.authEpoch || this.notesById.get(noteId) !== cachedPin) return null;
 
         if (
           !fullNote ||
@@ -801,7 +802,7 @@ export class SpatialSessionStore {
           ...fullNote,
           isPartialBody: false,
           spatialCellKey: cachedPin?.spatialCellKey,
-          detailVersion: buildNoteDetailVersion(fullNote),
+          detailVersion: cachedPin?.detailVersion ?? buildNoteDetailVersion(fullNote),
           sourcePrivacy: fullNote.privacy,
           sourceModerationState: fullNote.moderationState,
         };

@@ -371,7 +371,7 @@ describe('Backend optimization & security guardrails', () => {
         )
       ).toBe(false);
 
-      // Metadata-only edit on public note (`customMapIds`, `intendedPrivacy`, `updatedAt`) skipped
+      // Metadata-only edit on public note (`customMapIds`, `intendedPrivacy`) skipped
       expect(
         shouldSyncNoteSpatialChange(
           baseNote,
@@ -379,12 +379,13 @@ describe('Backend optimization & security guardrails', () => {
             ...baseNote,
             customMapIds: ['map-1'],
             intendedPrivacy: 'public',
-            updatedAt: AdminTimestamp.fromMillis(nowMs),
           },
           nowMs
         )
       ).toBe(false);
 
+      expect(shouldSyncNoteSpatialChange(baseNote, { ...baseNote, updatedAt: AdminTimestamp.fromMillis(nowMs) }, nowMs)).toBe(true);
+      expect(shouldSyncNoteSpatialChange(baseNote, { ...baseNote, audioUrl: 'https://example.test/a' }, nowMs)).toBe(true);
       // Relevant edits MUST sync
       expect(shouldSyncNoteSpatialChange(undefined, baseNote, nowMs)).toBe(true);
       expect(

@@ -672,6 +672,8 @@ describe('SpatialSessionStore', () => {
     const full = await store.ensureNoteDetail('long_note');
     expect(full?.isPartialBody).toBe(false);
     expect(full?.content).toHaveLength(400);
+    expect((await store.ensureNoteDetail('long_note'))?.content).toBe(full?.content);
+    expect(store.getMetricsSnapshot().detailPayloadsTransferred).toBe(1);
 
     // Offline evicts cached restricted/private notes in detailCache cleanly & online reconciles
     store.setIdentity('u1', false);

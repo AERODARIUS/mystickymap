@@ -189,7 +189,8 @@ export function spatialPinToNote(
     updatedAt: pin.updatedAt,
     expiresAt: pin.expiresAt ?? null,
     spatialCellKey: pin.cellKey,
-    isPartialBody: truncated,
+    // Audio URLs are only present in the canonical note.
+    isPartialBody: truncated || pin.type === 'audio',
     detailVersion: buildNoteDetailVersion(pin),
   };
 }

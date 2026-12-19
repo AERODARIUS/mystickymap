@@ -166,7 +166,9 @@ function getProjectedFieldSignature(data: DocumentData): string {
     typeof data.emoji === 'string' ? data.emoji : '',
     typeof data.language === 'string' ? data.language : '',
     group,
+    typeof data.audioUrl === 'string' ? data.audioUrl : '',
     getTimestampMillis(data.createdAt),
+    getTimestampMillis(data.updatedAt),
     getTimestampMillis(data.expiresAt),
   ]);
 }
@@ -174,7 +176,7 @@ function getProjectedFieldSignature(data: DocumentData): string {
 /**
  * Evaluates Firestore before/after snapshots to avoid opening transactions
  * when neither snapshot is publicly eligible or when only non-spatial/non-pin
- * metadata (e.g., `customMapIds`, `intendedPrivacy`, `updatedAt`) changed.
+ * metadata (e.g., `customMapIds`, `intendedPrivacy`) changed.
  */
 export function shouldSyncNoteSpatialChange(
   beforeData: DocumentData | undefined | null,
@@ -303,6 +305,9 @@ export async function syncNoteSpatialProjection(
   const prunedCells: Array<{ cellKey: string; minChangeSeq: number }> = [];
 
   await db.runTransaction(async (tx) => {
+    // Transaction callbacks may be retried after concurrent writes.
+    touchedCells.clear();
+    prunedCells.length = 0;
     const [noteSnap, indexSnap] = await Promise.all([tx.get(noteRef), tx.get(indexRef)]);
     const noteData = noteSnap.exists ? noteSnap.data() : undefined;
     const prevIndex = indexSnap.exists ? (indexSnap.data() as NoteIndexState) : { active: false };

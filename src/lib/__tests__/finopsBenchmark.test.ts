@@ -249,7 +249,6 @@ describe('FinOps optimization benchmarks (100, 500, and 1,000 note synthetic wor
         const next = {
           ...prev,
           customMapIds: ['custom-map-1'],
-          updatedAt: AdminTimestamp.fromMillis(nowMs + 5000),
         };
         if (shouldSyncNoteSpatialChange(prev, next, nowMs + 5000)) {
           metadataTransactionsAfter += 1;
