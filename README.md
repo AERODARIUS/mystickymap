@@ -2,7 +2,7 @@
 
 ## Local Firebase development
 
-Install dependencies with `npm ci` and `npm ci --prefix functions`. Use Java 21 or later on PATH.
+Install dependencies with `npm ci --legacy-peer-deps` and `npm ci --prefix functions`. Use Java 21 or later on PATH.
 Run `npm run emulators` in one terminal and `npm run dev` in another.
 Set the Google Maps browser key in your local environment as usual. Maps is a separate live service.
 
@@ -124,7 +124,9 @@ PWA features like service workers are typically disabled in development to preve
 Hosting serves the files in `dist/`. Changing a Firebase Functions secret or
 redeploying an existing bundle cannot add a missing key.
 
-Before publishing a new version, increment `version` and replace the localized
+See [release verification and retention](docs/operations.md) for the preflight, source SHA,
+rollback procedure and Firestore TTL configuration. For user-facing release
+announcements, increment `version` and replace the localized
 `changes` in [`src/release.ts`](src/release.ts). The build includes those notes
 in the app bundle. Returning users see them once per browser or installed app
 after opening the new version. A redeploy with the same release number keeps
@@ -279,10 +281,8 @@ Spotheon supports session-cached geographic loading over fixed Web Mercator leve
 Required composite indexes in [`firestore.indexes.json`](firestore.indexes.json) (including `pins` collection-group indexes on `expiresAt ASC, createdAt DESC, __name__ ASC` and `createdAt DESC, expiresAt ASC, __name__ ASC` for active expiration-filtered cell queries):
 
 ```sh
-# 1. Deploy rules and indexes explicitly to the named database
-firebase deploy --only firestore:rules,firestore:indexes --project mystickymap
-
-# 2. Verify indexes are READY on the named database (do not assume checked-in JSON is deployed)
+# Inspect the named database. The unscoped firebase.json Firestore block targets (default).
+# Review a named-database config and the live index diff before any rules or index deployment.
 firebase firestore:indexes --project mystickymap --database=ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6
 ```
 
@@ -332,18 +332,25 @@ console.log(JSON.stringify(snap.metrics.planSummary, null, 2), snap.metrics.exec
 
 ## Tests
 
-GitHub Actions runs only the offline Vitest unit and component tests on pull
-requests and pushes to `main`. To run the same suite locally, use Node.js 24.
+GitHub Actions checks unit and component tests, lint, TypeScript, both builds,
+tracked Functions output, and emulator tests on pull requests and pushes to `main`.
+Use Node.js 24 for the root install, tests, lint and web build. The root install
+needs legacy peer resolution while eslint-plugin-react declares support through ESLint 9.
+Install both packages before testing because tests import Functions source.
 
 ```sh
 npm ci --legacy-peer-deps
+npm ci --prefix functions
 npm test -- --maxWorkers=2
+npm run lint
+npm run build
 ```
 
-For local integration tests, make sure Java 21 is on your PATH. Then run
+Use the Node 22 runtime and Java 21 for the Functions and integration checks.
 
 ```sh
-npm ci --prefix functions
+npm run build --prefix functions
+git diff --exit-code -- functions/lib
 npm run test:integration
 ```
 
@@ -358,8 +365,7 @@ emulator transcripts are under `.firebase-test/`.
 
 Both the public notes query (`moderationState == 'visible'`) and the Cloud Functions
 (`logError` and `onReportCreated`) target the app's configured named Firestore
-database. The Functions emulator uses the host's Node 24 when Node 20 is
-unavailable, and the Firestore emulator does not verify production composite
+database. The Firestore emulator does not verify production composite
 index requirements.
 
 ---
