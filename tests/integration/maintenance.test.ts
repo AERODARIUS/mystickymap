@@ -1,11 +1,18 @@
 import { expect, it } from 'vitest';
 import { claimMaintenance, sweepAreas } from '../../functions/src/maintenance';
-import { useEmulators } from './emulators';
+import { createRequire } from 'node:module';
+import { projectId, appDatabase, useEmulators } from './emulators';
 
-const { adminDb } = useEmulators();
+useEmulators();
+// Field transforms and references must belong to the same Admin SDK version.
+const { Firestore } = createRequire(new URL('../../functions/package.json', import.meta.url))(
+  'firebase-admin/firestore'
+) as typeof import('firebase-admin/firestore');
 
-it('excludes concurrent maintainers and fences interrupted workers after timeout', async () => {
-  const ref = adminDb().doc('spatialMaintenance/leaseTest');
+it('excludes concurrent maintainers and fences interrupted workers after timeout', async ({ onTestFinished }) => {
+  const db = new Firestore({ projectId, databaseId: appDatabase });
+  onTestFinished(() => db.terminate());
+  const ref = db.doc('spatialMaintenance/leaseTest');
   const owners = await Promise.all([claimMaintenance(ref, 100), claimMaintenance(ref, 100)]);
   expect(owners.filter(Boolean)).toHaveLength(1);
   const first = owners.find(Boolean)!;
