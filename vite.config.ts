@@ -1,3 +1,4 @@
+import { buildMetadata } from './scripts/buildMetadata.mjs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -5,9 +6,16 @@ import {defineConfig, loadEnv} from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({mode}) => {
+  const info = buildMetadata(mode);
   const env = loadEnv(mode, '.', '');
   return {
     plugins: [
+      {
+        name: 'spotheon-version',
+        generateBundle() {
+          this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify(info) });
+        },
+      },
       react(), 
       tailwindcss(),
       VitePWA({
@@ -91,6 +99,7 @@ export default defineConfig(({mode}) => {
       })
     ],
     define: {
+      __BUILD_INFO__: JSON.stringify(info),
       'process.env.GOOGLE_MAPS_PLATFORM_KEY': JSON.stringify(
         env.GOOGLE_MAPS_PLATFORM_KEY ||
           process.env.GOOGLE_MAPS_PLATFORM_KEY ||

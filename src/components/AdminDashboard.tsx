@@ -1,3 +1,4 @@
+import { buildInfo } from '../lib/buildInfo';
 import React, { useState, useEffect } from 'react';
 import {
   collection,
@@ -158,6 +159,9 @@ export const AdminDashboard = ({ onClose, user, onFocusNote }: AdminDashboardPro
             <h2 className="text-base font-bold text-stone-900 leading-tight whitespace-nowrap">
               {t('admin.title', 'Spotheon Admin Panel')}
             </h2>
+            <p className="text-xs text-stone-500 truncate font-mono" title={buildInfo.sha}>
+              {buildInfo.version} · {buildInfo.sha.slice(0, 12)} · {buildInfo.builtAt}
+            </p>
             <p className="text-xs text-stone-500 truncate">
               {user?.displayName || t('admin.admin_fallback', 'Admin')}
               {user?.email ? ` · ${user.email}` : ''}

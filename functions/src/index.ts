@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import * as logger from "firebase-functions/logger";
@@ -12,6 +15,13 @@ import {
   shouldSyncNoteSpatialChange,
   syncNoteSpatialProjection,
 } from "./spatial";
+
+// The Firebase predeploy hook stamps the uploaded artifact before discovery.
+const sourcePath = join(__dirname, "source.json");
+if (existsSync(sourcePath)) {
+  const { sha } = JSON.parse(readFileSync(sourcePath, "utf8"));
+  if (/^[0-9a-f]{40}$/.test(sha)) setGlobalOptions({ labels: { source_sha: sha } });
+}
 export { translateNoteText } from "./translation";
 
 const DATABASE_ID =

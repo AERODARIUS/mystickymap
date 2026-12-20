@@ -1,6 +1,7 @@
 import { getApps } from 'firebase/app';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import * as firebaseModule from '../firebase';
+import { buildInfo } from '../lib/buildInfo';
 import { APP_BUILD_NUMBER } from '../release';
 import { isExternalExtensionError } from '../lib/externalErrors';
 import {
@@ -319,7 +320,7 @@ class Logger {
         route,
         browser: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
         userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
-        appVersion: `1.0.${APP_BUILD_NUMBER}`,
+        appVersion: `${buildInfo.version}+${buildInfo.sha}`,
         userId: authUserId,
         metadata: {
           ...(metadata as Record<string, unknown>),

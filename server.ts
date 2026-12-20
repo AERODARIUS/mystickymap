@@ -80,6 +80,9 @@ async function startServer() {
     });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    app.get('/version.json', (_req, res) => {
+      res.set('Cache-Control', 'no-store, max-age=0').sendFile(path.join(distPath, 'version.json'));
+    });
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));

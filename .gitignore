@@ -1,4 +1,5 @@
 node_modules/
+/functions/lib/source.json
 build/
 dist/
 coverage/

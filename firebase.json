@@ -5,6 +5,7 @@
   },
   "hosting": {
     "public": "dist",
+    "predeploy": ["node scripts/verifyRelease.mjs hosting"],
     "ignore": [
       "firebase.json",
       "**/.*",
@@ -17,6 +18,10 @@
       }
     ],
     "headers": [
+      {
+        "source": "/version.json",
+        "headers": [{ "key": "Cache-Control", "value": "no-store, max-age=0" }]
+      },
       {
         "regex": "^/([^./]+/)*[^./]*(\\.html)?$",
         "headers": [
@@ -57,7 +62,8 @@
         "firebase-hadolint.log"
       ],
       "predeploy": [
-        "npm --prefix \"$RESOURCE_DIR\" install && npm --prefix \"$RESOURCE_DIR\" run build"
+        "npm ci --prefix functions && npm run build --prefix functions",
+        "node scripts/verifyRelease.mjs functions"
       ]
     }
   ]

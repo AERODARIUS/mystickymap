@@ -34,6 +34,9 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.reconcileSpatialCell = exports.maintainSpatialCounts = exports.onNoteWrittenSpatial = exports.onReportCreated = exports.logError = exports.sendContactMessage = exports.translateNoteText = void 0;
+const node_fs_1 = require("node:fs");
+const node_path_1 = require("node:path");
+const v2_1 = require("firebase-functions/v2");
 const https_1 = require("firebase-functions/v2/https");
 const firestore_1 = require("firebase-functions/v2/firestore");
 const logger = __importStar(require("firebase-functions/logger"));
@@ -44,6 +47,13 @@ const maintenance_1 = require("./maintenance");
 const contact_1 = require("./contact");
 const errorLogging_1 = require("./errorLogging");
 const spatial_1 = require("./spatial");
+// The Firebase predeploy hook stamps the uploaded artifact before discovery.
+const sourcePath = (0, node_path_1.join)(__dirname, "source.json");
+if ((0, node_fs_1.existsSync)(sourcePath)) {
+    const { sha } = JSON.parse((0, node_fs_1.readFileSync)(sourcePath, "utf8"));
+    if (/^[0-9a-f]{40}$/.test(sha))
+        (0, v2_1.setGlobalOptions)({ labels: { source_sha: sha } });
+}
 var translation_1 = require("./translation");
 Object.defineProperty(exports, "translateNoteText", { enumerable: true, get: function () { return translation_1.translateNoteText; } });
 const DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || "ai-studio-fe373ee0-539f-469d-ab1f-5d550c2627d6";

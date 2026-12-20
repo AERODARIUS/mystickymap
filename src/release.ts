@@ -1,3 +1,4 @@
+// Remote Config announcement compatibility level. Release identity is in version.json.
 export const APP_BUILD_NUMBER = 1;
 
 export const release = {
