@@ -25,7 +25,6 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - run: npm ci --prefix functions
       - run: npm test -- --maxWorkers=2
-
       - run: npm run lint
       - run: npm run build
       - uses: actions/setup-node@v7
@@ -33,3 +32,8 @@ jobs:
           node-version: '22'
       - run: npm run build --prefix functions
       - run: git diff --exit-code -- functions/lib
+      - name: Test Firestore rules and Functions on local emulators
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          npm run test:integration
