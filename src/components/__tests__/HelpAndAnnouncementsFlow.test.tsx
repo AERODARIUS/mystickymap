@@ -388,7 +388,7 @@ describe('Help menu, Remote Config announcements, and account-switching regressi
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(getDocMock).toHaveBeenLastCalledWith({ path: 'admins/admin-quota' });
-    expect(getDocMock).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(getDocMock).toHaveBeenCalledTimes(2));
     expect(screen.queryByLabelText('Admin Panel')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     await act(async () => finishRetry({ exists: () => true }));
