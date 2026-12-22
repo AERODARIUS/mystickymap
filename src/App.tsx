@@ -16,7 +16,6 @@ import { User } from 'firebase/auth';
 import { SplashScreen } from './components/SplashScreen';
 import { StartupScreen } from './components/StartupScreen';
 import { mapQueryWindow, radiusQueryWindow } from './lib/mapWindow';
-import { filterAreas } from './lib/areaMarkers';
 import { clearNoteTranslationCache } from './lib/noteTranslation';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ARView } from './components/ARView';
@@ -333,7 +332,7 @@ function AppShellInner({
     availableGroups,
     filterNotes,
     sharedFilters,
-    activeSharedFiltersCount,
+    mapAreas,
     isSharedSession,
     isSharedSessionBannerDismissed,
     dismissSharedSessionBanner,
@@ -513,17 +512,6 @@ function AppShellInner({
       { viewerUid: user?.uid }
     );
   }, [filterNotes, mapNotesSource, sharedFilters, user?.uid]);
-
-  const areaCells = spatial?.mapScope.clusterCells;
-  const areas = useMemo(() => {
-    const cells = areaCells ?? [];
-    if (!activeSharedFiltersCount) return { cells, unfiltered: false };
-    return filterAreas(cells, sharedFilters, group => filterNotes([{ group }]).length > 0);
-  }, [areaCells, activeSharedFiltersCount, sharedFilters, filterNotes]);
-  // Owner-only views keep the authorized markers already available locally.
-  const showAreas = spatial?.mapScope.mode === 'clusters' && !sharedFilters.onlyMine &&
-    (!sharedFilters.privacies.length || sharedFilters.privacies.includes('public')) &&
-    (!sharedFilters.moderationStates.length || sharedFilters.moderationStates.includes('visible'));
 
   const isSelectedNoteExcluded = Boolean(
     view === 'map' &&
@@ -1332,9 +1320,9 @@ function AppShellInner({
                   onShowComments={setCommentNote}
                   onReportNote={setReportingNote}
                   isMapUnavailable={isMapUnavailable}
-                  spatialClusterCells={areas.cells}
-                  isSpatialClustersMode={showAreas}
-                  isSpatialFilteredWithClusters={showAreas && areas.unfiltered}
+                  spatialClusterCells={mapAreas?.cells}
+                  isSpatialClustersMode={Boolean(mapAreas)}
+                  isSpatialFilteredWithClusters={mapAreas?.unfiltered}
                   spatialOffline={Boolean(spatial?.mapScope.offline)}
                   spatialFailed={Boolean(spatial && spatial.mapScope.failedCells > 0)}
                   onRetrySpatial={spatial ? () => void spatial.retryScope('map') : undefined}
@@ -2070,7 +2058,12 @@ function AppRoutedBody({
             isMapUnavailable={isMapUnavailable}
           />
         ) : (
-          <GroupFilterProvider notes={groupFilterNotes} myNotes={myNotes}>
+          <GroupFilterProvider
+            notes={groupFilterNotes}
+            myNotes={myNotes}
+            mapClusterCells={activeView === 'map' && spatialEnabled && spatial?.enabled &&
+              spatial.mapScope.mode === 'clusters' ? spatial.mapScope.clusterCells : undefined}
+          >
             <AppShellInner
               user={user}
               adminResult={adminResult}

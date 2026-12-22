@@ -62,7 +62,7 @@ interface NearbyFiltersSheetProps {
   onResetExtra: () => void;
   facets: NoteFilterFacets;
   activeExtraCount: number;
-  resultCount: number;
+  resultCount: number | null;
   effectiveTab: NearbyTab;
   isSignedIn: boolean;
   emojiCountsByValue?: ReadonlyMap<string, number>;
@@ -1223,7 +1223,7 @@ export const NearbyFiltersSheet: React.FC<NearbyFiltersSheetProps> = ({
             className="w-full min-h-[48px] px-4 rounded-xl bg-[#081e2b] hover:bg-[#0e2a38] text-white text-sm font-bold transition-colors flex items-center justify-center shadow-sm active:scale-[0.99]"
           >
             <span className="tabular-nums">
-              {t(resultCount === 1 ? 'filters.show_results_one' : 'filters.show_results_other', {
+              {resultCount === null ? t('anchor.view_on_map', 'View on Map') : t(resultCount === 1 ? 'filters.show_results_one' : 'filters.show_results_other', {
                 count: resultCount,
                 defaultValue: resultCount === 1 ? `Show ${resultCount} note` : `Show ${resultCount} notes`,
               })}
@@ -1267,6 +1267,7 @@ export const NoteFiltersControl: React.FC<NoteFiltersControlProps> = ({
   const { t } = useTranslation();
   const {
     notes,
+    mapAreas,
     discoveryFacets,
     filterNotes,
     sharedFilters,
@@ -1284,13 +1285,17 @@ export const NoteFiltersControl: React.FC<NoteFiltersControlProps> = ({
 
   const resolvedResultCount = useMemo(() => {
     if (resultCount !== undefined) return resultCount;
+    if (variant === 'map' && mapAreas) {
+      if (mapAreas.unfiltered) return null;
+      return mapAreas.cells.reduce((total, cell) => total + cell.count, 0);
+    }
     const groupFiltered = filterNotes(notes);
     return applyNearbyNoteFilters(
       groupFiltered,
       { ...resolvedFilters, searchTerm: '' },
       { viewerUid: user?.uid }
     ).length;
-  }, [filterNotes, notes, resolvedFilters, resultCount, user?.uid]);
+  }, [filterNotes, notes, resolvedFilters, resultCount, user?.uid, variant, mapAreas]);
 
   const emojiCountsByValue = useMemo(() => {
     const baseNotes = scopedNotes ?? notes;

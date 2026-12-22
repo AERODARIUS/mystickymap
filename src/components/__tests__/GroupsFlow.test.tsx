@@ -8,7 +8,10 @@ import { NavigationUI } from '../NavigationUI';
 import { NoteCreator } from '../NoteCreator';
 import { MapMarkers } from '../MapMarkers';
 import { AnchorView } from '../AnchorView';
+import { NoteFiltersControl } from '../NearbyFiltersSheet';
 import { GroupFilterProvider, useGroupFilter } from '../../context/GroupFilterContext';
+import { latLngToTile, tileToBounds } from '../../lib/spatialGrid';
+import { areaFacet } from '../../../functions/src/areaCounts';
 import { GROUP_FILTER_STORAGE_KEY } from '../../lib/groups';
 import { applyNearbyNoteFilters, NOTE_FILTERS_STORAGE_KEY } from '../../lib/noteFilters';
 import type { Note } from '../../types';
@@ -310,6 +313,84 @@ describe('NoteCreator group assignment, canonical spelling reuse, editing, and c
 
     const updatePayload = mockUpdateDoc.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(updatePayload.group).toEqual(deleteField());
+  });
+});
+
+describe('Map group filters at wide zoom', () => {
+  const group = 'Beneficios Uruguay';
+  const pin = makeNote('discount', { group });
+  function area(location: Note['location'], groups: [string, number][]) {
+    const tile = latLngToTile(location, 11);
+    const count = groups.reduce((sum, [, n]) => sum + n, 0);
+    return {
+      ...tile, count, centroid: location, bounds: tileToBounds(tile.x, tile.y, tile.z),
+      latSum: location.lat * count, lngSum: location.lng * count,
+      buckets: groups.map(([name, n]) => ({
+        facet: areaFacet({ group: name, language: 'es-ES', contentFormat: 'markdown' }),
+        count: n, latSum: location.lat * n, lngSum: location.lng * n,
+      })),
+    };
+  }
+  const cells = [
+    area(pin.location, [[group, 170], ['', 2]]),
+    area({ lat: -34.95, lng: -54.95 }, [[' beneficios uruguay ', 30], ['Events', 1]]),
+  ];
+
+  it('keeps groups available and updates the result count when switching between pins and clusters', () => {
+    const renderMap = (clustered: boolean) => (
+      <GroupFilterProvider notes={clustered ? [] : [pin]} mapClusterCells={clustered ? cells : undefined}>
+        <NoteFiltersControl variant="map" user={null} />
+      </GroupFilterProvider>
+    );
+    const { rerender } = render(renderMap(false));
+    fireEvent.click(screen.getByTestId('map-filters-button'));
+    const apply = screen.getByTestId('nearby-filters-apply-button');
+    expect(screen.getByLabelText(/Beneficios Uruguay/)).toBeChecked();
+    expect(apply).toHaveTextContent('Show 1 note');
+
+    rerender(renderMap(true));
+    const groups = within(screen.getByTestId('filters-groups-section'));
+    expect(groups.getByLabelText(/Beneficios Uruguay\s*200/)).toBeChecked();
+    expect(groups.getByLabelText(/Ungrouped\s*2/)).toBeChecked();
+    expect(apply).toHaveTextContent('Show 203 notes');
+    fireEvent.click(groups.getByLabelText(/Beneficios Uruguay/));
+    expect(groups.getByLabelText(/Beneficios Uruguay\s*200/)).not.toBeChecked();
+    expect(groups.queryByText('Not in current view')).not.toBeInTheDocument();
+    expect(apply).toHaveTextContent('Show 3 notes');
+
+    rerender(renderMap(false));
+    expect(screen.getByLabelText(/Beneficios Uruguay/)).not.toBeChecked();
+    expect(apply).toHaveTextContent('Show 0 notes');
+    expect(screen.queryByLabelText(/Events/)).not.toBeInTheDocument();
+  });
+
+  it('discovers groups on a cold start without counting the owner’s public pins twice', () => {
+    const owner = makeNote('private', { group: 'Personal', privacy: 'private' });
+    render(
+      <GroupFilterProvider notes={[pin, owner]} myNotes={[pin, owner]} mapClusterCells={cells}>
+        <NoteFiltersControl variant="map" user={null} />
+      </GroupFilterProvider>
+    );
+    fireEvent.click(screen.getByTestId('map-filters-button'));
+    const groups = within(screen.getByTestId('filters-groups-section'));
+    expect(groups.getByLabelText(/Beneficios Uruguay\s*200/)).toBeChecked();
+    expect(groups.getByLabelText(/Personal\s*1/)).toBeChecked();
+    fireEvent.click(groups.getByRole('button', { name: 'Clear all' }));
+    fireEvent.click(groups.getByLabelText(/Beneficios Uruguay/));
+    expect(screen.getByTestId('nearby-filters-apply-button')).toHaveTextContent('Show 200 notes');
+  });
+
+  it('keeps usable groups from incomplete summaries without claiming an exact filtered total', () => {
+    const incomplete = { ...cells[0], buckets: [{ ...cells[0].buckets[0], facet: 'invalid' }] };
+    render(
+      <GroupFilterProvider notes={[]} mapClusterCells={[incomplete, cells[1]]}>
+        <NoteFiltersControl variant="map" user={null} />
+      </GroupFilterProvider>
+    );
+    fireEvent.click(screen.getByTestId('map-filters-button'));
+    fireEvent.click(screen.getByLabelText(/Events/));
+    expect(screen.getByLabelText(/beneficios uruguay\s*30/)).toBeChecked();
+    expect(screen.getByTestId('nearby-filters-apply-button')).toHaveTextContent('View on Map');
   });
 });
 

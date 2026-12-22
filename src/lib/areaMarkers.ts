@@ -3,6 +3,22 @@ import { UNSPECIFIED_LANGUAGE_KEY } from './noteFilters';
 import { clampMercatorLatitude, normalizeLongitude } from './spatialGrid';
 import type { SpatialClusterCellDoc as Area, TileBounds } from './spatialTypes';
 
+// Same tuple as functions/src/areaCounts.ts. Old or incomplete summaries may
+// still be displayed as badges, but cannot provide exact filtered counts.
+export function parseAreaFacet(value: string) {
+  try {
+    const data: unknown = JSON.parse(value);
+    if (!Array.isArray(data)) return null;
+    const [group, language, type, format, expires] = data;
+    if (typeof group !== 'string' || typeof language !== 'string' ||
+        (type !== 'audio' && type !== 'text') || (format !== 'plain' && format !== 'markdown') ||
+        typeof expires !== 'boolean') return null;
+    return { group, language, type, format, expires };
+  } catch {
+    return null;
+  }
+}
+
 export function filterAreas(
   cells: Area[], filters: NearbyNoteFilters, matchesGroup: (group: string) => boolean
 ) {
@@ -17,7 +33,9 @@ export function filterAreas(
     if (!cell.buckets || cell.buckets.reduce((n, b) => n + b.count, 0) !== cell.count) return all;
     let count = 0, latSum = 0, lngSum = 0;
     for (const b of cell.buckets) {
-      const [group, language, type, format, expires] = JSON.parse(b.facet);
+      const facet = parseAreaFacet(b.facet);
+      if (!facet) return all;
+      const { group, language, type, format, expires } = facet;
       if (!matchesGroup(group)) continue;
       if (filters.languages.length && !filters.languages.includes(language || UNSPECIFIED_LANGUAGE_KEY)) continue;
       if (filters.noteType !== 'all' && filters.noteType !== type) continue;

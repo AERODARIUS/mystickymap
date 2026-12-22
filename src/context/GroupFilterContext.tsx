@@ -9,6 +9,10 @@ import React, {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Note } from '../types';
+import { filterAreas, parseAreaFacet } from '../lib/areaMarkers';
+import { isNotePubliclyDiscoverable } from '../lib/notesQuery';
+import { isValidCoordinate, latLngToTile } from '../lib/spatialGrid';
+import type { SpatialClusterCellDoc } from '../lib/spatialTypes';
 import {
   countUnicodeCodePoints,
   getSelectionExplicitCount,
@@ -24,7 +28,6 @@ import {
 import {
   buildGroupFilterPreferences,
   DEFAULT_GROUP_FILTER_PREFS,
-  extractAvailableGroups,
   filterNotesByGroup,
   getGroupKey,
   getGroupSelectionState,
@@ -89,6 +92,7 @@ export type SharedUrlStatus = 'none' | 'loading' | 'active' | 'error';
 
 export interface GroupFilterContextValue {
   notes: Note[];
+  mapAreas?: ReturnType<typeof filterAreas>;
   discoveryFacets: NoteFilterFacets;
   availableGroups: string[];
   filterEntries: GroupFilterEntry[];
@@ -257,12 +261,14 @@ function readBootFilterState(): BootFilterState {
 interface GroupFilterProviderProps {
   notes: Note[];
   myNotes?: Note[];
+  mapClusterCells?: SpatialClusterCellDoc[];
   children: React.ReactNode;
 }
 
 export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
   notes,
   myNotes = [],
+  mapClusterCells,
   children,
 }) => {
   const { i18n } = useTranslation();
@@ -626,27 +632,47 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
     return Array.from(byId.values());
   }, [notes, myNotes]);
 
-  const availableGroups = useMemo(
-    () => extractAvailableGroups(discoverySourceNotes, i18n?.language),
-    [discoverySourceNotes, i18n?.language]
-  );
-
   const { countsByKey, displayByKey, ungroupedCount } = useMemo(() => {
     const counts = new Map<string, number>();
     const display = new Map<string, string>();
     let ungrouped = 0;
 
-    for (const note of discoverySourceNotes) {
-      const normalized = normalizeGroupName(note.group);
+    function addGroup(group: string | undefined, count: number) {
+      const normalized = normalizeGroupName(group);
       if (!normalized) {
-        ungrouped += 1;
-        continue;
+        ungrouped += count;
+        return;
       }
       const key = normalized.toLowerCase();
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      counts.set(key, (counts.get(key) ?? 0) + count);
       if (!display.has(key)) {
         display.set(key, normalized);
       }
+    }
+
+    // Discover options from the raw cells, even if the selected filters hide
+    // every badge. A viewport uses one coarse zoom level at a time.
+    const coveredGroups = new Map<string, Set<string>>();
+    for (const cell of mapClusterCells ?? []) {
+      const keys = new Set<string>();
+      for (const bucket of cell.buckets ?? []) {
+        const facet = parseAreaFacet(bucket.facet);
+        if (!facet || !Number.isSafeInteger(bucket.count) || bucket.count <= 0) continue;
+        addGroup(facet.group, bucket.count);
+        keys.add(getGroupKey(facet.group) ?? '');
+      }
+      coveredGroups.set(cell.cellKey, keys);
+    }
+
+    const zoom = mapClusterCells?.[0]?.z;
+    for (const note of discoverySourceNotes) {
+      // Public owner notes may already be represented in a cluster. Keep
+      // private groups and local notes outside the summarized area available.
+      if (zoom !== undefined && isNotePubliclyDiscoverable(note) && isValidCoordinate(note.location)) {
+        const key = latLngToTile(note.location, zoom).cellKey;
+        if (coveredGroups.get(key)?.has(getGroupKey(note.group) ?? '')) continue;
+      }
+      addGroup(note.group, 1);
     }
 
     return {
@@ -654,7 +680,14 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
       displayByKey: display,
       ungroupedCount: ungrouped,
     };
-  }, [discoverySourceNotes]);
+  }, [discoverySourceNotes, mapClusterCells]);
+
+  const availableGroups = useMemo(
+    () => Array.from(displayByKey.values()).sort((a, b) =>
+      a.localeCompare(b, i18n?.language, { sensitivity: 'base' })
+    ),
+    [displayByKey, i18n?.language]
+  );
 
   // Build full entries list including temporarily unavailable selected or excluded groups
   const filterEntries = useMemo<GroupFilterEntry[]>(() => {
@@ -900,9 +933,22 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
     [sharedFilters, isFilterActive]
   );
 
+  // The map badges and the filter sheet must agree on the displayed result.
+  // Owner-only views use their authorized individual notes instead.
+  const mapAreas = useMemo(() => {
+    if (!mapClusterCells || sharedFilters.onlyMine ||
+        (sharedFilters.privacies.length && !sharedFilters.privacies.includes('public')) ||
+        (sharedFilters.moderationStates.length && !sharedFilters.moderationStates.includes('visible'))) {
+      return undefined;
+    }
+    if (!activeSharedFiltersCount) return { cells: mapClusterCells, unfiltered: false };
+    return filterAreas(mapClusterCells, sharedFilters, group => filterNotes([{ group }]).length > 0);
+  }, [mapClusterCells, activeSharedFiltersCount, sharedFilters, filterNotes]);
+
   const value = useMemo<GroupFilterContextValue>(
     () => ({
       notes,
+      mapAreas,
       discoveryFacets,
       availableGroups,
       filterEntries,
@@ -947,6 +993,7 @@ export const GroupFilterProvider: React.FC<GroupFilterProviderProps> = ({
     }),
     [
       notes,
+      mapAreas,
       discoveryFacets,
       availableGroups,
       filterEntries,

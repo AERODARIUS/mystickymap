@@ -43,3 +43,9 @@ it('filters counts and centers, signals unsupported filters, and removes empty a
   expect(applyAreaDelta(key, initial, first, null, null)).toBeNull();
   expect(tileToBounds(cell.x, cell.y, cell.z)).toEqual(cell.bounds);
 });
+
+it('falls back to unfiltered badges if a cluster has a malformed facet', () => {
+  const broken = { ...cell, buckets: [{ ...cell.buckets[0], count: cell.count, facet: 'invalid' }] };
+  expect(filterAreas([broken], createDefaultNearbyFilters(), () => false))
+    .toEqual({ cells: [broken], unfiltered: true });
+});
