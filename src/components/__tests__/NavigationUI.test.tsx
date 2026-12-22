@@ -92,6 +92,43 @@ function renderNavigationUI(overrides: Partial<React.ComponentProps<typeof Navig
   };
 }
 
+describe('NavigationUI user profile', () => {
+  afterEach(cleanup);
+
+  it('shows the signed-in profile alongside Help and removes it on logout', () => {
+    const user = { uid: 'reader', displayName: 'Ada Chen', photoURL: 'https://example.com/ada.jpg' } as User;
+    const { props, rerender } = renderNavigationUI({ user });
+    expect(screen.getByText('Ada Chen')).toBeVisible();
+    expect(screen.getByRole('presentation')).toHaveAttribute('src', user.photoURL);
+    expect(screen.getByTestId('help-menu-trigger')).toBeVisible();
+    expect(screen.queryByLabelText('Admin Panel')).not.toBeInTheDocument();
+
+    rerender(<NavigationUI {...props} user={null} />);
+    expect(screen.queryByText('Ada Chen')).not.toBeInTheDocument();
+    expect(screen.queryByRole('presentation')).not.toBeInTheDocument();
+  });
+
+  it('keeps the admin panel accessible from the profile even if the photo fails', () => {
+    const user = { uid: 'admin', displayName: 'Ada Chen', photoURL: 'https://example.com/missing.jpg' } as User;
+    const onOpenAdmin = vi.fn();
+    renderNavigationUI({ user, isAdmin: true, onOpenAdmin });
+    const button = screen.getByRole('button', { name: 'Admin Panel' });
+    expect(button).toHaveTextContent('Ada Chen');
+    fireEvent.error(within(button).getByRole('presentation'));
+    expect(within(button).getByText('AC')).toBeVisible();
+    fireEvent.click(button);
+    expect(onOpenAdmin).toHaveBeenCalledOnce();
+  });
+
+  it('uses a localized fallback without exposing the email when profile details are missing', () => {
+    const user = { uid: 'reader', displayName: ' ', email: 'private@example.com' } as User;
+    renderNavigationUI({ user });
+    expect(screen.getByText('Explorer')).toBeVisible();
+    expect(screen.getByText('E')).toBeVisible();
+    expect(screen.queryByText(user.email!)).not.toBeInTheDocument();
+  });
+});
+
 describe('NavigationUI login banner dismissal', () => {
   beforeEach(() => {
     window.localStorage.clear();

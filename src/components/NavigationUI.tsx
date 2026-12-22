@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useState, useMemo, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Settings, Cookie, CircleHelp, Sparkles, Mail, Share2, Layers } from 'lucide-react';
+import { Camera, Map, Locate, LocateOff, LogIn, LogOut, Compass, Plus, X, Notebook, ChevronDown, QrCode, Cookie, CircleHelp, Sparkles, Mail, Share2, Layers } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { useTranslation } from 'react-i18next';
 import { useFeatureFlags } from '../hooks/useFeatureFlags';
@@ -12,6 +12,28 @@ import { Logo } from './Logo';
 import { NoteFiltersControl } from './NearbyFiltersSheet';
 
 const NoteCreator = lazy(() => import('./NoteCreator').then((m) => ({ default: m.NoteCreator })));
+
+function UserAvatar({ name, photoURL }: { name: string; photoURL: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (photoURL && !failed) {
+    return (
+      <img
+        src={photoURL}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="size-8 shrink-0 rounded-full object-cover"
+      />
+    );
+  }
+
+  const initials = name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('');
+  return (
+    <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-teal-100 text-xs font-black uppercase text-teal-800">
+      {initials}
+    </span>
+  );
+}
 
 interface NavigationUIProps {
   user: User | null;
@@ -256,6 +278,16 @@ export const NavigationUI = ({
 
   const isEditingNoteContent = Boolean((isCreating || editingNote) && placementStep === 'editing_content');
   const canShowMapFilters = !isMyMapsActive && view === 'map' && !isCreating && !editingNote;
+  const displayName = user?.displayName?.trim() || t('common.explorer', 'Explorer');
+  const profileClass = `flex min-w-0 items-center gap-2 rounded-2xl border py-1.5 pl-1.5 pr-3 shadow-lg ${
+    canShowMapFilters ? 'max-[520px]:absolute max-[520px]:right-0 max-[520px]:top-full max-[520px]:mt-2' : ''
+  }`;
+  const profile = user && (
+    <>
+      <UserAvatar key={user.photoURL} name={displayName} photoURL={user.photoURL} />
+      <bdi className="max-w-40 truncate text-xs font-bold" title={isAdmin ? undefined : displayName}>{displayName}</bdi>
+    </>
+  );
 
   const noteCreatorContent = (
     <motion.div
@@ -323,13 +355,13 @@ export const NavigationUI = ({
   return (
     <>
       {/* Top Buttons */}
-      <div className="absolute top-6 left-6 right-6 z-30 flex justify-between items-start pointer-events-none">
-        <div className="flex gap-2 pointer-events-auto">
+      <div className="absolute top-6 left-6 right-6 max-sm:left-2 max-sm:right-2 z-30 flex gap-1 sm:gap-2 justify-between items-start pointer-events-none">
+        <div className="flex shrink-0 gap-1 sm:gap-2 pointer-events-auto max-[360px]:[&>button]:px-2">
           {/* View Selector Menu */}
           <div className="relative">
             <button 
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className="pl-2 pr-4 py-2 bg-white text-stone-600 rounded-2xl shadow-lg border border-stone-100 hover:bg-stone-50 transition-all font-bold flex items-center gap-2"
+              className="px-2 sm:pr-4 py-2 bg-white text-stone-600 rounded-2xl shadow-lg border border-stone-100 hover:bg-stone-50 transition-all font-bold flex items-center gap-2"
               title={t('nav.change_view')}
               data-tour-target="views"
             >
@@ -339,7 +371,7 @@ export const NavigationUI = ({
                   ? t('nav.my_maps', 'My Maps')
                   : viewOptions.find(opt => opt.id === view)?.label}
               </span>
-              <ChevronDown className={`w-4 h-4 transition-transform ${isMenuOpen ? 'rotate-180' : ''}`} />
+              <ChevronDown className={`w-4 h-4 max-[380px]:hidden transition-transform ${isMenuOpen ? 'rotate-180' : ''}`} />
             </button>
 
             <AnimatePresence>
@@ -446,18 +478,22 @@ export const NavigationUI = ({
           )}
         </div>
 
-        <div className="flex gap-2 pointer-events-auto">
-          {isAdmin && (
-            <button 
+        <div className="flex min-w-0 gap-1 sm:gap-2 pointer-events-auto">
+          {user && (isAdmin ? (
+            <button
               type="button"
               onClick={onOpenAdmin}
-              className="p-3 bg-stone-900 text-white rounded-2xl shadow-lg border border-stone-800 hover:bg-stone-800 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+              className={`${profileClass} bg-stone-900 text-white border-stone-800 hover:bg-stone-800 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700`}
               aria-label={t('nav.admin_panel', 'Admin Panel')}
-              title={t('nav.admin_panel', 'Admin Panel')}
+              title={`${displayName} · ${t('nav.admin_panel', 'Admin Panel')}`}
             >
-              <Settings className="w-5 h-5" aria-hidden="true" />
+              {profile}
             </button>
-          )}
+          ) : (
+            <div className={`${profileClass} bg-white text-stone-700 border-stone-100`}>
+              {profile}
+            </div>
+          ))}
           {canShowHelpMenu && (
             <div ref={helpMenuContainerRef} className="relative">
               <button
@@ -561,7 +597,7 @@ export const NavigationUI = ({
             <button 
               type="button"
               onClick={handleLogout}
-              className="p-3 bg-white text-stone-600 rounded-2xl shadow-lg border border-stone-100 hover:bg-stone-50 transition-all"
+              className="p-3 max-[360px]:px-2 bg-white text-stone-600 rounded-2xl shadow-lg border border-stone-100 hover:bg-stone-50 transition-all"
               title={t('nav.logout')}
               aria-label={t('nav.logout')}
             >
