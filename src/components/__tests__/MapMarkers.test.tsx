@@ -8,6 +8,7 @@ import { MapOverlayErrorBoundary } from '../MapOverlayErrorBoundary';
 import { MapController } from '../MapController';
 import { AnchorView } from '../AnchorView';
 import { Note } from '../../types';
+import { mockMapsLibrary, mockOpenPopup, mockClosePopup, mockPopupOptions } from './mockMapsLibrary';
 
 // --- Controlled Google Maps SDK Boundary Mock ---
 let mockZoom = 15;
@@ -63,6 +64,7 @@ function triggerMapIdle(nextZoom?: number) {
 
 vi.mock('@vis.gl/react-google-maps', () => ({
   useMap: () => mockMapInstance,
+  useMapsLibrary: () => mockMapsLibrary,
   AdvancedMarker: ({
     children,
     onClick,
@@ -81,28 +83,6 @@ vi.mock('@vis.gl/react-google-maps', () => ({
       data-draggable={draggable ? 'true' : 'false'}
       onClick={onClick}
     >
-      {children}
-    </div>
-  ),
-  InfoWindow: ({
-    children,
-    onCloseClick,
-    position,
-  }: {
-    children?: React.ReactNode;
-    onCloseClick?: () => void;
-    position?: { lat: number; lng: number };
-  }) => (
-    <div
-      role="region"
-      aria-label="InfoWindow"
-      data-testid="info-window"
-      data-lat={position?.lat}
-      data-lng={position?.lng}
-    >
-      <button type="button" onClick={onCloseClick} aria-label="Close InfoWindow">
-        ×
-      </button>
       {children}
     </div>
   ),
@@ -692,6 +672,39 @@ describe('MapMarkers clustering, coincident coordinates, and InfoWindow preserva
     expect(markersInEdit[0]).toHaveAttribute('data-draggable', 'true');
   });
 
+  it('keeps the popup and reading position through map movement and note loading', async () => {
+    const note = buildNote('scroll', -34.9011, -56.1645, { isPartialBody: true });
+    const { unmount } = renderMarkers({
+      notes: [note],
+      selectedNote: note,
+      onEnsureNoteDetail: async () => ({
+        ...note, location: { ...note.location }, content: 'Full note', isPartialBody: false,
+      }),
+    });
+    const body = screen.getByTestId('info-window-scroll-container');
+    body.scrollTop = 120;
+    expect(mockOpenPopup).toHaveBeenCalledWith({ map: mockMapInstance, shouldFocus: false });
+    expect(mockPopupOptions).toHaveBeenCalledWith({ disableAutoPan: true });
+
+    mockBounds = {
+      getNorthEast: () => ({ lat: () => -34.86, lng: () => -56.13 }),
+      getSouthWest: () => ({ lat: () => -34.89, lng: () => -56.16 }),
+    };
+    triggerMapIdle();
+    triggerMapIdle(17);
+    expect(await within(body).findByText('Full note')).toBeInTheDocument();
+
+    expect(mockOpenPopup).toHaveBeenCalledTimes(1);
+    expect(mockClosePopup).not.toHaveBeenCalled();
+    expect(mockPanTo).not.toHaveBeenCalled();
+    expect(mockSetCenter).not.toHaveBeenCalled();
+    expect(screen.getByTestId('info-window-scroll-container')).toBe(body);
+    expect(body.scrollTop).toBe(120);
+
+    unmount();
+    expect(mockClosePopup).toHaveBeenCalledTimes(1);
+  });
+
   it('isolates InfoWindow touch, pointer, and wheel scroll events from Google Maps ancestors and resets scroll on note change', () => {
     const noteA = buildNote('scroll-a', -34.9011, -56.1645, {
       content: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8',
@@ -764,6 +777,7 @@ describe('MapMarkers clustering, coincident coordinates, and InfoWindow preserva
     expect(touchStartEvt.defaultPrevented).toBe(false);
     expect(touchMoveEvt.defaultPrevented).toBe(false);
     expect(pointerMoveEvt.defaultPrevented).toBe(false);
+    expect(wheelEvt.defaultPrevented).toBe(false);
 
     // Events must NOT bubble out to Google Maps ancestor listeners
     expect(nativeTouchMove).not.toHaveBeenCalled();

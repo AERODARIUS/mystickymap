@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AdvancedMarker, InfoWindow, useMap } from '@vis.gl/react-google-maps';
+import { AdvancedMarker, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -89,6 +89,42 @@ interface GroupContext {
 interface RealGoogleMapLike {
   getDiv?: () => { isConnected?: boolean } | null;
   getProjection?: () => unknown;
+}
+
+function NoteInfoWindow({
+  position: { lat, lng },
+  onCloseClick,
+  children,
+}: {
+  position: LatLngLiteral;
+  onCloseClick: () => void;
+  children: React.ReactNode;
+}) {
+  const map = useMap();
+  const maps = useMapsLibrary('maps');
+  const [content] = useState(() => document.createElement('div'));
+
+  // Reopening the window on viewport updates pans back to the note. Keep one
+  // native window open and let React update its contents in place.
+  useEffect(() => {
+    if (!map || !maps) return;
+    const popup = new maps.InfoWindow({ position: { lat, lng }, content });
+    const close = popup.addListener('closeclick', onCloseClick);
+    // Allow the initial fit for pins near an edge, then leave the camera alone.
+    const visible = popup.addListener('visible', () => {
+      visible.remove();
+      popup.setOptions({ disableAutoPan: true });
+    });
+    popup.open({ map, shouldFocus: false });
+
+    return () => {
+      visible.remove();
+      close.remove();
+      popup.close();
+    };
+  }, [map, maps, lat, lng, content, onCloseClick]);
+
+  return createPortal(children, content);
 }
 
 export const MapMarkers = ({
@@ -455,6 +491,11 @@ export const MapMarkers = ({
     setActiveGroup(null);
   }, []);
 
+  const handleCloseNote = useCallback(() => {
+    setSelectedNote(null);
+    setLastGroupContext(null);
+  }, [setSelectedNote]);
+
   const hasGroupBackButton = Boolean(lastGroupContext && lastGroupNotes.length > 1);
 
   const fullScreenNoteDialog =
@@ -495,10 +536,7 @@ export const MapMarkers = ({
 
           <button
             type="button"
-            onClick={() => {
-              setSelectedNote(null);
-              setLastGroupContext(null);
-            }}
+            onClick={handleCloseNote}
             aria-label={t('common.close', 'Close')}
             className="min-w-[44px] min-h-[44px] rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0d9488]"
           >
@@ -961,12 +999,10 @@ export const MapMarkers = ({
 
       {areMapOverlaysReady && resolvedSelectedNote && !isCreating && !editingNote && !isSmallScreen && (
         <MapOverlayErrorBoundary resetKey={resolvedSelectedNote.id}>
-        <InfoWindow
+        <NoteInfoWindow
+          key={resolvedSelectedNote.id}
           position={resolvedSelectedNote.location}
-          onCloseClick={() => {
-            setSelectedNote(null);
-            setLastGroupContext(null);
-          }}
+          onCloseClick={handleCloseNote}
         >
           <div
             ref={handleInfoWindowScrollRef}
@@ -1135,7 +1171,7 @@ export const MapMarkers = ({
               </div>
             </div>
           </div>
-        </InfoWindow>
+        </NoteInfoWindow>
         </MapOverlayErrorBoundary>
       )}
     </>

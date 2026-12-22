@@ -15,6 +15,7 @@ import { areaFacet } from '../../../functions/src/areaCounts';
 import { GROUP_FILTER_STORAGE_KEY } from '../../lib/groups';
 import { applyNearbyNoteFilters, NOTE_FILTERS_STORAGE_KEY } from '../../lib/noteFilters';
 import type { Note } from '../../types';
+import { mockMapsLibrary } from './mockMapsLibrary';
 
 // --- Controlled Firebase & Map Mocks ---
 const mockAddDoc = vi.fn<(...args: unknown[]) => Promise<{ id: string }>>(async () => ({ id: 'created-note-1' }));
@@ -51,6 +52,7 @@ const mockMapInstance = {
 
 vi.mock('@vis.gl/react-google-maps', () => ({
   useMap: () => mockMapInstance,
+  useMapsLibrary: () => mockMapsLibrary,
   AdvancedMarker: ({
     children,
     onClick,
@@ -66,20 +68,6 @@ vi.mock('@vis.gl/react-google-maps', () => ({
       data-lng={position?.lng}
       onClick={onClick}
     >
-      {children}
-    </div>
-  ),
-  InfoWindow: ({
-    children,
-    onCloseClick,
-  }: {
-    children?: React.ReactNode;
-    onCloseClick?: () => void;
-  }) => (
-    <div role="region" aria-label="InfoWindow" data-testid="info-window">
-      <button type="button" onClick={onCloseClick} aria-label="Close InfoWindow">
-        ×
-      </button>
       {children}
     </div>
   ),

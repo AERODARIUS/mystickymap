@@ -4,6 +4,7 @@ import { Timestamp } from 'firebase/firestore';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Note } from '../../types';
+import { mockMapsLibrary } from './mockMapsLibrary';
 
 const mockFitBounds = vi.fn();
 const mockSetZoom = vi.fn();
@@ -11,6 +12,7 @@ const mockSetCenter = vi.fn();
 const mockPanTo = vi.fn();
 
 vi.mock('@vis.gl/react-google-maps', () => ({
+  useMapsLibrary: () => mockMapsLibrary,
   AdvancedMarker: ({
     children,
     onClick,
@@ -21,9 +23,6 @@ vi.mock('@vis.gl/react-google-maps', () => ({
     <div data-testid="mock-advanced-marker" onClick={onClick}>
       {children}
     </div>
-  ),
-  InfoWindow: ({ children }: { children?: React.ReactNode }) => (
-    <div data-testid="mock-info-window">{children}</div>
   ),
   useMap: () => ({
     fitBounds: mockFitBounds,
